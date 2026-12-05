@@ -85,6 +85,28 @@ function startMockRuntime() {
           }
           return sse([{ reasoning: 'Menimbang ' }, { reasoning: 'pertanyaan.' }, { content: 'REASONING-OK ' }, { content: 'jawaban akhir' }]);
         }
+        // Router that answers in SSE even when stream:false, labelled application/json (seen with 9Router + MiniMax).
+        if (reqJson.model === 'mock-ssebody') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          const chunk = (d) => 'data: ' + JSON.stringify({ choices: [{ index: 0, delta: d }] }) + String.fromCharCode(10, 10);
+          res.end(chunk({ reasoning_content: 'hitung dulu' }) + chunk({ content: 'SSEBODY-OK ' }) + chunk({ content: 'tanpa stream' }) + 'data: [DONE]' + String.fromCharCode(10, 10));
+          return;
+        }
+        // Lazy model: guesses computer facts without tools until PILUZERO's guard asks it to verify.
+        if (reqJson.model === 'mock-lazy') {
+          mockLog.lazyCalls = (mockLog.lazyCalls || 0) + 1;
+          const nudged = msgs.some((m) => m.role === 'user' && String(m.content || '').startsWith('[PILUZERO VERIFIKASI]'));
+          const toolRes = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || '')));
+          const lastUser = [...msgs].reverse().find((m) => m.role === 'user' && !/^\[(HASIL ALAT|PILUZERO VERIFIKASI)/.test(String(m.content || '')));
+          const q = String((lastUser || {}).content || '');
+          let out;
+          if (/NOTOOLQ/.test(q)) out = 'Jawaban umum tanpa alat.';
+          else if (/SAYNOTOOL/.test(q)) out = nudged ? 'PZ_NO_TOOL' : 'Jawaban awal asli.';
+          else if (!nudged) out = 'Ruang kosong drive C: kamu 999.99 GB.';
+          else if (!toolRes.length) out = '<pz_cmd>echo PZ_NUDGE_OK</pz_cmd>';
+          else out = 'FINAL-NUDGE cmd=' + /PZ_NUDGE_OK/.test(toolRes.map((m) => m.content).join('\n'));
+          return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+        }
         // Combo whose providers all fail mid-stream.
         if (reqJson.model === 'mock-comboerr') {
           return sse([], { error: { message: 'All providers in combo failed', code: 503 } });
@@ -474,6 +496,24 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       return 'dialog konfirmasi muncul · Tolak -> notepad tidak dibuka';
     } finally { await unstubDialog(); await setMode('auto'); }
   });
+  await check('04 Penjaga anti-tebak: AI menjawab data komputer tanpa alat -> dipaksa verifikasi', async () => {
+    await setMode('turbo');
+    try {
+      mockLog.lazyCalls = 0;
+      const r = await withProvider('mock-lazy', () => chatOnce('Berapa GB ruang kosong di drive C: komputerku?'));
+      assert(/FINAL-NUDGE cmd=true/.test(r.content), 'reply: ' + r.content.slice(0, 300));
+      assert(!/999\.99/.test(r.content) && !/PZ_NO_TOOL/.test(r.content), 'tebakan bocor: ' + r.content.slice(0, 300));
+      assert(r.tools.includes('pc_run_command'), 'tools: ' + r.tools.join(','));
+      const c1 = mockLog.lazyCalls;
+      mockLog.lazyCalls = 0;
+      const g = await withProvider('mock-lazy', () => chatOnce('Jelaskan singkat apa itu fotosintesis NOTOOLQ'));
+      assert(g.content === 'Jawaban umum tanpa alat.' && mockLog.lazyCalls === 1, 'pertanyaan umum terganggu: ' + JSON.stringify({ c: g.content, calls: mockLog.lazyCalls }));
+      mockLog.lazyCalls = 0;
+      const n = await withProvider('mock-lazy', () => chatOnce('lihat folder ini SAYNOTOOL'));
+      assert(n.content === 'Jawaban awal asli.' && mockLog.lazyCalls === 2, 'PZ_NO_TOOL: ' + JSON.stringify({ c: n.content, calls: mockLog.lazyCalls }));
+      return 'tebakan 999.99 GB dibuang -> pz_cmd dijalankan (' + c1 + ' request) · pertanyaan umum 1 request · PZ_NO_TOOL -> jawaban awal dipertahankan';
+    } finally { await setMode('auto'); }
+  });
   await check('04 Agent patuh izin: Akses File OFF -> alat ditolak + AI diberi tahu', async () => {
     const dir = os.tmpdir();
     await ev(() => { const t = document.getElementById('perm-fs-toggle'); t.checked = false; t.dispatchEvent(new Event('change')); });
@@ -506,6 +546,14 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     for (let i = consoleErrors.length - 1; i >= mark; i--) if (/status of 400/.test(consoleErrors[i])) consoleErrors.splice(i, 1);
     assert(/REASONING-OK jawaban akhir/.test(r.content), 'reply: ' + String(r.content).slice(0, 300));
     return 'HTTP 400 temperature -> retry tanpa sampling params · konten diterima';
+  });
+  await check('04 Streaming OFF + server membalas SSE berlabel JSON -> tetap terbaca', async () => {
+    await ev(() => { state.config.streaming = false; });
+    try {
+      const r = await withProvider('mock-ssebody', async () => { await ev(() => { state.config.streaming = false; }); return chatOnce('uji sse body'); });
+      assert(/SSEBODY-OK tanpa stream/.test(r.content), 'reply: ' + String(r.content).slice(0, 300));
+      return 'balasan SSE di body JSON diparse: "' + r.content + '"';
+    } finally { await ev(() => { state.config.streaming = true; safeSave(state); }); }
   });
   await check('04 Combo gagal di tengah stream -> pesan error jelas (bukan balasan kosong)', async () => {
     const r = await withProvider('mock-comboerr', () => chatOnce('uji combo gagal'));

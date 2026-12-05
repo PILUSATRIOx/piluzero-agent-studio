@@ -435,6 +435,35 @@ patch('SSE: surface stream errors instead of an empty reply',
   "        const parsed = parseThinkBlocks(fullContent);"
 ].join('\n'));
 
+patch('non-stream: SSE body fallback (routers that stream even when stream:false)',
+"      const data = await res.json();\n      const msgObj = data.choices && data.choices[0] && data.choices[0].message;",
+[
+  "      const pzRawBody = await res.text();",
+  "      let data;",
+  "      try { data = JSON.parse(pzRawBody); } catch (pzJsonErr) {",
+  "        let pzC = '', pzR = '', pzSErr = null;",
+  "        pzRawBody.split('\\n').forEach((pzL) => {",
+  "          pzL = pzL.trim();",
+  "          if (!pzL.startsWith('data:')) return;",
+  "          const pzP = pzL.slice(5).trim();",
+  "          if (!pzP || pzP === '[DONE]') return;",
+  "          try {",
+  "            const pzE = JSON.parse(pzP);",
+  "            if (pzE.error) pzSErr = pzE.error;",
+  "            const pzCh = pzE.choices && pzE.choices[0];",
+  "            const pzD = pzCh && (pzCh.delta || pzCh.message);",
+  "            if (pzD) {",
+  "              if (pzD.reasoning_content) pzR += pzD.reasoning_content; else if (typeof pzD.reasoning === 'string') pzR += pzD.reasoning;",
+  "              if (pzD.content) pzC += pzD.content;",
+  "            }",
+  "          } catch (_) {}",
+  "        });",
+  "        if (!pzC && !pzR && !pzSErr) throw new Error('Respons server tidak valid: ' + pzRawBody.slice(0, 160));",
+  "        data = (pzSErr && !pzC) ? { error: pzSErr } : { model: modelName, choices: [{ message: { role: 'assistant', content: pzC, reasoning_content: pzR } }] };",
+  "      }",
+  "      const msgObj = data.choices && data.choices[0] && data.choices[0].message;"
+].join('\n'));
+
 patch('non-stream: accept message.reasoning + error bodies',
 "      const rawReasoning = (msgObj && msgObj.reasoning_content) || '';",
 [

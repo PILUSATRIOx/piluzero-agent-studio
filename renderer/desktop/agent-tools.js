@@ -79,6 +79,7 @@
       : m === 'ask'
         ? 'menulis file, menjalankan perintah, dan membuka aplikasi meminta konfirmasi pengguna lebih dulu.'
         : 'menulis file dan menjalankan perintah meminta konfirmasi pengguna lebih dulu.') + ' Jika aksi ditolak, hormati keputusan itu.');
+    lines.push('WAJIB: pertanyaan tentang kondisi atau isi komputer ini (file, folder, ruang disk, RAM/CPU, proses, aplikasi terpasang, jaringan, spesifikasi) harus dijawab dengan memakai alat lebih dulu. Jangan pernah menebak atau mengarang angka, nama file, atau output.');
     lines.push('Untuk perintah yang menghapus/mengubah banyak data, jelaskan dulu dampaknya dan minta persetujuan pengguna sebelum memakai alat.');
     return '\n\n' + lines.join('\n');
   }
@@ -184,6 +185,14 @@
   }
 
   // ---------------------------------------------------------------- agent loop
+  const NUDGE_MARK = '[PILUZERO VERIFIKASI]';
+  const NO_TOOL = 'PZ_NO_TOOL';
+  // Requests about the live state of this computer: answering them without a tool means guessing.
+  const COMPUTER_RE = /\b(folder|file|berkas|direktori|directory|disk|drive|ruang (kosong|disk|penyimpanan)|penyimpanan|storage|ram|memori|memory|cpu|gpu|proses|process|task ?manager|aplikasi (yang )?(terpasang|terinstal)|installed|jalankan|perintah|command|cmd|powershell|terminal|buka (aplikasi|folder|file)|komputer ?(ku|saya)?|laptop ?(ku|saya)?|pc ?(ku|saya)|downloads?|documents?|dokumen|desktop)\b|\b[a-z]:(\\|\s|$)/i;
+  function lastUserText(msgs) {
+    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') return String(msgs[i].content || '');
+    return '';
+  }
   const joinText = (a, b) => (a && b ? a + '\n\n' + b : a || b || '');
 
   async function call(payload, asstMsg, onDelta) {
@@ -199,6 +208,11 @@
     let reasoning = '';
     let last = null;
     const narration = [];
+    const p0 = perms();
+    const canUseTools = !!(p0.fileSystem || p0.deviceControl);
+    const askedAboutComputer = canUseTools && COMPUTER_RE.test(lastUserText(msgs));
+    let nudged = false;
+    let firstAnswer = '';
     for (let step = 0; step < MAX_STEPS; step++) {
       const rPrefix = reasoning;
       last = await callLiveHttpsModel(msgs, (partial) => {
@@ -208,7 +222,20 @@
       const calls = parseCalls(last.content);
       const text = stripTags(last.content);
       shown = text;
-      if (!calls.length) break;
+      if (!calls.length) {
+        // Guard: a computer question answered without any tool is a guess — ask once to verify with real data.
+        if (!nudged && step === 0 && askedAboutComputer && !(typeof streamCancelFlag !== 'undefined' && streamCancelFlag)) {
+          nudged = true;
+          firstAnswer = text;
+          if (text) reasoning = joinText(reasoning, '[Jawaban awal tanpa alat — diverifikasi ulang] ' + text);
+          onDelta({ content: '_Memverifikasi dengan data nyata dari komputer..._', reasoning });
+          msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
+          msgs.push({ role: 'user', content: NUDGE_MARK + ' Kamu menjawab tanpa memakai alat. Jika permintaan pengguna membutuhkan data atau aksi nyata di komputer ini, panggil alat yang sesuai SEKARANG (hanya tag, tanpa menebak). Jika memang tidak membutuhkan alat sama sekali, balas persis: ' + NO_TOOL });
+          continue;
+        }
+        if (nudged && (last.content || '').includes(NO_TOOL)) shown = firstAnswer;
+        break;
+      }
       if (typeof streamCancelFlag !== 'undefined' && streamCancelFlag) break;
       // Text written next to a tool call is narration ("let me check..."), not the answer:
       // keep it in the reasoning trace so the final reply only holds the real result.
@@ -231,6 +258,7 @@
       shown = '';
       if (step === MAX_STEPS - 1) shown = joinText(narration.join('\n\n'), `_Batas ${MAX_STEPS} langkah alat tercapai. Kirim "lanjutkan" untuk meneruskan._`);
     }
+    shown = shown.split(NO_TOOL).join('').trim();
     if (!shown.trim() && narration.length) shown = narration.join('\n\n');
     if (!shown.trim()) {
       if (reasoning.trim()) {
