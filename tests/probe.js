@@ -12,7 +12,6 @@ const fs = require('fs');
   const logs = [];
   win.on('console', (m) => logs.push(`[${m.type()}] ${m.text()}`));
   win.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
-  await win.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
   await win.waitForTimeout(Number(process.env.WAIT || 9000));
   const outDir = path.join(root, 'tests', 'artifacts');
   fs.mkdirSync(outDir, { recursive: true });

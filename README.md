@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">PILUZERO — Sang Penjaga Agent Studio</h1>
-<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.0.0</p>
+<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.1.0</p>
 
 <p align="center">
   <a href="https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/latest"><b>Unduh installer terbaru</b></a> ·
@@ -24,13 +24,23 @@ untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berb
 | **Boot Intro 01 · Signal** | Animasi 60 FPS adaptif spek device, maskot Sang Penjaga + kartu loading 4 tahap (font, GPU/AI lokal, RAG vault, pre-warm UI). |
 | **Sang Penjaga & Companion Pet** | 3 wujud (Automaton, Astrolabe, Tek-CRT), 5 ekspresi reaktif, 12 wujud pet (default OFF), drag & drop, mode **Hide Web** + **Mini Chat** yang tersinkron ke sesi utama. |
 | **80 Skill Market** | Install/uninstall SKILL.md, Auto-Context Skill (prompt → skill relevan otomatis), Hermes Auto-Learn (`/learn`). |
-| **Local AI Runner** | WebGPU + Auto-Spec (GPU/RAM/CPU), 30 model, pencarian HuggingFace, multi-provider (9Router, Ollama, OpenAI-compatible, Anthropic, Gemini, dll). |
+| **Model AI asli** | Deteksi otomatis 9Router, Ollama dan LM Studio di komputer ini, daftar model diambil dari server yang benar-benar berjalan, model diuji dengan permintaan nyata sebelum dipakai. Tanpa simulator, tanpa model demo, tanpa jawaban template. |
+| **Local AI Runner** | Auto-Spec asli dari Windows (RAM, CPU, GPU + VRAM dari driver), rekomendasi tier model, WebGPU, pencarian HuggingFace, multi-provider (9Router, Ollama, LM Studio, OpenAI-compatible, Anthropic, Gemini, dll). |
 | **Local RAG Knowledge Vault** | Unggah PDF/MD/TXT ke IndexedDB, chunking overlap, retrieval BM25, kutipan otomatis di prompt. |
-| **Sketch-to-Code** | Whiteboard → HTML / Mermaid di panel Artifact. |
+| **Sketch-to-Code** | Whiteboard → geometri sketsa (posisi & ukuran dalam %) + gambar PNG asli ke model vision → HTML / Mermaid di panel Artifact. Model tanpa vision otomatis menerima versi teks. |
+| **Dikte suara** | Rekam mikrofon → WAV 16 kHz → model Whisper (`/audio/transcriptions`) atau model audio dari server yang terhubung → teks di kolom chat / Voice Studio. Rekaman senyap tidak dikirim. |
 | **Browser Bawaan** | `<webview>` native Electron (partisi terisolasi), tombol **Baca ke AI** membaca DOM aktif, back/forward/reload, Reader mode, buka di browser eksternal. |
-| **Mode Tanya / Auto / Turbo** | Approval gate untuk aksi tulis/perintah; **Mission Orchestrator (Auto-Model)** 4 tahap. |
+| **Mode Tanya / Auto / Turbo** | Approval gate untuk aksi tulis/perintah; **Mission Orchestrator** 4 tahap (rencana → arsitektur → build → QA) dengan model asli berantai, cek sintaks otomatis, dan QA yang bisa menyatakan GAGAL. |
+| **Eval, Arena, Delegate, Cron** | Eval Bench & A/B Arena dengan latensi nyata, `/delegate` menjalankan sampai 6 sub-agen paralel, Cron terjadwal (format cron 5 kolom) yang benar-benar berjalan dan menulis hasilnya ke thread sendiri. |
+| **Remote dari HP (LAN)** | **Aktifkan Server LAN** → scan QR dari HP di Wi-Fi yang sama → perintah dijalankan agen di komputer, jawabannya kembali ke HP. Token pairing 96-bit, **Reset Token** langsung memutus HP lama, server mati = port ditutup. |
 | **12 bahasa** | id, en, ja, ko, zh, es, fr, de, ar, pt, ru, ms — brand *PILUZERO / POWERED BY PILUSATRIO* selalu terkunci. |
 | **Auto-Update** | Tombol **Update** di header: titik notifikasi berkedip + badge versi, modal catatan rilis, progress unduhan real-time (% + MB/s), *Unduh & Pasang Update*. |
+
+### Model AI asli — tanpa simulator
+
+Saat dibuka, PILUZERO memeriksa server model di komputer ini: **9Router** (`localhost:20128`), **Ollama** (`localhost:11434`) dan **LM Studio** (`localhost:1234`). Server yang berjalan langsung dipakai; model terbaik dipilih (combo 9Router lebih dulu) dan diuji dengan permintaan sungguhan. Jika server meminta API key, bar setup di atas kolom chat meminta key-nya, mengujinya tanpa memakai kuota token, lalu menyimpannya terenkripsi.
+
+Tanpa model yang terhubung, Sang Penjaga tidak berpura-pura menjawab: ia menjelaskan apa yang terdeteksi dan cara menghubungkannya. Alat lokal (RAG, `/ls`, `/cmd`, dsb.) tetap berjalan dan hasilnya ditandai sebagai hasil alat, tanpa telemetri palsu (TTFT / tok/s hanya untuk jawaban model).
 
 ### Native OS bridge (`window.piluzeroDesktop`)
 
@@ -40,24 +50,51 @@ untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berb
 | `openExternal(url)` | Browser Eksternal |
 | `runCommand(cmd, cwd)`, `launchApp(target)` | Operasi & Kontrol Device — konfirmasi native di mode **Tanya**/**Auto**, otonom di **Turbo** |
 | `encryptSecret` / `decryptSecret` | API key disimpan terenkripsi dengan Electron `safeStorage` (Windows DPAPI) |
+| `detectAI`, `checkAIKey`, `systemSpec` | Deteksi server model lokal, uji API key tanpa token, spesifikasi hardware asli |
+| `remote.start/stop/status` | Server LAN untuk remote dari HP (mati sampai diaktifkan pengguna) |
 
 Izin ditegakkan di *main process*, bukan hanya di UI. Path relatif mengacu ke `Documents\PILUZERO Workspace`.
 Perintah chat desktop: `/ls <folder>`, `/read <file>`, `/write <file> | <isi>`, `/cmd <perintah>`, `/launch <aplikasi|file|URL>`.
 
-**Agent Desktop (bahasa natural).** Saat memakai provider live (9Router, Ollama, API apa pun yang kompatibel OpenAI), AI bisa langsung melihat folder, membaca/menulis file, menjalankan perintah, dan membuka aplikasi. Contohnya: *"lihat isi folder Downloads-ku"* atau *"cek sisa ruang disk C"*. Hasil setiap alat tampil sebagai kartu di chat. Agent berjalan maksimal 8 langkah per pesan.
+**Agen Otonom (bahasa natural).** Saat memakai provider live (9Router, Ollama, atau API apa pun yang kompatibel OpenAI), Sang Penjaga bekerja sebagai agen otonom. Ia menyusun rencana, mengerjakan langkah demi langkah, memverifikasi hasilnya, dan memperbaiki error sendiri, sampai 30 langkah alat per pesan. Contoh: *"perbaiki bug di proyek C:\app sampai tesnya lulus"*, *"cari versi terbaru Electron lalu simpan ke file"*, *"cek sisa ruang disk C"*. Setiap alat yang dijalankan tampil sebagai kartu dengan status OK, GAGAL, atau DITOLAK.
 
-Semua akses tetap mengikuti izin di **Params → Izin Akses Komputer** dan mode eksekusi:
+| Kelompok | Alat |
+| --- | --- |
+| File | lihat folder, baca file (bisa per rentang baris), cari file (glob, rekursif), cari isi teks (grep/regex), tulis file, edit presisi (blok SEARCH/REPLACE), hapus aman ke Recycle Bin |
+| Sistem | perintah cmd / PowerShell (cwd, timeout), proses latar belakang (server dev, dsb.: mulai, lihat output, hentikan), buka aplikasi / file / URL |
+| Internet | web search, baca halaman web / API sebagai teks + daftar link |
+| Agen | rencana kerja (todo) dengan penjaga "rencana belum tuntas", memori jangka panjang lintas percakapan |
 
-| Mode | Menulis file & menjalankan perintah | Membuka aplikasi |
+Tampilan tetap rapi saat agen bekerja panjang: semua alat dalam satu balasan dikumpulkan di panel **Aktivitas agen** (satu baris per alat dengan status, rencana kerja di atasnya, bisa dibuka untuk melihat input/output lengkap). Setiap file yang ditulis, diedit, atau dihapus agen disimpan sebagai **checkpoint** — tombol **↶ Batalkan perubahan file** mengembalikan semuanya ke kondisi sebelum balasan itu. Jika tugas selesai saat Anda sedang di aplikasi lain, PILUZERO mengirim **notifikasi Windows**.
+
+Optimasi agen: alat baca (folder, file, pencarian, web) berjalan **paralel**; panggilan model yang gagal sementara (429/5xx/stream putus) **dicoba ulang otomatis** tanpa membuang pekerjaan; file instruksi proyek `AGENTS.md` / `CLAUDE.md` / `PILUZERO.md` otomatis dibaca saat agen membuka foldernya.
+
+Penjaga bawaan: agen dipaksa memverifikasi data komputer alih-alih menebak, tag yang terpotong diminta dikirim ulang, loop alat yang macet dihentikan, hasil alat lama dipadatkan untuk tugas panjang, dan Max Tokens dinaikkan ke minimal 8192 selama agen bekerja (setelan Anda tidak diubah).
+
+Semua akses tetap mengikuti izin di **Params → Izin Akses Komputer** (File & Folder, Kontrol Device, Browser & Internet) dan mode eksekusi:
+
+| Mode | Tulis / edit / hapus file & jalankan perintah | Membuka aplikasi |
 | --- | --- | --- |
 | **Tanya** | Minta konfirmasi dulu | Minta konfirmasi dulu |
 | **Auto** | Minta konfirmasi dulu | Langsung |
 | **Turbo** | Langsung | Langsung |
 
+Persetujuan muncul sebagai **kartu di atas kolom chat** (bukan pop-up Windows): perintah tampil di kotak terminal lengkap dengan folder & shell, penulisan file menampilkan pratinjau isi, edit menampilkan diff merah/hijau. Tombol: **Tolak** (`Esc`), **Jalankan** (`Ctrl+Enter`), dan **Selalu izinkan (sesi ini)** — berlaku sampai aplikasi ditutup atau mode eksekusi diganti.
+
+### Tata letak responsif (tidak ada yang terpotong)
+
+**Auto-fit monitor:** ukuran jendela dihitung dari area layar yang benar-benar terlihat (layar dikurangi taskbar) di monitor mana pun — laptop 1366x768, scaling Windows 125/150/175/200%, 4K, monitor vertikal, multi-monitor. Jendela yang di-restore, dipindah ke monitor lain, atau layar yang scaling-nya diganti otomatis ditarik kembali ke dalam layar; layar kecil mendapat zoom otomatis (minimal 75%) supaya tata letak tetap muat. Zoom manual `Ctrl +` / `Ctrl -` tetap dihormati.
+
+Di dalam jendela, PILUZERO menyesuaikan diri dengan ukuran dan panel yang terbuka: kolom chat selalu minimal 380 px (panel samping yang terlalu lebar otomatis dipersempit), header meringkas diri bertahap (status → label tombol → ikon sekunder) alih-alih menumpuk atau keluar layar, dan sidebar kiri merapat di layar pendek (laptop 768 px / zoom tinggi) sehingga tombol bawah — Audio, Export, MD, Context Window — selalu terlihat. Semua dihitung ulang dari kondisi saat ini, jadi tata letak selalu kembali normal setelah panel ditutup atau jendela dibesarkan lagi.
+
+### Tanpa emoji — ikon kustom
+
+Seluruh antarmuka memakai ikon SVG bergaris Archival (Lucide lokal + set ikon PILUZERO di `renderer/desktop/icons.js`), tanpa emoji atau simbol piktograf. Agen diminta menjawab tanpa emoji, dan penjaga runtime membuang emoji yang tetap muncul (dari model, teks web, atau input) dari teks yang tampil. Blok kode, editor, dan kolom input tidak disentuh, jadi isi kode tetap utuh.
+
 ## Instalasi
 
 1. Buka **[GitHub Releases](https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/latest)**.
-2. Unduh `PILUZERO-Setup-1.0.0.exe` dan jalankan.
+2. Unduh `PILUZERO-Setup-<versi>.exe` (versi terbaru) dan jalankan.
 3. Ikuti setup bergaya Archival Cotton Press: pilih folder instalasi, centang shortcut Desktop, lalu **Selesai & Jalankan PILUZERO**.
 
 > Installer belum ditandatangani sertifikat code-signing, jadi Windows SmartScreen dapat menampilkan
@@ -80,7 +117,9 @@ npm run dist             # build dist/PILUZERO-Setup-<versi>.exe
 | `scripts/patch-renderer.js` | Membuat `renderer/index.html` dari file HTML web asli (CDN → lokal, webview, enkripsi kunci, tombol Update). |
 | `scripts/copy-vendor.js` | Menyalin aset offline dari `node_modules`. |
 | `scripts/render-assets.js` | Merender logo jam **P** asli menjadi `icon.png`, `icon.ico` (16–256 px) dan bitmap installer. |
-| `tests/run-e2e.js` | Verifikasi runtime seluruh fitur + nol error konsol. |
+| `tests/run-e2e.js` | Verifikasi runtime seluruh fitur + nol error konsol (server model tiruan yang deterministik). |
+| `tests/real-ai-probe.js` | Cek di mesin nyata: deteksi server model, spesifikasi hardware, jawaban jujur tanpa model. |
+| `tests/real-9router.js` | Cek terhadap 9Router asli: chat, agen, tugas otonom, dikte suara (`--voice file.wav`). |
 | `tests/update-flow.js` | Uji alur update nyata terhadap feed GitHub Releases. |
 
 ### Rilis

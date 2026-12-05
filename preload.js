@@ -20,13 +20,60 @@ contextBridge.exposeInMainWorld('piluzeroDesktop', {
   listDir: (dirPath) => ipcRenderer.invoke('fs:listDir', dirPath),
   readFile: (filePath) => ipcRenderer.invoke('fs:readFile', filePath),
   writeFile: (filePath, content, opts) => ipcRenderer.invoke('fs:writeFile', filePath, content, opts || null),
+  editFile: (filePath, edits, opts) => ipcRenderer.invoke('fs:editFile', filePath, edits, opts || null),
+  findFiles: (root, pattern, opts) => ipcRenderer.invoke('fs:find', root, pattern, opts || null),
+  grepFiles: (root, query, opts) => ipcRenderer.invoke('fs:grep', root, query, opts || null),
+  trash: (filePath) => ipcRenderer.invoke('fs:trash', filePath),
 
-  // External browser (requires PILUZERO_PERMISSIONS.externalBrowser)
+  // External browser + internet (requires PILUZERO_PERMISSIONS.externalBrowser)
   openExternal: (url) => ipcRenderer.invoke('os:openExternal', url),
+  webFetch: (url) => ipcRenderer.invoke('net:fetch', url),
+  webSearch: (query) => ipcRenderer.invoke('net:search', query),
 
   // Device control (requires PILUZERO_PERMISSIONS.deviceControl, honours Tanya / Auto / Turbo)
-  runCommand: (cmd, cwd) => ipcRenderer.invoke('os:runCommand', cmd, cwd),
+  runCommand: (cmd, cwd, opts) => ipcRenderer.invoke('os:runCommand', cmd, cwd, opts || null),
+  procs: (action, id) => ipcRenderer.invoke('os:procs', action || 'list', id || 0),
   launchApp: (target) => ipcRenderer.invoke('os:launchApp', target),
+
+  // In-app approval cards for agent actions (Tanya / Auto)
+  approvals: {
+    onRequest: (cb) => {
+      if (typeof cb !== 'function') return;
+      ipcRenderer.removeAllListeners('approval:request');
+      ipcRenderer.on('approval:request', (_e, req) => { try { cb(req); } catch (_) {} });
+      ipcRenderer.send('approval:ready');
+    },
+    respond: (id, decision) => ipcRenderer.send('approval:respond', id, decision)
+  },
+
+  // Agent runs: file checkpoints + undo
+  agentBegin: () => ipcRenderer.invoke('agent:begin'),
+  agentEnd: (id) => ipcRenderer.invoke('agent:end', id),
+  agentUndo: (id) => ipcRenderer.invoke('agent:undo', id),
+
+  // Agent long-term memory
+  memRead: () => ipcRenderer.invoke('mem:read'),
+  memAdd: (note) => ipcRenderer.invoke('mem:add', note),
+
+  // Real AI provider discovery (9Router / Ollama / LM Studio) + real hardware spec
+  detectAI: (opts) => ipcRenderer.invoke('ai:detect', opts || null),
+  checkAIKey: (base, key) => ipcRenderer.invoke('ai:keyCheck', base, key || ''),
+  systemSpec: (opts) => ipcRenderer.invoke('sys:spec', opts || null),
+
+  // LAN remote server (QR pairing from a phone on the same Wi-Fi)
+  remote: {
+    start: (opts) => ipcRenderer.invoke('remote:start', opts || null),
+    stop: () => ipcRenderer.invoke('remote:stop'),
+    status: () => ipcRenderer.invoke('remote:status'),
+    setToken: (t) => ipcRenderer.invoke('remote:setToken', t),
+    info: (i) => ipcRenderer.send('remote:info', i || {}),
+    onCommand: (cb) => {
+      if (typeof cb !== 'function') return;
+      ipcRenderer.removeAllListeners('remote:command');
+      ipcRenderer.on('remote:command', (_e, p) => { try { cb(p); } catch (_) {} });
+    },
+    reply: (id, text) => ipcRenderer.send('remote:reply', id, text)
+  },
 
   // API keys protected with Electron safeStorage (Windows DPAPI)
   encryptSecret: (plain) => ipcRenderer.invoke('secret:encrypt', plain),

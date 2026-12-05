@@ -5,15 +5,169 @@
  * syncs from Params -> "Izin Akses Komputer" (fileSystem / externalBrowser / deviceControl)
  * and the Tanya / Auto / Turbo execution mode. The renderer cannot bypass it.
  */
-const { app, ipcMain, shell, dialog, safeStorage } = require('electron');
+const { app, ipcMain, shell, dialog, safeStorage, net } = require('electron');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
-const { exec, spawn } = require('child_process');
+const { exec, execFile, spawn } = require('child_process');
 
 const MAX_READ_BYTES = 10 * 1024 * 1024;
 const MAX_LIST_ENTRIES = 1000;
 const COMMAND_TIMEOUT_MS = 120000;
+const MAX_FETCH_BYTES = 3 * 1024 * 1024;
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+// Folders a recursive search never descends into (huge / system / generated).
+const SKIP_DIRS = new Set(['node_modules', '.git', '$Recycle.Bin', 'System Volume Information', 'AppData', '__pycache__', '.venv', 'venv', '.next', '.cache']);
+
+// ---------------------------------------------------------------- helpers for agent tools
+function escRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function globToRe(glob) {
+  const g = String(glob || '*').replace(/\\/g, '/');
+  let re = '';
+  for (let i = 0; i < g.length; i++) {
+    const ch = g[i];
+    if (ch === '*') {
+      if (g[i + 1] === '*') { re += '.*'; i++; if (g[i + 1] === '/') i++; } else re += '[^/]*';
+    } else if (ch === '?') re += '[^/]';
+    else if (ch === '{' && g.indexOf('}', i) > i) {
+      const j = g.indexOf('}', i);
+      re += '(' + g.slice(i + 1, j).split(',').map(escRe).join('|') + ')';
+      i = j;
+    } else re += escRe(ch);
+  }
+  return new RegExp('^' + re + '$', 'i');
+}
+// Breadth-first walk with hard limits; visit(full, dirent, rel) returns true to stop.
+async function walkTree(root, visit, limits) {
+  const started = Date.now();
+  const maxEntries = (limits && limits.maxEntries) || 60000;
+  const maxMs = (limits && limits.maxMs) || 12000;
+  let seen = 0;
+  const queue = [root];
+  while (queue.length) {
+    if (Date.now() - started > maxMs || seen > maxEntries) return { truncated: true, seen };
+    const dir = queue.shift();
+    let ents;
+    try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch (_) { continue; }
+    for (const e of ents) {
+      seen++;
+      const full = path.join(dir, e.name);
+      const rel = path.relative(root, full).replace(/\\/g, '/');
+      if (e.isDirectory() && !e.isSymbolicLink() && !SKIP_DIRS.has(e.name)) queue.push(full);
+      if (await visit(full, e, rel)) return { truncated: true, seen, stopped: true };
+    }
+  }
+  return { truncated: false, seen };
+}
+function decodeHtmlEntities(s) {
+  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', copy: '©', reg: '®', laquo: '«', raquo: '»', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', middot: '·', bull: '•' };
+  return String(s)
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch (_e) { return ''; } })
+    .replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(parseInt(d, 10)); } catch (_e) { return ''; } })
+    .replace(/&([a-z]+);/gi, (m, n) => (Object.prototype.hasOwnProperty.call(named, n.toLowerCase()) ? named[n.toLowerCase()] : m));
+}
+function htmlToText(html) {
+  let s = String(html)
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|noscript|svg|head|template|iframe)\b[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<h([1-6])\b[^>]*>/gi, (_, n) => '\n\n' + '#'.repeat(Number(n)) + ' ')
+    .replace(/<li\b[^>]*>/gi, '\n- ')
+    .replace(/<(br|hr)\b[^>]*>/gi, '\n')
+    .replace(/<\/(p|div|section|article|header|footer|main|aside|nav|ul|ol|table|tr|h[1-6]|blockquote|pre|li|dd|dt)\s*>/gi, '\n')
+    .replace(/<(td|th)\b[^>]*>/gi, ' | ')
+    .replace(/<[^>]+>/g, ' ');
+  s = decodeHtmlEntities(s);
+  return s.split('\n').map((l) => l.replace(/[ \t ​]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+async function fetchText(url, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || 20000);
+  try {
+    const res = await net.fetch(url, {
+      headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5', 'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8' },
+      signal: ctrl.signal,
+      redirect: 'follow'
+    });
+    const buf = Buffer.from(await res.arrayBuffer());
+    return { res, body: buf.subarray(0, MAX_FETCH_BYTES).toString('utf8'), bytes: buf.length };
+  } catch (e) {
+    throw new Error(e && e.name === 'AbortError' ? `Timeout membuka ${url}` : `Gagal membuka ${url}: ${(e && e.message) || e}`);
+  } finally { clearTimeout(timer); }
+}
+function bingTarget(href) {
+  const h = decodeHtmlEntities(href);
+  try {
+    const u = new URL(h);
+    if (/bing\.com$/i.test(u.hostname) && u.pathname.startsWith('/ck/')) {
+      const enc = u.searchParams.get('u') || '';
+      if (enc.startsWith('a1')) return Buffer.from(enc.slice(2).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+    }
+  } catch (_) {}
+  return h;
+}
+function parseSearchResults(html, base) {
+  const out = [];
+  const blocks = String(html).split(/class="b_algo"/).slice(1);
+  for (const b of blocks) {
+    const h = b.match(/<h2[^>]*>\s*<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!h) continue;
+    const p = b.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i) || b.match(/class="b_caption"[^>]*>([\s\S]*?)<\/div>/i);
+    let url = bingTarget(h[1]);
+    try { url = new URL(url, base).toString(); } catch (_) {}
+    out.push({
+      title: decodeHtmlEntities(h[2].replace(/<[^>]+>/g, '')).trim(),
+      url,
+      snippet: p ? decodeHtmlEntities(p[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').replace(/(Baca selengkapnya|Read more)\s*$/i, '').trim() : ''
+    });
+  }
+  return out;
+}
+// ---------------------------------------------------------------- checkpoints (undo agent file changes)
+function checkpointRoot() { return path.join(app.getPath('userData'), 'checkpoints'); }
+let activeRun = null; // { id, dir, entries: [{ path, existed, backup, trashed }], seen: Set }
+async function saveManifest(run) {
+  await fsp.mkdir(run.dir, { recursive: true });
+  await fsp.writeFile(path.join(run.dir, 'manifest.json'), JSON.stringify({ id: run.id, started: run.started, entries: run.entries, undone: false }, null, 1), 'utf8');
+}
+// Called right before the agent changes a path: keeps the original once per run.
+async function checkpointPath(target, kind) {
+  if (!activeRun || activeRun.seen.has(target)) return;
+  activeRun.seen.add(target);
+  await fsp.mkdir(activeRun.dir, { recursive: true });
+  const existed = fs.existsSync(target);
+  const entry = { path: target, existed, backup: null, trashed: kind === 'trash' };
+  if (existed && kind !== 'trash') {
+    const st = await fsp.stat(target);
+    if (st.isFile() && st.size <= 50 * 1024 * 1024) {
+      entry.backup = path.join(activeRun.dir, activeRun.entries.length + '.bak');
+      await fsp.copyFile(target, entry.backup);
+    }
+  }
+  activeRun.entries.push(entry);
+  await saveManifest(activeRun);
+}
+async function pruneCheckpoints(keep) {
+  try {
+    const dirs = (await fsp.readdir(checkpointRoot(), { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+    for (const d of dirs.slice(0, Math.max(0, dirs.length - (keep || 40)))) await fsp.rm(path.join(checkpointRoot(), d), { recursive: true, force: true });
+  } catch (_) {}
+}
+
+function memoryFile() { return path.join(app.getPath('userData'), 'PILUZERO-MEMORY.md'); }
+// Background processes started by the agent (dev servers, watchers ...).
+const procs = new Map();
+let procSeq = 0;
+function killTree(pid) {
+  if (!pid) return;
+  if (process.platform === 'win32') { try { spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch (_) {} }
+  else { try { process.kill(-pid, 'SIGTERM'); } catch (_) { try { process.kill(pid, 'SIGTERM'); } catch (_e) {} } }
+}
+function procInfo(rec, tail) {
+  return { id: rec.id, pid: rec.child.pid, command: rec.command, cwd: rec.cwd, running: rec.exitCode === null, exitCode: rec.exitCode, uptimeSec: Math.round((Date.now() - rec.started) / 1000), output: tail ? rec.out.slice(-tail) : undefined };
+}
+function psArgs(command) {
+  return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $ProgressPreference=\'SilentlyContinue\'; ' + command];
+}
 
 const policy = {
   permissions: { fileSystem: true, externalBrowser: true, deviceControl: true },
@@ -72,10 +226,43 @@ function registerBridge(getWindow) {
     try { event.returnValue = fn(...args); } catch (_) { event.returnValue = null; }
   });
 
-  async function confirmDevice(title, detail, requireInAuto) {
+  // In-app approval cards (Antigravity-style) — the native dialog is only a fallback when the
+  // studio UI is not ready to show them.
+  const pendingApprovals = new Map();
+  const sessionTrust = new Set(); // action kinds the user chose "Selalu izinkan" for (until restart / mode change)
+  let approvalSeq = 0;
+  let rendererApprovals = false;
+  const denyAllPending = () => { for (const [id, resolve] of pendingApprovals) { pendingApprovals.delete(id); resolve('deny'); } };
+  ipcMain.on('approval:ready', (event) => {
+    if (!trusted(event)) return;
+    denyAllPending(); // a reload drops cards that were on screen
+    rendererApprovals = true;
+  });
+  ipcMain.on('approval:respond', (event, id, decision) => {
+    if (!trusted(event)) return;
+    const resolve = pendingApprovals.get(Number(id));
+    if (!resolve) return;
+    pendingApprovals.delete(Number(id));
+    resolve(['allow', 'always'].includes(decision) ? decision : 'deny');
+  });
+
+  async function confirmDevice(title, detail, requireInAuto, info) {
     if (policy.execMode === 'turbo') return true;
     if (policy.execMode === 'auto' && !requireInAuto) return true;
+    const kind = (info && info.kind) || 'other';
+    if (sessionTrust.has(kind)) return true;
     const win = getWindow();
+    if (rendererApprovals && win && !win.isDestroyed() && !win.webContents.isCrashed()) {
+      const id = ++approvalSeq;
+      const decision = await new Promise((resolve) => {
+        pendingApprovals.set(id, resolve);
+        win.webContents.send('approval:request', { id, title, detail, mode: policy.execMode, kind, ...(info || {}) });
+        try { if (!win.isFocused()) win.flashFrame(true); } catch (_) {}
+      });
+      try { win.flashFrame(false); } catch (_) {}
+      if (decision === 'always') { sessionTrust.add(kind); return true; }
+      return decision === 'allow';
+    }
     const { response } = await dialog.showMessageBox(win, {
       type: 'warning',
       title: 'PILUZERO — Konfirmasi Kontrol Device',
@@ -97,8 +284,11 @@ function registerBridge(getWindow) {
       externalBrowser: p.externalBrowser !== false,
       deviceControl: p.deviceControl !== false
     };
-    policy.execMode = ['ask', 'auto', 'turbo'].includes(next.execMode) ? next.execMode : 'auto';
+    const nextMode = ['ask', 'auto', 'turbo'].includes(next.execMode) ? next.execMode : 'auto';
+    if (nextMode !== policy.execMode) sessionTrust.clear(); // switching mode resets "Selalu izinkan"
+    policy.execMode = nextMode;
   });
+  app.on('web-contents-created', (_e, wc) => { wc.on('render-process-gone', () => { const w = getWindow(); if (!w || w.isDestroyed() || w.webContents === wc) denyAllPending(); }); });
 
   handle('app:info', () => ({
     version: app.getVersion(),
@@ -145,17 +335,216 @@ function registerBridge(getWindow) {
     if (opts && opts.confirm) {
       const bytes = Buffer.byteLength(String(content == null ? '' : content));
       const exists = fs.existsSync(target);
-      const ok = await confirmDevice('Sang Penjaga ingin menulis file:', `${target}\n${bytes} byte${exists ? ' — MENIMPA file yang sudah ada' : ' — file baru'}`, true);
+      const text = String(content == null ? '' : content);
+      const ok = await confirmDevice('Sang Penjaga ingin menulis file:', `${target}\n${bytes} byte${exists ? ' — MENIMPA file yang sudah ada' : ' — file baru'}`, true,
+        { kind: 'write', path: target, bytes, overwrite: exists, preview: text.slice(0, 1200), lines: text.split('\n').length });
       if (!ok) return { ok: false, denied: true, path: target, error: 'Penulisan file ditolak oleh pengguna.' };
+      await checkpointPath(target, 'write');
     }
     await fsp.mkdir(path.dirname(target), { recursive: true });
     await fsp.writeFile(target, String(content == null ? '' : content), 'utf8');
     return { ok: true, path: target, bytes: Buffer.byteLength(String(content == null ? '' : content)) };
   });
 
+  // Exact SEARCH/REPLACE edits, applied all-or-nothing (like OpenCode / Aider edit blocks).
+  handle('fs:editFile', async (filePath, edits, opts) => {
+    requirePermission('fileSystem', 'Akses File & Folder');
+    const target = resolveUserPath(filePath);
+    const list = Array.isArray(edits) ? edits : [];
+    if (!list.length) throw new Error('Tidak ada blok SEARCH/REPLACE yang valid.');
+    const before = await fsp.readFile(target, 'utf8');
+    const crlf = before.includes('\r\n');
+    let next = before;
+    let count = 0;
+    list.forEach((ed, i) => {
+      let oldT = String(ed && ed.old != null ? ed.old : '');
+      let newT = String(ed && ed.new != null ? ed.new : '');
+      if (!oldT) throw new Error(`Blok ${i + 1}: teks SEARCH kosong.`);
+      if (crlf) { oldT = oldT.replace(/\r?\n/g, '\r\n'); newT = newT.replace(/\r?\n/g, '\r\n'); }
+      const n = next.split(oldT).length - 1;
+      if (n === 0) throw new Error(`Blok ${i + 1}: teks SEARCH tidak ditemukan persis di ${target}. Baca ulang file (pz_read) lalu salin teksnya persis, termasuk spasi/indentasi.`);
+      if (n > 1 && !(opts && opts.all)) throw new Error(`Blok ${i + 1}: teks SEARCH ditemukan ${n} kali — tambahkan baris konteks agar unik, atau pakai all="true".`);
+      next = next.split(oldT).join(newT);
+      count += n;
+    });
+    const first = list[0];
+    const ok = await confirmDevice('Sang Penjaga ingin mengedit file:', `${target}\n${count} penggantian · ${Buffer.byteLength(before)} -> ${Buffer.byteLength(next)} byte\n\n- ${String(first.old).slice(0, 240)}\n+ ${String(first.new).slice(0, 240)}`, true,
+      { kind: 'edit', path: target, replacements: count, bytesBefore: Buffer.byteLength(before), bytesAfter: Buffer.byteLength(next), diff: list.slice(0, 4).map((ed) => ({ old: String(ed.old).slice(0, 800), new: String(ed.new).slice(0, 800) })) });
+    if (!ok) return { ok: false, denied: true, path: target, error: 'Pengeditan file ditolak oleh pengguna.' };
+    await checkpointPath(target, 'edit');
+    await fsp.writeFile(target, next, 'utf8');
+    return { ok: true, path: target, replacements: count, bytesBefore: Buffer.byteLength(before), bytesAfter: Buffer.byteLength(next) };
+  });
+
+  // Recursive file-name search (glob).
+  handle('fs:find', async (root, pattern, opts) => {
+    requirePermission('fileSystem', 'Akses File & Folder');
+    const base = resolveUserPath(root);
+    const pat = String(pattern || '*').trim() || '*';
+    const re = globToRe(pat);
+    const byName = !/[\\/]/.test(pat);
+    const limit = Math.min(Number(opts && opts.limit) || 200, 1000);
+    const matches = [];
+    const walk = await walkTree(base, async (full, e, rel) => {
+      if (re.test(byName ? e.name : rel)) {
+        let size = 0; let modified = null;
+        if (!e.isDirectory()) { try { const st = await fsp.stat(full); size = st.size; modified = st.mtime.toISOString(); } catch (_) {} }
+        matches.push({ path: full, type: e.isDirectory() ? 'dir' : 'file', size, modified });
+      }
+      return matches.length >= limit;
+    });
+    return { root: base, pattern: pat, matches, truncated: walk.truncated, scanned: walk.seen };
+  });
+
+  // Recursive content search (text or regex), skipping binaries and big files.
+  handle('fs:grep', async (root, query, opts) => {
+    requirePermission('fileSystem', 'Akses File & Folder');
+    const o = opts || {};
+    const q = String(query || '');
+    if (!q) throw new Error('Kata kunci pencarian kosong.');
+    let re;
+    try { re = o.regex ? new RegExp(q, o.caseSensitive ? '' : 'i') : new RegExp(escRe(q), o.caseSensitive ? '' : 'i'); } catch (e) { throw new Error('Regex tidak valid: ' + e.message); }
+    const base = resolveUserPath(root);
+    const st = await fsp.stat(base);
+    const globRe = o.glob ? globToRe(o.glob) : null;
+    const limit = Math.min(Number(o.limit) || 120, 1000);
+    const matches = [];
+    let filesSearched = 0;
+    const scanFile = async (full, name) => {
+      if (globRe && !globRe.test(name)) return false;
+      let s;
+      try { s = await fsp.stat(full); } catch (_) { return false; }
+      if (s.size > 2 * 1024 * 1024) return false;
+      let text;
+      try { text = await fsp.readFile(full, 'utf8'); } catch (_) { return false; }
+      if (text.slice(0, 8000).includes('\u0000')) return false;
+      filesSearched++;
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        if (re.test(lines[i])) {
+          matches.push({ path: full, line: i + 1, text: lines[i].trim().slice(0, 240) });
+          if (matches.length >= limit) return true;
+        }
+      }
+      return false;
+    };
+    let walk = { truncated: false, seen: 1 };
+    if (st.isFile()) await scanFile(base, path.basename(base));
+    else walk = await walkTree(base, async (full, e) => (e.isFile() ? scanFile(full, e.name) : false));
+    return { root: base, query: q, matches, filesSearched, truncated: walk.truncated || matches.length >= limit };
+  });
+
+  // Safe delete: move to the Recycle Bin (always confirmed outside Turbo).
+  handle('fs:trash', async (filePath) => {
+    requirePermission('fileSystem', 'Akses File & Folder');
+    const target = resolveUserPath(filePath);
+    if (!fs.existsSync(target)) throw new Error(`${target} tidak ditemukan.`);
+    if (path.parse(target).root === target) throw new Error('Tidak boleh menghapus root drive.');
+    const isDir = fs.statSync(target).isDirectory();
+    const ok = await confirmDevice('Sang Penjaga ingin memindahkan ke Recycle Bin:', target, true, { kind: 'trash', path: target, isDir });
+    if (!ok) return { ok: false, denied: true, path: target, error: 'Penghapusan ditolak oleh pengguna.' };
+    await checkpointPath(target, 'trash');
+    await shell.trashItem(target);
+    return { ok: true, path: target, recycled: true };
+  });
+
+  // ---------------- Internet (agent): read pages + web search ----------------
+  handle('net:fetch', async (url) => {
+    requirePermission('externalBrowser', 'Browser & Internet');
+    const u = String(url || '').trim();
+    if (!/^https?:\/\//i.test(u)) throw new Error('Hanya URL http(s) yang bisa dibaca.');
+    const { res, body, bytes } = await fetchText(u, 25000);
+    const ct = res.headers.get('content-type') || '';
+    const isHtml = /html|xml/i.test(ct) || /^\s*<(!doctype|html)/i.test(body);
+    let title = '';
+    let text = body;
+    const links = [];
+    if (isHtml) {
+      const t = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      title = t ? decodeHtmlEntities(t[1]).replace(/\s+/g, ' ').trim() : '';
+      const bodyPart = (body.match(/<body\b[\s\S]*$/i) || [body])[0];
+      text = htmlToText(bodyPart);
+      const seen = new Set();
+      const linkRe = /<a\b[^>]*href="([^"#][^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;
+      let m;
+      while ((m = linkRe.exec(bodyPart)) && links.length < 40) {
+        let href = decodeHtmlEntities(m[1]);
+        try { href = new URL(href, res.url || u).toString(); } catch (_) { continue; }
+        const label = decodeHtmlEntities(m[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+        if (!label || !/^https?:/i.test(href) || seen.has(href)) continue;
+        seen.add(href);
+        links.push({ text: label.slice(0, 80), url: href });
+      }
+    }
+    return { ok: res.ok, status: res.status, url: res.url || u, contentType: ct, title, bytes, text: text.slice(0, 80000), links };
+  });
+
+  handle('net:search', async (query) => {
+    requirePermission('externalBrowser', 'Browser & Internet');
+    const q = String(query || '').trim();
+    if (!q) throw new Error('Kata kunci pencarian kosong.');
+    const base = process.env.PILUZERO_SEARCH_URL || 'https://www.bing.com/search?setlang=id&count=10&q=';
+    const url = base + encodeURIComponent(q);
+    const { res, body } = await fetchText(url, 20000);
+    if (!res.ok) throw new Error(`Mesin pencari membalas HTTP ${res.status}.`);
+    const results = parseSearchResults(body, res.url || url).slice(0, 8);
+    if (!results.length) throw new Error('Tidak ada hasil (mesin pencari mungkin memblokir sementara). Coba kata kunci lain atau pz_fetch langsung ke situs yang relevan.');
+    return { ok: true, query: q, engine: /bing\.com/i.test(url) ? 'bing' : 'custom', results };
+  });
+
+  // ---------------- Agent runs: checkpoints + undo ----------------
+  handle('agent:begin', async () => {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    activeRun = { id, started: new Date().toISOString(), dir: path.join(checkpointRoot(), id), entries: [], seen: new Set() };
+    return id;
+  });
+  handle('agent:end', async (id) => {
+    const run = activeRun && activeRun.id === id ? activeRun : null;
+    if (run) activeRun = null;
+    pruneCheckpoints(40);
+    return { id, changes: run ? run.entries.length : 0 };
+  });
+  handle('agent:undo', async (id) => {
+    requirePermission('fileSystem', 'Akses File & Folder');
+    const dir = path.join(checkpointRoot(), String(id || '').replace(/[^a-z0-9]/gi, ''));
+    let man;
+    try { man = JSON.parse(await fsp.readFile(path.join(dir, 'manifest.json'), 'utf8')); } catch (_) { throw new Error('Tidak ada perubahan file yang tercatat untuk dibatalkan.'); }
+    if (man.undone) throw new Error('Perubahan ini sudah dibatalkan sebelumnya.');
+    if (activeRun && activeRun.id === man.id) throw new Error('Agen masih bekerja — tunggu selesai atau tekan Stop dulu.');
+    const out = [];
+    for (const e of [...man.entries].reverse()) {
+      try {
+        if (e.trashed) out.push({ path: e.path, action: 'recycle-bin' });
+        else if (e.backup) { await fsp.mkdir(path.dirname(e.path), { recursive: true }); await fsp.copyFile(e.backup, e.path); out.push({ path: e.path, action: 'dikembalikan' }); }
+        else if (!e.existed) { await fsp.rm(e.path, { force: true }); out.push({ path: e.path, action: 'dihapus (file baru dari agen)' }); }
+      } catch (err) { out.push({ path: e.path, action: 'gagal: ' + err.message }); }
+    }
+    man.undone = true;
+    await fsp.writeFile(path.join(dir, 'manifest.json'), JSON.stringify(man, null, 1), 'utf8');
+    return { ok: true, id: man.id, restored: out };
+  });
+
+  // ---------------- Long-term memory (Hermes-style) ----------------
+  handle('mem:read', async () => {
+    try { return { path: memoryFile(), text: await fsp.readFile(memoryFile(), 'utf8') }; } catch (_) { return { path: memoryFile(), text: '' }; }
+  });
+  handle('mem:add', async (note) => {
+    const clean = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+    if (!clean) throw new Error('Catatan memori kosong.');
+    const file = memoryFile();
+    let cur = '';
+    try { cur = await fsp.readFile(file, 'utf8'); } catch (_) {}
+    if (!cur) cur = '# Memori Sang Penjaga (PILUZERO)\n\nFakta & preferensi pengguna yang diingat lintas percakapan. Boleh diedit manual.\n\n';
+    if (cur.includes(clean)) return { ok: true, path: file, duplicate: true, notes: cur.split('\n').filter((l) => l.startsWith('- ')).length };
+    cur += `- ${new Date().toISOString().slice(0, 10)} · ${clean}\n`;
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await fsp.writeFile(file, cur, 'utf8');
+    return { ok: true, path: file, notes: cur.split('\n').filter((l) => l.startsWith('- ')).length };
+  });
+
   // ---------------- External browser ----------------
   handle('os:openExternal', async (url) => {
-    requirePermission('externalBrowser', 'Browser Eksternal');
+    requirePermission('externalBrowser', 'Browser & Internet');
     const clean = String(url || '').trim();
     if (!/^(https?:\/\/|mailto:)/i.test(clean)) throw new Error('Hanya URL http(s) / mailto yang diizinkan.');
     await shell.openExternal(clean);
@@ -163,40 +552,84 @@ function registerBridge(getWindow) {
   });
 
   // ---------------- Device control ----------------
-  handle('os:runCommand', async (cmd, cwd) => {
+  handle('os:runCommand', async (cmd, cwd, opts) => {
     requirePermission('deviceControl', 'Operasi & Kontrol Device');
+    const o = opts || {};
     const command = String(cmd || '').trim();
     if (!command) throw new Error('Perintah kosong.');
     const workDir = resolveUserPath(cwd);
-    const ok = await confirmDevice('Sang Penjaga ingin menjalankan perintah OS:', `${command}\n\nDirektori: ${workDir}`, true);
+    if (!fs.existsSync(workDir)) throw new Error(`Folder kerja ${workDir} tidak ada.`);
+    const usePs = /^(powershell|pwsh|ps)$/i.test(String(o.shell || ''));
+    const timeoutMs = Math.min(Math.max(Number(o.timeoutSec) || COMMAND_TIMEOUT_MS / 1000, 5), 900) * 1000;
+    const ok = await confirmDevice(
+      o.background ? 'Sang Penjaga ingin menjalankan proses latar belakang:' : 'Sang Penjaga ingin menjalankan perintah OS:',
+      `${command}\n\nDirektori: ${workDir}${usePs ? '\nShell: PowerShell' : ''}`, true,
+      { kind: o.background ? 'background' : 'cmd', command, cwd: workDir, shell: usePs ? 'PowerShell' : 'cmd.exe', timeoutSec: Math.round(timeoutMs / 1000) });
     if (!ok) return { ok: false, denied: true, command, error: 'Perintah ditolak oleh pengguna.' };
+
+    if (o.background) {
+      const child = usePs
+        ? spawn('powershell.exe', psArgs(command), { cwd: workDir, windowsHide: true })
+        : spawn(command, { cwd: workDir, shell: true, windowsHide: true, detached: process.platform !== 'win32' });
+      const rec = { id: ++procSeq, command, cwd: workDir, child, out: '', started: Date.now(), exitCode: null };
+      const add = (d) => { rec.out = (rec.out + d.toString('utf8')).slice(-200000); };
+      child.stdout && child.stdout.on('data', add);
+      child.stderr && child.stderr.on('data', add);
+      child.on('error', (e) => { add('\n[error] ' + e.message); if (rec.exitCode === null) rec.exitCode = -1; });
+      child.on('exit', (code) => { rec.exitCode = code == null ? -1 : code; });
+      procs.set(rec.id, rec);
+      const waitMs = Math.min(Math.max(Number(o.waitSec) || 4, 1), 30) * 1000;
+      await new Promise((r) => setTimeout(r, waitMs));
+      return { ok: rec.exitCode === null || rec.exitCode === 0, background: true, ...procInfo(rec, 8000) };
+    }
+
     return new Promise((resolve) => {
       const started = Date.now();
-      exec(command, { cwd: workDir, timeout: COMMAND_TIMEOUT_MS, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const done = (err, stdout, stderr) => {
         resolve({
           ok: !err,
           command,
           cwd: workDir,
+          shell: usePs ? 'powershell' : 'cmd',
           exitCode: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
           stdout: String(stdout || '').slice(0, 20000),
           stderr: String(stderr || '').slice(0, 8000),
           durationMs: Date.now() - started,
-          error: err && err.killed ? 'Timeout (120 detik).' : undefined
+          error: err && err.killed ? `Timeout (${Math.round(timeoutMs / 1000)} detik).` : undefined
         });
-      });
+      };
+      const execOpts = { cwd: workDir, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 };
+      if (usePs) execFile('powershell.exe', psArgs(command), execOpts, done);
+      else exec(process.platform === 'win32' ? `chcp 65001>nul & ${command}` : command, execOpts, done);
     });
   });
+
+  // Background processes: list / output / stop.
+  handle('os:procs', async (action, id) => {
+    requirePermission('deviceControl', 'Operasi & Kontrol Device');
+    if (!id) return { ok: true, processes: [...procs.values()].map((r) => procInfo(r)) };
+    const rec = procs.get(Number(id));
+    if (!rec) throw new Error(`Proses #${id} tidak ditemukan (lihat daftar dengan <pz_proc/>).`);
+    if (action === 'stop') {
+      if (rec.exitCode === null) killTree(rec.child.pid);
+      await new Promise((r) => setTimeout(r, 600));
+      if (rec.exitCode === null) rec.exitCode = -1;
+      return { ok: true, stopped: true, ...procInfo(rec, 4000) };
+    }
+    return { ok: true, ...procInfo(rec, 12000) };
+  });
+  app.on('before-quit', () => { for (const rec of procs.values()) if (rec.exitCode === null) killTree(rec.child.pid); });
 
   handle('os:launchApp', async (target) => {
     requirePermission('deviceControl', 'Operasi & Kontrol Device');
     const t = String(target || '').trim();
     if (!t) throw new Error('Target aplikasi kosong.');
     if (/^https?:\/\//i.test(t)) {
-      requirePermission('externalBrowser', 'Browser Eksternal');
+      requirePermission('externalBrowser', 'Browser & Internet');
       await shell.openExternal(t);
       return { ok: true, target: t, method: 'browser' };
     }
-    const ok = await confirmDevice('Sang Penjaga ingin membuka aplikasi / file:', t, false);
+    const ok = await confirmDevice('Sang Penjaga ingin membuka aplikasi / file:', t, false, { kind: 'launch', target: t });
     if (!ok) return { ok: false, denied: true, target: t, error: 'Dibatalkan oleh pengguna.' };
     const asPath = resolveUserPath(t);
     if (fs.existsSync(asPath)) {
@@ -213,6 +646,35 @@ function registerBridge(getWindow) {
     child.unref();
     return { ok: true, target: t, method: 'spawn' };
   });
+
+  // ---------------- Real AI providers + hardware spec ----------------
+  // Finds model servers running on this computer (9Router / Ollama / LM Studio) and reads the
+  // real hardware spec, so the studio never has to show a simulated model or a guessed spec.
+  const aiDetect = require('./ai-detect');
+  const sysSpec = require('./sys-spec');
+  const e2eTargets = process.env.PILUZERO_E2E === '1' ? aiDetect.targetsFromEnv(process.env.PILUZERO_DETECT_TARGETS) : null;
+  handle('ai:detect', async (opts) => {
+    const keys = {};
+    if (opts && opts.keys && typeof opts.keys === 'object') {
+      Object.entries(opts.keys).forEach(([k, v]) => { if (typeof v === 'string' && v.length < 512) keys[k] = v; });
+    }
+    if (e2eTargets) return aiDetect.detectProviders({ targets: e2eTargets, keys });
+    return aiDetect.detectProviders({ keys });
+  });
+  handle('ai:keyCheck', async (base, key) => {
+    const b = String(base || '').trim();
+    if (!/^https?:\/\//i.test(b)) throw new Error('URL endpoint tidak valid.');
+    return aiDetect.keyCheck(b.replace(/\/chat\/completions\/?$/i, '').replace(/\/+$/, ''), typeof key === 'string' ? key.slice(0, 512) : '');
+  });
+  handle('sys:spec', async (opts) => sysSpec.getSystemSpec(app, { refresh: !!(opts && opts.refresh) }));
+
+  // LAN remote (phone on the same Wi-Fi scans the QR): off until the user switches it on.
+  const remote = require('./remote-server').createRemoteServer({ getWindow, ipcMain });
+  handle('remote:start', async (opts) => remote.start(opts || {}));
+  handle('remote:stop', async () => remote.stop());
+  handle('remote:status', async () => remote.info());
+  handle('remote:setToken', async (t) => remote.setToken(t));
+  app.on('before-quit', () => { try { remote.stop(); } catch (_) {} });
 
   // ---------------- Secrets (OS-level encryption) ----------------
   const canEncrypt = () => { try { return safeStorage.isEncryptionAvailable(); } catch (_) { return false; } };

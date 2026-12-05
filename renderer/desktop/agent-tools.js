@@ -1,29 +1,35 @@
 /**
- * PILUZERO Desktop Agent Tools
+ * PILUZERO Desktop Agent — autonomous agent loop with real computer + internet tools.
  *
- * Gives the live model (9Router / Ollama / any OpenAI-compatible API) real access to the user's
- * computer through a model-agnostic tag protocol, executed by the native bridge:
- *
- *   <pz_ls path="..."/>            list a folder
- *   <pz_read path="..."/>          read a text file
- *   <pz_write path="...">..</pz_write>  write a file   (confirm in Tanya / Auto)
- *   <pz_cmd>...</pz_cmd>           run a command in cmd.exe (confirm in Tanya / Auto)
- *   <pz_launch target="..."/>      open an app, file or folder (confirm in Tanya)
- *
- * The reply is parsed, the tools run, the results are sent back and the model continues
- * (agent loop, max MAX_STEPS rounds). Permissions (Params -> Izin Akses Komputer) and the
+ * Model-agnostic tag protocol (works with any OpenAI-compatible model, 9Router combos, Ollama ...),
+ * executed by the native bridge. Permissions (Params -> Izin Akses Komputer) and the
  * Tanya / Auto / Turbo mode are enforced again in the main process.
+ *
+ *   Files    <pz_ls/> <pz_read/> <pz_find/> <pz_grep/> <pz_write> <pz_edit> <pz_trash/>
+ *   System   <pz_cmd> (cmd / PowerShell / background) <pz_proc/> <pz_launch/>
+ *   Internet <pz_search> <pz_fetch/>
+ *   Agent    <pz_todo> (plan / checklist) <pz_remember> (long-term memory)
+ *
+ * Loop: up to MAX_STEPS tool rounds, plan tracking, self-verification nudges, anti-guess guard,
+ * repeated-call guard, truncated-tag recovery and context compaction for long tasks.
  */
 (function () {
   'use strict';
   const D = window.piluzeroDesktop;
   if (!D || !D.isDesktop) return;
 
-  const MAX_STEPS = 8;
+  const MAX_STEPS = 30;
+  const AGENT_MIN_TOKENS = 8192;
   const MAX_LIST_FOR_MODEL = 400;
-  const MAX_READ_FOR_MODEL = 30000;
-  const TAG_RE = /<pz_(ls|read|write|cmd|launch)\b((?:\s+[a-z_]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(?:\/>|>([\s\S]*?)<\/pz_\1\s*>)/gi;
-  const ATTR_RE = /([a-z_]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  const MAX_READ_FOR_MODEL = 40000;
+  const MAX_FETCH_FOR_MODEL = 24000;
+  const CONTEXT_BUDGET = 150000; // chars of conversation before old tool results get compacted
+  const KINDS = 'ls|read|write|edit|find|grep|trash|cmd|proc|launch|fetch|search|todo|remember';
+  const ATTR_VAL = '(?:"[^"]*"|\'[^\']*\'|[^\\s"\'<>]+?(?=\\s|\\/?>))';
+  const TAG_RE = new RegExp('<pz_(' + KINDS + ')\\b((?:\\s+[a-z_-]+\\s*=\\s*' + ATTR_VAL + ')*)\\s*(?:\\/>|>([\\s\\S]*?)<\\/pz_\\1\\s*>)', 'gi');
+  const OPEN_TAG_RE = new RegExp('<pz_(' + KINDS + ')\\b[^>]*>', 'i');
+  const ATTR_RE = /([a-z_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+?)(?=\s|\/?>|$))/gi;
+  const EDIT_BLOCK_RE = /<{5,}[ \t]*(?:SEARCH|CARI)[ \t]*\r?\n([\s\S]*?)\r?\n={5,}[ \t]*\r?\n([\s\S]*?)\r?\n?>{5,}[ \t]*(?:REPLACE|GANTI)/g;
 
   let info = null;
   const infoReady = (D.getAppInfo ? D.getAppInfo() : Promise.resolve(null))
@@ -39,33 +45,46 @@
   function enabled() {
     try { return state.tools.desktopAgent !== false; } catch (_) { return true; }
   }
+  const cancelled = () => typeof streamCancelFlag !== 'undefined' && !!streamCancelFlag;
 
   // ---------------------------------------------------------------- system prompt block
-  function systemBlock() {
+  function systemBlock(memoryText) {
     if (!enabled()) return '';
     const p = perms();
     const lines = [];
-    lines.push('[PILUZERO DESKTOP AGENT — AKSES NYATA KE KOMPUTER PENGGUNA]');
-    lines.push('Kamu berjalan di dalam aplikasi desktop PILUZERO di komputer ' + (info && info.platform === 'win32' ? 'Windows' : 'milik') + ' pengguna' + (info && info.user ? ` (user: ${info.user})` : '') + '. Kamu BENAR-BENAR bisa mengakses komputer ini memakai alat di bawah. Jangan pernah menjawab bahwa kamu tidak punya akses ke komputer, file, atau folder pengguna — langsung gunakan alatnya.');
+    lines.push('[PILUZERO DESKTOP AGENT — AGEN OTONOM DENGAN AKSES NYATA KE KOMPUTER PENGGUNA]');
+    lines.push('Gaya jawaban: JANGAN memakai emoji atau simbol piktograf apa pun (centang, roket, folder, panah bergambar, dll.) — UI PILUZERO memakai ikon kustom sendiri. Tulis dengan teks biasa, heading, daftar, dan tabel markdown.');
+    lines.push('Kamu berjalan di dalam aplikasi desktop PILUZERO di komputer ' + (info && info.platform === 'win32' ? 'Windows' : 'milik') + ' pengguna' + (info && info.user ? ` (user: ${info.user})` : '') + '. Kamu BENAR-BENAR bisa mengakses komputer ini' + (p.externalBrowser ? ' dan internet' : '') + ' memakai alat di bawah. Jangan pernah menjawab bahwa kamu tidak punya akses — langsung gunakan alatnya.');
     const tools = [];
     if (p.fileSystem) {
-      tools.push('<pz_ls path="C:\\Users\\nama\\Downloads"/>  — melihat isi folder (nama, tipe, ukuran, tanggal ubah)');
-      tools.push('<pz_read path="C:\\path\\ke\\file.txt"/>  — membaca isi file teks (maks 10 MB)');
-      tools.push('<pz_write path="C:\\path\\ke\\file.txt">isi file lengkap</pz_write>  — membuat / menimpa file');
+      tools.push('<pz_ls path="C:\\Users\\nama\\Downloads"/> — isi folder (nama, tipe, ukuran, tanggal)');
+      tools.push('<pz_read path="C:\\path\\file.txt"/> — baca file teks. Bagian tertentu + nomor baris: <pz_read path="..." from="120" to="200"/>');
+      tools.push('<pz_find path="C:\\proyek" pattern="*.js"/> — cari file/folder berdasarkan nama secara rekursif (glob: *.py, **/test/*.js, laporan*)');
+      tools.push('<pz_grep path="C:\\proyek" query="teks dicari" glob="*.js"/> — cari isi teks di dalam file (rekursif, dengan nomor baris; regex="true" untuk regex)');
+      tools.push('<pz_write path="C:\\path\\file.txt">isi file lengkap</pz_write> — membuat file baru / menimpa seluruh isi (folder dibuat otomatis)');
+      tools.push('<pz_edit path="C:\\path\\file.js">\n<<<<<<< SEARCH\nteks lama persis (beberapa baris, unik)\n=======\nteks pengganti\n>>>>>>> REPLACE\n</pz_edit> — edit sebagian file; boleh beberapa blok SEARCH/REPLACE; all="true" untuk mengganti semua kemunculan');
+      tools.push('<pz_trash path="C:\\path\\file-atau-folder"/> — hapus aman ke Recycle Bin');
     }
     if (p.deviceControl) {
-      tools.push('<pz_cmd>perintah</pz_cmd>  — menjalankan perintah di cmd.exe (Windows). Untuk PowerShell: powershell -NoProfile -Command "..."');
-      tools.push('<pz_launch target="notepad"/>  — membuka aplikasi, file, atau folder (contoh: notepad, calc, explorer, atau path lengkap)');
+      tools.push('<pz_cmd>perintah</pz_cmd> — jalankan perintah cmd.exe. Opsi: cwd="C:\\folder", shell="powershell" (sintaks PowerShell), timeout="300" (detik, maks 900)');
+      tools.push('<pz_cmd background="true" cwd="C:\\proyek">npm run dev</pz_cmd> — proses lama/server di latar belakang (hasil: id + output awal)');
+      tools.push('<pz_proc/> daftar proses latar · <pz_proc id="1"/> output terbaru · <pz_proc id="1" action="stop"/> hentikan');
+      tools.push('<pz_launch target="notepad"/> — buka aplikasi, file, folder, atau URL di browser');
     }
-    if (!tools.length) {
-      lines.push('Status: semua izin akses komputer sedang DINONAKTIFKAN pengguna. Jika diminta mengakses file/komputer, jelaskan bahwa izin bisa diaktifkan di Params -> Izin Akses Komputer.');
-      return '\n\n' + lines.join('\n');
+    if (p.externalBrowser) {
+      tools.push('<pz_search>kata kunci</pz_search> — cari di web (judul, URL, cuplikan)');
+      tools.push('<pz_fetch url="https://..."/> — baca isi halaman web / API sebagai teks + daftar link');
     }
+    tools.push('<pz_todo>\n- [x] langkah selesai\n- [ ] langkah berikutnya\n</pz_todo> — tulis/perbarui rencana kerja (selalu kirim daftar lengkap)');
+    tools.push('<pz_remember>fakta/preferensi penting pengguna</pz_remember> — simpan ke memori jangka panjang (dipakai di percakapan berikutnya)');
+
     lines.push('Alat yang tersedia:');
     tools.forEach((t) => lines.push('- ' + t));
     if (!p.fileSystem) lines.push('- (Akses File & Folder DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)');
     if (!p.deviceControl) lines.push('- (Operasi & Kontrol Device DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)');
-    lines.push('Cara pakai: tulis tag persis seperti format di atas (boleh beberapa sekaligus), JANGAN dibungkus code block, lalu berhenti menulis (cukup tag-nya; jangan menulis bahwa kamu belum menerima hasil). PILUZERO menjalankannya dan mengirim hasilnya pada pesan berikutnya; setelah itu lanjutkan langkah berikutnya atau berikan jawaban akhir tanpa tag. Jangan mengarang isi folder/file/output sebelum menerima hasil alat. Path relatif mengarah ke folder Workspace.');
+    if (!p.externalBrowser) lines.push('- (Browser & Internet DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)');
+    lines.push('Cara pakai: tulis tag persis seperti format di atas (boleh beberapa sekaligus), JANGAN dibungkus code block, lalu berhenti menulis (cukup tag-nya; jangan menulis bahwa kamu belum menerima hasil). PILUZERO menjalankannya dan mengirim hasilnya pada pesan berikutnya. Jangan mengarang isi folder/file/output/halaman sebelum menerima hasil alat. Path relatif mengarah ke folder Workspace.');
+    lines.push('Cara kerja agen otonom: (1) Untuk tugas multi-langkah, buat rencana dengan pz_todo lalu kerjakan sampai semua langkah selesai, perbarui todo setiap ada kemajuan. (2) Kumpulkan konteks dulu (ls/find/grep/read) sebelum mengubah apa pun. (3) Untuk mengubah file yang sudah ada, pakai pz_edit (bukan menulis ulang seluruh file). (4) Setelah membuat/mengubah sesuatu, VERIFIKASI: jalankan, tes, atau baca ulang hasilnya. Jika ada error, analisis dan perbaiki sendiri lalu ulangi sampai berhasil. (5) Bekerja mandiri sampai tugas tuntas; hanya berhenti untuk bertanya bila butuh keputusan atau data yang hanya dimiliki pengguna. (6) Untuk informasi terkini atau di luar pengetahuanmu, gunakan pz_search lalu pz_fetch dan sebutkan sumbernya. (7) Jawaban akhir (tanpa tag): ringkas apa yang dikerjakan, hasil verifikasi, dan lokasi file yang dibuat/diubah.');
     if (info && info.paths) {
       const pp = info.paths;
       const named = [['Home', pp.home], ['Desktop', pp.desktop], ['Documents', pp.documents], ['Downloads', pp.downloads], ['Pictures', pp.pictures], ['Music', pp.music], ['Videos', pp.videos], ['Workspace PILUZERO', pp.workspace]]
@@ -77,10 +96,12 @@
     lines.push(`Mode eksekusi ${m.toUpperCase()}: ` + (m === 'turbo'
       ? 'semua aksi langsung dijalankan.'
       : m === 'ask'
-        ? 'menulis file, menjalankan perintah, dan membuka aplikasi meminta konfirmasi pengguna lebih dulu.'
-        : 'menulis file dan menjalankan perintah meminta konfirmasi pengguna lebih dulu.') + ' Jika aksi ditolak, hormati keputusan itu.');
+        ? 'menulis/mengedit/menghapus file, menjalankan perintah, dan membuka aplikasi meminta konfirmasi pengguna lebih dulu.'
+        : 'menulis/mengedit/menghapus file dan menjalankan perintah meminta konfirmasi pengguna lebih dulu.') + ' Jika aksi ditolak, hormati keputusan itu dan jangan mengulanginya.');
     lines.push('WAJIB: pertanyaan tentang kondisi atau isi komputer ini (file, folder, ruang disk, RAM/CPU, proses, aplikasi terpasang, jaringan, spesifikasi) harus dijawab dengan memakai alat lebih dulu. Jangan pernah menebak atau mengarang angka, nama file, atau output.');
-    lines.push('Untuk perintah yang menghapus/mengubah banyak data, jelaskan dulu dampaknya dan minta persetujuan pengguna sebelum memakai alat.');
+    lines.push('Untuk aksi yang menghapus/mengubah banyak data di luar permintaan jelas pengguna, jelaskan dulu dampaknya dan minta persetujuan sebelum memakai alat.');
+    const mem = String(memoryText || '').split('\n').filter((l) => l.startsWith('- ')).slice(-40).join('\n');
+    if (mem) lines.push('Memori jangka panjang tentang pengguna (dari percakapan sebelumnya):\n' + mem);
     return '\n\n' + lines.join('\n');
   }
 
@@ -97,21 +118,46 @@
       const attrs = {};
       let a;
       ATTR_RE.lastIndex = 0;
-      while ((a = ATTR_RE.exec(m[2] || '')) !== null) attrs[a[1].toLowerCase()] = decodeEntities(a[2] != null ? a[2] : a[3]);
+      while ((a = ATTR_RE.exec(m[2] || '')) !== null) attrs[a[1].toLowerCase().replace(/-/g, '_')] = decodeEntities(a[2] != null ? a[2] : a[3] != null ? a[3] : a[4]);
       calls.push({ kind: m[1].toLowerCase(), attrs, body: m[3] != null ? m[3] : '' });
     }
     return calls;
   }
+  // A tag that was opened but never closed: the reply was cut off (usually Max Tokens).
+  function findTruncated(text) {
+    // Tags only *mentioned* in prose (`<pz_cmd>`) or inside fenced examples are not calls.
+    const rest = String(text || '').replace(TAG_RE, '').replace(/`[^`\n]*`/g, '');
+    const m = rest.match(OPEN_TAG_RE);
+    if (!m || /\/>$/.test(m[0])) return null;
+    const kind = m[1].toLowerCase();
+    return { kind, malformed: new RegExp('<\\/pz_' + kind + '\\s*>', 'i').test(rest.slice(m.index)), tag: m[0].slice(0, 160) };
+  }
   function stripTags(text, streaming) {
     let s = String(text || '').replace(TAG_RE, '');
     if (streaming) s = s.replace(/<pz_[\s\S]*$/i, ''); // hide a tag that is still being streamed
-    // Drop code fences left empty after removing tags.
-    s = s.replace(/```[a-z]*\s*```/gi, '');
+    else s = s.replace(new RegExp('<pz_(' + KINDS + ')\\b[\\s\\S]*$', 'i'), ''); // drop a truncated tag
+    s = s.replace(/```[a-z]*\s*```/gi, ''); // code fences left empty after removing tags
     return s.replace(/\n{3,}/g, '\n\n').trim();
   }
   function trimBody(s) {
     return String(s || '').replace(/^\r?\n/, '').replace(/\r?\n\s*$/, '');
   }
+  function parseEditBlocks(body, attrs) {
+    const edits = [];
+    EDIT_BLOCK_RE.lastIndex = 0;
+    let m;
+    while ((m = EDIT_BLOCK_RE.exec(String(body || ''))) !== null) edits.push({ old: m[1], new: m[2] });
+    if (!edits.length && attrs && attrs.old != null) edits.push({ old: attrs.old, new: attrs.new != null ? attrs.new : '' });
+    return edits;
+  }
+  function parseTodo(body) {
+    return String(body || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+      const m = l.match(/^(?:[-*]|\d+[.)])?\s*\[([ xX✓✔~-])\]\s*(.+)$/);
+      if (m) return { done: /[xX✓✔]/.test(m[1]), text: m[2].trim() };
+      return { done: false, text: l.replace(/^(?:[-*]|\d+[.)])\s*/, '') };
+    }).filter((t) => t.text);
+  }
+  const isTrue = (v) => /^(1|true|ya|yes)$/i.test(String(v || ''));
 
   // ---------------------------------------------------------------- execution
   function fmtSize(n) {
@@ -122,153 +168,420 @@
     return (n / 1073741824).toFixed(2) + ' GB';
   }
   const errText = (e) => String((e && e.message) || e || 'Gagal').replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  const needFs = (p) => { if (!p.fileSystem) throw new Error('Izin Akses File & Folder dinonaktifkan di Params -> Izin Akses Komputer.'); };
+  const needDev = (p) => { if (!p.deviceControl) throw new Error('Izin Operasi & Kontrol Device dinonaktifkan di Params -> Izin Akses Komputer.'); };
+  const needNet = (p) => { if (!p.externalBrowser) throw new Error('Izin Browser & Internet dinonaktifkan di Params -> Izin Akses Komputer.'); };
 
-  async function execCall(c) {
+  const LABELS = {
+    ls: 'daftar folder', read: 'baca file', write: 'tulis file', edit: 'edit file', find: 'cari file', grep: 'cari isi file',
+    trash: 'hapus ke Recycle Bin', cmd: 'perintah', proc: 'proses latar', launch: 'buka aplikasi', fetch: 'baca halaman web',
+    search: 'cari di web', todo: 'rencana kerja', remember: 'simpan memori'
+  };
+  const CARD = {
+    ls: 'pc_list_folder', read: 'pc_read_file', write: 'pc_write_file', edit: 'pc_edit_file', find: 'pc_find_files', grep: 'pc_search_text',
+    trash: 'pc_trash', cmd: 'pc_run_command', proc: 'pc_process', launch: 'pc_launch', fetch: 'web_fetch', search: 'web_search',
+    todo: 'agent_plan', remember: 'agent_memory'
+  };
+
+  async function execCall(c, ctx) {
     const p = perms();
-    const path = c.attrs.path || c.attrs.target || trimBody(c.body);
+    const a = c.attrs;
+    const path = a.path || a.target || a.url || trimBody(c.body);
     try {
-      if (c.kind === 'ls') {
-        if (!p.fileSystem) throw new Error('Izin Akses File & Folder dinonaktifkan di Params -> Izin Akses Komputer.');
-        const files = await D.listDir(c.attrs.path || '.');
-        const shown = files.slice(0, MAX_LIST_FOR_MODEL);
-        const folder = files.length && files[0].path ? files[0].path.replace(/[\\/][^\\/]*$/, '') : (c.attrs.path || '.');
-        const listing = shown.map((f) => `${f.type === 'dir' ? '[DIR] ' : '      '}${f.name}${f.type === 'dir' ? '' : '  (' + fmtSize(f.size) + ')'}${f.modified ? '  ' + f.modified.slice(0, 10) : ''}`).join('\n');
-        return {
-          card: { tool: 'pc_list_folder', input: { path: folder }, output: { folder, total: files.length, folders: files.filter((f) => f.type === 'dir').length, files: files.filter((f) => f.type !== 'dir').length, preview: shown.slice(0, 25).map((f) => (f.type === 'dir' ? f.name + '/' : f.name)) } },
-          model: `pz_ls ${folder} -> ${files.length} item${files.length > shown.length ? ` (ditampilkan ${shown.length})` : ''}\n${listing || '(folder kosong)'}`
-        };
-      }
-      if (c.kind === 'read') {
-        if (!p.fileSystem) throw new Error('Izin Akses File & Folder dinonaktifkan di Params -> Izin Akses Komputer.');
-        const content = await D.readFile(c.attrs.path);
-        const cut = content.length > MAX_READ_FOR_MODEL;
-        return {
-          card: { tool: 'pc_read_file', input: { path: c.attrs.path }, output: { path: c.attrs.path, chars: content.length, preview: content.slice(0, 600) + (content.length > 600 ? '…' : '') } },
-          model: `pz_read ${c.attrs.path} -> ${content.length} karakter${cut ? ` (dipotong ke ${MAX_READ_FOR_MODEL})` : ''}\n${content.slice(0, MAX_READ_FOR_MODEL)}`
-        };
-      }
-      if (c.kind === 'write') {
-        if (!p.fileSystem) throw new Error('Izin Akses File & Folder dinonaktifkan di Params -> Izin Akses Komputer.');
-        const body = trimBody(c.body);
-        const res = await D.writeFile(c.attrs.path, body, { confirm: true });
-        return {
-          card: { tool: 'pc_write_file', input: { path: c.attrs.path }, output: res },
-          model: res && res.ok ? `pz_write ${res.path} -> OK, ${res.bytes} byte ditulis` : `pz_write ${c.attrs.path} -> GAGAL: ${(res && res.error) || 'tidak diketahui'}`
-        };
-      }
-      if (c.kind === 'cmd') {
-        if (!p.deviceControl) throw new Error('Izin Operasi & Kontrol Device dinonaktifkan di Params -> Izin Akses Komputer.');
-        const command = trimBody(c.body) || c.attrs.command || '';
-        const res = await D.runCommand(command, c.attrs.cwd || '');
-        const out = res || {};
-        return {
-          card: { tool: 'pc_run_command', input: { command, mode: mode() }, output: { ok: out.ok, exitCode: out.exitCode, cwd: out.cwd, stdout: String(out.stdout || '').slice(0, 1500), stderr: String(out.stderr || '').slice(0, 600), error: out.error } },
-          model: out.denied
-            ? `pz_cmd ${command} -> DITOLAK pengguna`
-            : `pz_cmd ${command} -> exit ${out.exitCode}${out.error ? ' (' + out.error + ')' : ''}\n[stdout]\n${String(out.stdout || '').slice(0, 20000) || '(kosong)'}${out.stderr ? '\n[stderr]\n' + String(out.stderr).slice(0, 6000) : ''}`
-        };
-      }
-      if (c.kind === 'launch') {
-        if (!p.deviceControl) throw new Error('Izin Operasi & Kontrol Device dinonaktifkan di Params -> Izin Akses Komputer.');
-        const target = c.attrs.target || c.attrs.path || trimBody(c.body);
-        const res = await D.launchApp(target);
-        return {
-          card: { tool: 'pc_launch', input: { target }, output: res },
-          model: res && res.ok ? `pz_launch ${target} -> dibuka (${res.method})` : `pz_launch ${target} -> GAGAL: ${(res && res.error) || 'tidak diketahui'}`
-        };
+      switch (c.kind) {
+        case 'ls': {
+          needFs(p);
+          const files = await D.listDir(a.path || '.');
+          const shown = files.slice(0, MAX_LIST_FOR_MODEL);
+          const folder = files.length && files[0].path ? files[0].path.replace(/[\\/][^\\/]*$/, '') : (a.path || '.');
+          const listing = shown.map((f) => `${f.type === 'dir' ? '[DIR] ' : '      '}${f.name}${f.type === 'dir' ? '' : '  (' + fmtSize(f.size) + ')'}${f.modified ? '  ' + f.modified.slice(0, 10) : ''}`).join('\n');
+          // Project instructions (like Claude Code's CLAUDE.md): loaded automatically, once per run.
+          let projectNote = '';
+          const instr = files.find((f) => f.type !== 'dir' && /^(AGENTS|CLAUDE|PILUZERO)\.md$/i.test(f.name) && f.size < 200000);
+          if (instr && ctx && !ctx.instructions.has(instr.path)) {
+            ctx.instructions.add(instr.path);
+            try {
+              const txt = await D.readFile(instr.path);
+              projectNote = `\n\n[Instruksi proyek dari ${instr.name} — ikuti selama bekerja di folder ini]\n${txt.slice(0, 8000)}`;
+            } catch (_) {}
+          }
+          return {
+            card: { tool: CARD.ls, input: { path: folder }, output: { ok: true, folder, total: files.length, folders: files.filter((f) => f.type === 'dir').length, files: files.filter((f) => f.type !== 'dir').length, projectInstructions: instr && projectNote ? instr.name : undefined, preview: shown.slice(0, 25).map((f) => (f.type === 'dir' ? f.name + '/' : f.name)) } },
+            model: `pz_ls ${folder} -> ${files.length} item${files.length > shown.length ? ` (ditampilkan ${shown.length})` : ''}\n${listing || '(folder kosong)'}${projectNote}`
+          };
+        }
+        case 'read': {
+          needFs(p);
+          const content = await D.readFile(a.path);
+          const from = parseInt(a.from || a.start, 10);
+          const to = parseInt(a.to || a.end, 10);
+          if (from || to) {
+            const all = content.split(/\r?\n/);
+            const s = Math.max(1, from || 1);
+            const e = Math.min(all.length, to || s + 199);
+            const part = all.slice(s - 1, e).map((l, i) => `${String(s + i).padStart(5)}| ${l}`).join('\n');
+            return {
+              card: { tool: CARD.read, input: { path: a.path, from: s, to: e }, output: { ok: true, path: a.path, lines: all.length, range: `${s}-${e}` } },
+              model: `pz_read ${a.path} baris ${s}-${e} dari ${all.length}\n${part.slice(0, MAX_READ_FOR_MODEL)}`
+            };
+          }
+          const cut = content.length > MAX_READ_FOR_MODEL;
+          return {
+            card: { tool: CARD.read, input: { path: a.path }, output: { ok: true, path: a.path, chars: content.length, lines: content.split('\n').length, preview: content.slice(0, 600) + (content.length > 600 ? '…' : '') } },
+            model: `pz_read ${a.path} -> ${content.length} karakter, ${content.split('\n').length} baris${cut ? ` (dipotong ke ${MAX_READ_FOR_MODEL}; baca sisanya dengan from/to)` : ''}\n${content.slice(0, MAX_READ_FOR_MODEL)}`
+          };
+        }
+        case 'find': {
+          needFs(p);
+          const r = await D.findFiles(a.path || '.', a.pattern || a.glob || a.name || trimBody(c.body) || '*', { limit: a.limit });
+          const lines = r.matches.map((f) => `${f.type === 'dir' ? '[DIR] ' : '      '}${f.path}${f.type === 'dir' ? '' : '  (' + fmtSize(f.size) + ')'}`);
+          return {
+            card: { tool: CARD.find, input: { path: r.root, pattern: r.pattern }, output: { ok: true, found: r.matches.length, truncated: r.truncated, preview: r.matches.slice(0, 15).map((f) => f.path) } },
+            model: `pz_find ${r.root} "${r.pattern}" -> ${r.matches.length} hasil${r.truncated ? ' (pencarian dibatasi; persempit folder/pola bila perlu)' : ''} · ${r.scanned} entri diperiksa\n${lines.join('\n') || '(tidak ada yang cocok)'}`
+          };
+        }
+        case 'grep': {
+          needFs(p);
+          const q = a.query || a.pattern || a.text || trimBody(c.body);
+          const r = await D.grepFiles(a.path || '.', q, { glob: a.glob, regex: isTrue(a.regex), caseSensitive: isTrue(a.case), limit: a.limit });
+          const lines = r.matches.map((x) => `${x.path}:${x.line}: ${x.text}`);
+          return {
+            card: { tool: CARD.grep, input: { path: r.root, query: r.query, glob: a.glob || '' }, output: { ok: true, matches: r.matches.length, filesSearched: r.filesSearched, truncated: r.truncated, preview: lines.slice(0, 10) } },
+            model: `pz_grep "${r.query}" di ${r.root} -> ${r.matches.length} baris cocok dari ${r.filesSearched} file${r.truncated ? ' (dibatasi)' : ''}\n${lines.join('\n') || '(tidak ditemukan)'}`
+          };
+        }
+        case 'write': {
+          needFs(p);
+          const body = trimBody(c.body);
+          const res = await D.writeFile(a.path, body, { confirm: true });
+          return {
+            card: { tool: CARD.write, input: { path: a.path }, output: res },
+            model: res && res.ok ? `pz_write ${res.path} -> OK, ${res.bytes} byte ditulis` : `pz_write ${a.path} -> ${res && res.denied ? 'DITOLAK pengguna' : 'GAGAL: ' + ((res && res.error) || 'tidak diketahui')}`
+          };
+        }
+        case 'edit': {
+          needFs(p);
+          const edits = parseEditBlocks(c.body, a);
+          if (!edits.length) throw new Error('Format pz_edit salah: gunakan blok <<<<<<< SEARCH / ======= / >>>>>>> REPLACE.');
+          const res = await D.editFile(a.path, edits, { all: isTrue(a.all) });
+          return {
+            card: { tool: CARD.edit, input: { path: a.path, blocks: edits.length }, output: res },
+            model: res && res.ok ? `pz_edit ${res.path} -> OK, ${res.replacements} penggantian (${res.bytesBefore} -> ${res.bytesAfter} byte)` : `pz_edit ${a.path} -> ${res && res.denied ? 'DITOLAK pengguna' : 'GAGAL: ' + ((res && res.error) || 'tidak diketahui')}`
+          };
+        }
+        case 'trash': {
+          needFs(p);
+          const res = await D.trash(a.path || trimBody(c.body));
+          return {
+            card: { tool: CARD.trash, input: { path: a.path }, output: res },
+            model: res && res.ok ? `pz_trash ${res.path} -> dipindahkan ke Recycle Bin` : `pz_trash ${a.path} -> ${res && res.denied ? 'DITOLAK pengguna' : 'GAGAL: ' + ((res && res.error) || 'tidak diketahui')}`
+          };
+        }
+        case 'cmd': {
+          needDev(p);
+          const command = trimBody(c.body) || a.command || '';
+          const opts = { shell: a.shell, timeoutSec: a.timeout, background: isTrue(a.background), waitSec: a.wait };
+          const out = (await D.runCommand(command, a.cwd || '', opts)) || {};
+          if (out.background) {
+            return {
+              card: { tool: CARD.cmd, input: { command, background: true, cwd: out.cwd }, output: { ok: out.ok, id: out.id, pid: out.pid, running: out.running, exitCode: out.exitCode, output: String(out.output || '').slice(-1500) } },
+              model: `pz_cmd (latar) ${command} -> proses #${out.id} (pid ${out.pid}) ${out.running ? 'BERJALAN' : 'BERHENTI exit ' + out.exitCode}\n[output awal]\n${String(out.output || '').slice(-8000) || '(belum ada output)'}`
+            };
+          }
+          return {
+            card: { tool: CARD.cmd, input: { command, mode: mode(), shell: out.shell, cwd: out.cwd }, output: { ok: out.ok, denied: out.denied, exitCode: out.exitCode, cwd: out.cwd, stdout: String(out.stdout || '').slice(0, 1500), stderr: String(out.stderr || '').slice(0, 600), error: out.error } },
+            model: out.denied
+              ? `pz_cmd ${command} -> DITOLAK pengguna`
+              : `pz_cmd ${command} -> exit ${out.exitCode}${out.error ? ' (' + out.error + ')' : ''}\n[stdout]\n${String(out.stdout || '').slice(0, 20000) || '(kosong)'}${out.stderr ? '\n[stderr]\n' + String(out.stderr).slice(0, 6000) : ''}`
+          };
+        }
+        case 'proc': {
+          needDev(p);
+          const res = await D.procs(a.action || 'output', a.id ? Number(a.id) : 0);
+          if (res.processes) {
+            return {
+              card: { tool: CARD.proc, input: {}, output: res },
+              model: 'pz_proc -> ' + (res.processes.length ? res.processes.map((x) => `#${x.id} pid ${x.pid} ${x.running ? 'BERJALAN' : 'berhenti (exit ' + x.exitCode + ')'} ${x.uptimeSec}s: ${x.command}`).join('\n') : 'tidak ada proses latar')
+            };
+          }
+          return {
+            card: { tool: CARD.proc, input: { id: a.id, action: a.action || 'output' }, output: { ok: true, id: res.id, running: res.running, exitCode: res.exitCode, stopped: !!res.stopped, output: String(res.output || '').slice(-1200) } },
+            model: `pz_proc #${res.id}${res.stopped ? ' -> dihentikan' : ''} ${res.running ? 'BERJALAN' : 'berhenti (exit ' + res.exitCode + ')'} ${res.uptimeSec}s\n[output terbaru]\n${String(res.output || '').slice(-12000) || '(kosong)'}`
+          };
+        }
+        case 'launch': {
+          needDev(p);
+          const target = a.target || a.path || a.url || trimBody(c.body);
+          const res = await D.launchApp(target);
+          return {
+            card: { tool: CARD.launch, input: { target }, output: res },
+            model: res && res.ok ? `pz_launch ${target} -> dibuka (${res.method})` : `pz_launch ${target} -> GAGAL: ${(res && res.error) || 'tidak diketahui'}`
+          };
+        }
+        case 'search': {
+          needNet(p);
+          const q = a.query || trimBody(c.body);
+          const r = await D.webSearch(q);
+          const lines = r.results.map((x, i) => `${i + 1}. ${x.title}\n   ${x.url}\n   ${x.snippet}`);
+          return {
+            card: { tool: CARD.search, input: { query: q }, output: { ok: true, engine: r.engine, results: r.results.map((x) => ({ title: x.title, url: x.url })) } },
+            model: `pz_search "${q}" -> ${r.results.length} hasil (${r.engine})\n${lines.join('\n')}\nBaca halaman yang relevan dengan pz_fetch sebelum menyimpulkan.`
+          };
+        }
+        case 'fetch': {
+          needNet(p);
+          const url = a.url || trimBody(c.body);
+          const r = await D.webFetch(url);
+          const text = String(r.text || '');
+          const links = (r.links || []).slice(0, 25).map((l) => `- ${l.text} -> ${l.url}`).join('\n');
+          return {
+            card: { tool: CARD.fetch, input: { url }, output: { ok: r.ok, status: r.status, url: r.url, title: r.title, chars: text.length, preview: text.slice(0, 400) } },
+            model: `pz_fetch ${r.url} -> HTTP ${r.status}${r.title ? ' · ' + r.title : ''} · ${text.length} karakter${text.length > MAX_FETCH_FOR_MODEL ? ` (dipotong ke ${MAX_FETCH_FOR_MODEL})` : ''}\n${text.slice(0, MAX_FETCH_FOR_MODEL)}${links ? '\n[link di halaman]\n' + links : ''}`
+          };
+        }
+        case 'todo': {
+          const items = parseTodo(c.body);
+          if (!items.length) throw new Error('Rencana kosong: tulis daftar "- [ ] langkah" di dalam pz_todo.');
+          ctx.plan = items;
+          const done = items.filter((t) => t.done).length;
+          return {
+            card: { tool: CARD.todo, input: {}, output: { ok: true, selesai: `${done}/${items.length}`, rencana: items.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.text}`) } },
+            model: `pz_todo -> rencana disimpan (${done}/${items.length} selesai)\n` + items.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.text}`).join('\n')
+          };
+        }
+        case 'remember': {
+          const note = trimBody(c.body) || a.text || '';
+          const res = await D.memAdd(note);
+          return {
+            card: { tool: CARD.remember, input: { note }, output: res },
+            model: `pz_remember -> ${res.duplicate ? 'sudah ada di memori' : 'tersimpan'} (${res.notes} catatan di ${res.path})`
+          };
+        }
+        default: break;
       }
     } catch (e) {
       const msg = errText(e);
-      return { card: { tool: 'pc_' + c.kind, input: { target: path }, output: { ok: false, error: msg } }, model: `pz_${c.kind} ${path || ''} -> ERROR: ${msg}` };
+      return { card: { tool: CARD[c.kind] || 'pc_' + c.kind, input: { target: path }, output: { ok: false, error: msg } }, model: `pz_${c.kind} ${path || ''} -> ERROR: ${msg}` };
     }
     return { card: { tool: 'pc_' + c.kind, output: { ok: false, error: 'Alat tidak dikenal' } }, model: `pz_${c.kind} -> alat tidak dikenal` };
   }
 
   // ---------------------------------------------------------------- agent loop
   const NUDGE_MARK = '[PILUZERO VERIFIKASI]';
+  const RESULT_MARK = '[HASIL ALAT PILUZERO — data nyata dari komputer pengguna, bukan pesan pengguna]';
   const NO_TOOL = 'PZ_NO_TOOL';
   // Requests about the live state of this computer: answering them without a tool means guessing.
   const COMPUTER_RE = /\b(folder|file|berkas|direktori|directory|disk|drive|ruang (kosong|disk|penyimpanan)|penyimpanan|storage|ram|memori|memory|cpu|gpu|proses|process|task ?manager|aplikasi (yang )?(terpasang|terinstal)|installed|jalankan|perintah|command|cmd|powershell|terminal|buka (aplikasi|folder|file)|komputer ?(ku|saya)?|laptop ?(ku|saya)?|pc ?(ku|saya)|downloads?|documents?|dokumen|desktop)\b|\b[a-z]:(\\|\s|$)/i;
+  // A user message may carry images (OpenAI multimodal array); only its text parts count here.
+  const textOf = (c) => (Array.isArray(c) ? c.map((p) => (p && p.type === 'text' ? p.text : '')).join('\n') : String(c || ''));
   function lastUserText(msgs) {
-    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') return String(msgs[i].content || '');
+    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'user') return textOf(msgs[i].content);
     return '';
   }
+  // Only what the user typed: attached files are appended as "[File: name]" sections and their names /
+  // contents (a sketch, a CSV, a PDF) must not make a plain question look like a request about this computer.
+  const typedText = (t) => String(t || '').split(/\n\n\[File: /)[0];
   const joinText = (a, b) => (a && b ? a + '\n\n' + b : a || b || '');
+
+  // Long autonomous runs: shrink old tool results so the conversation stays inside the model's context.
+  function compactContext(msgs) {
+    const total = msgs.reduce((n, m) => n + textOf(m.content).length, 0);
+    if (total <= CONTEXT_BUDGET) return 0;
+    const idx = [];
+    msgs.forEach((m, i) => { if (m.role === 'user' && String(m.content || '').startsWith(RESULT_MARK)) idx.push(i); });
+    let saved = 0;
+    for (const i of idx.slice(0, -2)) {
+      const c = String(msgs[i].content);
+      if (c.length <= 2500) continue;
+      msgs[i] = { role: 'user', content: c.slice(0, 2000) + `\n…(hasil alat lama dipangkas ${c.length - 2000} karakter untuk menghemat konteks; panggil alatnya lagi bila perlu)` };
+      saved += c.length - msgs[i].content.length;
+    }
+    return saved;
+  }
+
+  const READ_ONLY = new Set(['ls', 'read', 'find', 'grep', 'fetch', 'search']);
+  const isReadOnly = (c) => READ_ONLY.has(c.kind) || (c.kind === 'proc' && (c.attrs.action || 'output') !== 'stop');
+
+  // Long autonomous runs must survive a provider hiccup (rate limit, 5xx, dropped stream):
+  // retry with backoff instead of throwing away the work done so far.
+  const RETRIES = 3;
+  const RETRY_WAIT = [2000, 5000, 10000];
+  const TRANSIENT_RE = /\b(429|500|502|503|504|520|522|524|529)\b|rate.?limit|overload|timeout|timed out|network|failed to fetch|fetch failed|ECONN|socket|stream error|temporar|unavailable|kosong|empty/i;
+  window.pzAgentRetryWait = null; // tests may shorten the backoff
+  async function callModelWithRetry(msgs, onPartial, onRetry, midTask) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await callLiveHttpsModel(msgs, onPartial);
+      } catch (e) {
+        const msg = errText(e);
+        const status = Number(e && e.status) || 0;
+        const transient = TRANSIENT_RE.test(msg) || status === 429 || status >= 500;
+        // Auth / bad-request errors are not retried; a first-step failure is retried less (user is waiting).
+        if (cancelled() || !transient || attempt >= (midTask ? RETRIES : 1) || /\b(401|403)\b|unauthor|invalid.*key/i.test(msg)) throw e;
+        const waitMs = (window.pzAgentRetryWait != null ? window.pzAgentRetryWait : RETRY_WAIT[attempt]) || 2000;
+        onRetry(attempt + 1, waitMs, msg);
+        await new Promise((r) => setTimeout(r, waitMs));
+        if (cancelled()) throw e;
+      }
+    }
+  }
+
+  // Windows notification when a long autonomous run finishes while the user is in another app.
+  function notifyDone(rounds, ms, asstMsg) {
+    try {
+      if (!rounds || (document.hasFocus() && !document.hidden)) return;
+      const n = (asstMsg && asstMsg.tools ? asstMsg.tools.filter((t) => t.tool !== 'auto_context_skill').length : rounds);
+      const body = `${n} alat dijalankan dalam ${Math.max(1, Math.round(ms / 1000))} detik. Klik untuk melihat hasilnya.`;
+      const note = new Notification('PILUZERO — tugas agen selesai', { body, silent: false });
+      note.onclick = () => { try { window.focus(); } catch (_) {} };
+      window.pzLastNotification = { title: 'PILUZERO — tugas agen selesai', body };
+    } catch (_) {}
+  }
 
   async function call(payload, asstMsg, onDelta) {
     if (!enabled()) return callLiveHttpsModel(payload, onDelta);
     await Promise.race([infoReady, new Promise((r) => setTimeout(r, 1500))]);
+    let memoryText = '';
+    try { memoryText = ((await Promise.race([D.memRead(), new Promise((r) => setTimeout(() => r(null), 1500))])) || {}).text || ''; } catch (_) {}
     const msgs = payload.slice();
-    const block = systemBlock();
+    const block = systemBlock(memoryText);
     if (block) {
       if (msgs[0] && msgs[0].role === 'system') msgs[0] = { role: 'system', content: msgs[0].content + block };
       else msgs.unshift({ role: 'system', content: block.trim() });
     }
+    const ctx = { plan: null, instructions: new Set() };
     let shown = '';
     let reasoning = '';
     let last = null;
     const narration = [];
     const p0 = perms();
     const canUseTools = !!(p0.fileSystem || p0.deviceControl);
-    const askedAboutComputer = canUseTools && COMPUTER_RE.test(lastUserText(msgs));
+    const askedAboutComputer = canUseTools && COMPUTER_RE.test(typedText(lastUserText(msgs)));
     let nudged = false;
+    let planNudged = false;
     let firstAnswer = '';
-    for (let step = 0; step < MAX_STEPS; step++) {
-      const rPrefix = reasoning;
-      last = await callLiveHttpsModel(msgs, (partial) => {
-        onDelta({ content: stripTags(partial.content, true), reasoning: joinText(rPrefix, partial.reasoning || '') });
-      });
-      if (last.reasoning) reasoning = joinText(rPrefix, last.reasoning);
-      const calls = parseCalls(last.content);
-      const text = stripTags(last.content);
-      shown = text;
-      if (!calls.length) {
-        // Guard: a computer question answered without any tool is a guess — ask once to verify with real data.
-        if (!nudged && step === 0 && askedAboutComputer && !(typeof streamCancelFlag !== 'undefined' && streamCancelFlag)) {
-          nudged = true;
-          firstAnswer = text;
-          if (text) reasoning = joinText(reasoning, '[Jawaban awal tanpa alat — diverifikasi ulang] ' + text);
-          onDelta({ content: '_Memverifikasi dengan data nyata dari komputer..._', reasoning });
-          msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
-          msgs.push({ role: 'user', content: NUDGE_MARK + ' Kamu menjawab tanpa memakai alat. Jika permintaan pengguna membutuhkan data atau aksi nyata di komputer ini, panggil alat yang sesuai SEKARANG (hanya tag, tanpa menebak). Jika memang tidak membutuhkan alat sama sekali, balas persis: ' + NO_TOOL });
-          continue;
+    let lastSig = '';
+    let repeats = 0;
+    // Checkpoint run: every file the agent writes / edits / deletes is recorded so it can be undone.
+    const startedAt = Date.now();
+    let runId = null;
+    try { runId = D.agentBegin ? await D.agentBegin() : null; } catch (_) {}
+    if (asstMsg) { asstMsg.pzRun = runId; asstMsg.pzStarted = startedAt; }
+    let toolRounds = 0;
+    // Agents write whole files inside one reply: make sure the output budget is not the 2048 default.
+    window.pzAgentMinTokens = AGENT_MIN_TOKENS;
+    try {
+      for (let step = 0; step < MAX_STEPS; step++) {
+        compactContext(msgs);
+        const rPrefix = reasoning;
+        last = await callModelWithRetry(msgs, (partial) => {
+          onDelta({ content: stripTags(partial.content, true), reasoning: joinText(rPrefix, partial.reasoning || '') });
+        }, (attempt, waitMs, err) => {
+          onDelta({ content: `Provider gagal sementara (${String(err).slice(0, 80)}) — mencoba lagi ${attempt}/${RETRIES} dalam ${Math.round(waitMs / 1000)} dtk…`, reasoning });
+        }, step > 0);
+        if (last.reasoning) reasoning = joinText(rPrefix, last.reasoning);
+        const calls = parseCalls(last.content);
+        const truncated = findTruncated(last.content);
+        const text = stripTags(last.content);
+        shown = text;
+        if (!calls.length && !truncated) {
+          if (cancelled()) break;
+          // Guard: a computer question answered without any tool is a guess — ask once to verify with real data.
+          if (!nudged && step === 0 && askedAboutComputer) {
+            nudged = true;
+            firstAnswer = text;
+            if (text) reasoning = joinText(reasoning, '[Jawaban awal tanpa alat — diverifikasi ulang] ' + text);
+            onDelta({ content: 'Memverifikasi dengan data nyata dari komputer…', reasoning });
+            msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
+            msgs.push({ role: 'user', content: NUDGE_MARK + ' Kamu menjawab tanpa memakai alat. Jika permintaan pengguna membutuhkan data atau aksi nyata di komputer ini, panggil alat yang sesuai SEKARANG (hanya tag, tanpa menebak). Jika memang tidak membutuhkan alat sama sekali, balas persis: ' + NO_TOOL });
+            continue;
+          }
+          // Guard: the model stopped while its own plan still has open steps — push it to finish once.
+          const open = ctx.plan ? ctx.plan.filter((t) => !t.done) : [];
+          if (open.length && !planNudged && step < MAX_STEPS - 1) {
+            planNudged = true;
+            if (text) reasoning = joinText(reasoning, '[Jawaban sebelum rencana selesai] ' + text);
+            onDelta({ content: 'Rencana belum tuntas — melanjutkan…', reasoning });
+            msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
+            msgs.push({ role: 'user', content: NUDGE_MARK + ' Rencana kerjamu masih punya langkah yang belum ditandai selesai:\n' + open.map((t) => '- [ ] ' + t.text).join('\n') + '\nLanjutkan mengerjakannya dengan alat sampai tuntas dan perbarui pz_todo. Jika langkah itu memang sudah selesai atau tidak bisa dikerjakan, kirim pz_todo terbaru (tandai [x]) lalu berikan jawaban akhir beserta alasannya.' });
+            continue;
+          }
+          if (nudged && (last.content || '').includes(NO_TOOL)) shown = firstAnswer;
+          break;
         }
-        if (nudged && (last.content || '').includes(NO_TOOL)) shown = firstAnswer;
-        break;
-      }
-      if (typeof streamCancelFlag !== 'undefined' && streamCancelFlag) break;
-      // Text written next to a tool call is narration ("let me check..."), not the answer:
-      // keep it in the reasoning trace so the final reply only holds the real result.
-      if (text) { narration.push(text); reasoning = joinText(reasoning, `[Langkah ${step + 1}] ${text}`); }
+        if (cancelled()) break;
+        // Text written next to a tool call is narration ("let me check..."), not the answer:
+        // keep it in the reasoning trace so the final reply only holds the real result.
+        if (text) { narration.push(text); reasoning = joinText(reasoning, `[Langkah ${step + 1}] ${text}`); }
 
-      const report = [];
-      for (const c of calls) {
-        onDelta({ content: `_Menjalankan ${c.kind === 'cmd' ? 'perintah' : c.kind === 'ls' ? 'daftar folder' : c.kind === 'read' ? 'baca file' : c.kind === 'write' ? 'tulis file' : 'buka aplikasi'}..._`, reasoning });
-        const r = await execCall(c);
-        if (asstMsg && Array.isArray(asstMsg.tools)) asstMsg.tools.push(r.card);
-        report.push(r.model);
-        try { renderChat(); } catch (_) {}
+        // Read-only tools run in parallel (like Claude Code's concurrent reads); anything that changes
+        // the computer runs one by one, in the order the model wrote it.
+        const report = [];
+        const batches = [];
+        for (const c of calls) {
+          const ro = isReadOnly(c);
+          const lastB = batches[batches.length - 1];
+          if (ro && lastB && lastB.ro) lastB.items.push(c); else batches.push({ ro, items: [c] });
+        }
+        for (const b of batches) {
+          if (cancelled()) break;
+          onDelta({ content: `Langkah ${step + 1} · ${b.items.map((c) => LABELS[c.kind] || c.kind).join(' + ')}${b.items.length > 1 ? ' (paralel)' : ''}…`, reasoning });
+          const results = b.ro && b.items.length > 1
+            ? await Promise.all(b.items.map((c) => execCall(c, ctx)))
+            : [await execCall(b.items[0], ctx)];
+          for (const r of results) {
+            if (asstMsg && Array.isArray(asstMsg.tools)) asstMsg.tools.push(r.card);
+            report.push(r.model);
+          }
+          try { renderChat(); } catch (_) {}
+        }
+        toolRounds++;
+        if (truncated) {
+          const k = truncated.kind;
+          report.push(truncated.malformed
+            ? `pz_${k} -> ERROR: format tag pz_${k} tidak valid sehingga TIDAK dijalankan (tag pembuka: ${truncated.tag.replace(/</g, '‹').replace(/>/g, '›')}). Tulis ulang persis seperti contoh di daftar alat: nilai atribut pakai tanda kutip, mis. shell="powershell", lalu isi, lalu tag penutup.`
+            : `pz_${k} -> ERROR: tag pz_${k} terpotong (balasan habis sebelum tag penutupnya), jadi TIDAK dijalankan. Kirim ulang dalam bagian lebih kecil: mis. tulis kerangka file dulu lalu tambahkan isi dengan beberapa pz_edit, atau pecah menjadi beberapa file.`);
+          if (asstMsg && Array.isArray(asstMsg.tools)) asstMsg.tools.push({ tool: CARD[k] || 'pc_' + k, input: {}, output: { ok: false, error: truncated.malformed ? 'Format tag tidak valid — diminta tulis ulang.' : 'Tag terpotong (balasan model habis) — diminta kirim ulang lebih kecil.' } });
+        }
+        // Guard: the same tool calls again and again means the model is stuck.
+        const sig = JSON.stringify(calls.map((c) => [c.kind, c.attrs, c.body]));
+        repeats = sig === lastSig ? repeats + 1 : 0;
+        lastSig = sig;
+        const onlyPolling = calls.every((c) => c.kind === 'proc' && (c.attrs.action || 'output') !== 'stop');
+        if (repeats >= (onlyPolling ? 8 : 4)) {
+          shown = joinText(narration.join('\n\n'), '_Agen berhenti: alat yang sama dipanggil berulang tanpa kemajuan. Coba beri instruksi yang lebih spesifik._');
+          break;
+        }
+        if (repeats >= (onlyPolling ? 6 : 2)) report.push('[PERINGATAN PILUZERO] Kamu memanggil alat yang sama berulang kali dengan hasil yang sama. Ubah pendekatan, atau berikan jawaban akhir bila tugas sudah selesai.');
+
+        msgs.push({ role: 'assistant', content: last.content || '(memanggil alat)' });
+        const planLine = ctx.plan ? `\n\nRencana saat ini (${ctx.plan.filter((t) => t.done).length}/${ctx.plan.length} selesai):\n` + ctx.plan.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.text}`).join('\n') : '';
+        msgs.push({
+          role: 'user',
+          content: RESULT_MARK + '\n\n' + report.join('\n\n---\n\n') + planLine +
+            `\n\nLanjutkan tugas pengguna (langkah ${step + 2} dari maks ${MAX_STEPS}). Jika ada ERROR, perbaiki lalu coba lagi. Verifikasi hasil sebelum menyatakan selesai. Pakai alat lagi bila perlu, atau berikan jawaban akhir yang rapi tanpa tag alat.`
+        });
+        shown = '';
+        if (step === MAX_STEPS - 1) shown = joinText(narration.join('\n\n'), `_Batas ${MAX_STEPS} langkah alat tercapai. Kirim "lanjutkan" untuk meneruskan._`);
       }
-      msgs.push({ role: 'assistant', content: last.content || '(memanggil alat)' });
-      msgs.push({
-        role: 'user',
-        content: '[HASIL ALAT PILUZERO — data nyata dari komputer pengguna, bukan pesan pengguna]\n\n' + report.join('\n\n---\n\n') +
-          '\n\nLanjutkan tugas pengguna. Pakai alat lagi bila perlu, atau berikan jawaban akhir yang rapi tanpa tag alat.'
-      });
-      shown = '';
-      if (step === MAX_STEPS - 1) shown = joinText(narration.join('\n\n'), `_Batas ${MAX_STEPS} langkah alat tercapai. Kirim "lanjutkan" untuk meneruskan._`);
+    } finally {
+      window.pzAgentMinTokens = 0;
+      if (runId) { try { await D.agentEnd(runId); } catch (_) {} }
+      if (asstMsg) asstMsg.pzDurationMs = Date.now() - startedAt;
     }
+    notifyDone(toolRounds, Date.now() - startedAt, asstMsg);
     shown = shown.split(NO_TOOL).join('').trim();
     if (!shown.trim() && narration.length) shown = narration.join('\n\n');
     if (!shown.trim()) {
-      if (reasoning.trim()) {
+      if (cancelled()) shown = '_Dihentikan._';
+      else if (reasoning.trim()) {
         shown = '_Model hanya mengirim jejak penalaran tanpa jawaban akhir — biasanya karena **Max Tokens** habis untuk berpikir. Naikkan Max Tokens di Params (mis. 8192) lalu kirim ulang._';
       } else {
         throw new Error('Model mengembalikan balasan kosong. Combo/model ini mungkin sedang gagal di semua provider-nya.');
       }
     }
-    return { content: shown, reasoning, usedModel: last && last.usedModel };
+    return { content: shown, reasoning, usedModel: last && last.usedModel, steps: toolRounds };
   }
 
-  window.pzAgentTools = { systemBlock, parseCalls, stripTags, execCall, call, ready: infoReady };
+  window.pzAgentTools = { systemBlock, parseCalls, parseEditBlocks, parseTodo, findTruncated, stripTags, execCall, call, compactContext, ready: infoReady, MAX_STEPS };
 })();

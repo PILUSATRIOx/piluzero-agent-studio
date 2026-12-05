@@ -2,7 +2,7 @@
  * PILUZERO — Sang Penjaga Agent Studio (Powered by Pilusatrio)
  * Electron main process.
  */
-const { app, BrowserWindow, protocol, net, session, shell, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, protocol, net, session, shell, Menu, nativeImage, screen } = require('electron');
 
 // Dev-only test hook (must run before electron-updater reads the version): pretend to be an
 // older version to exercise the update-available flow.
@@ -138,12 +138,51 @@ function hardenWebContents() {
   });
 }
 
+// Auto-fit for every monitor (src/window-fit.js): the window always fits the VISIBLE part of the
+// screen (work area = screen minus taskbar) and small / high-scaling screens get an automatic
+// zoom-out. A fixed 1480x920 window on a 1536x864 @125% laptop (work area 816 px high) used to hide
+// ~100 px under the taskbar: sidebar bottom and composer looked "terpotong" although the page fit.
+const windowFit = require('./src/window-fit');
+// Test hook: PILUZERO_WORKAREA="WxH" simulates a smaller monitor (E2E only).
+function simulatedWorkArea() {
+  const m = /^(\d+)x(\d+)$/.exec(process.env.PILUZERO_E2E === '1' ? (process.env.PILUZERO_WORKAREA || '') : '');
+  return m ? { x: 0, y: 0, width: +m[1], height: +m[2] } : null;
+}
+function workAreaFor(bounds) {
+  const sim = simulatedWorkArea();
+  if (sim) return sim;
+  try { return (bounds ? screen.getDisplayMatching(bounds) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).workArea; } catch (_) { return { x: 0, y: 0, width: windowFit.PREF.width, height: windowFit.PREF.height }; }
+}
+let autoZoom = 1;
+function applyAutoZoom(win) {
+  if (!win || win.isDestroyed()) return;
+  const z = windowFit.zoomFor(workAreaFor(win.getBounds()));
+  // Only touch the zoom when the recommended value changes (new monitor / scaling), so a zoom the
+  // user picked with Ctrl +/- stays until the display itself changes.
+  if (z !== autoZoom || win.webContents.getZoomFactor() === autoZoom) { autoZoom = z; win.webContents.setZoomFactor(z); }
+  const ib = windowFit.initialBounds(workAreaFor(win.getBounds()));
+  win.setMinimumSize(ib.minWidth, ib.minHeight);
+}
+// Pull a restored / moved window back inside its display's work area (never larger than it).
+function keepOnScreen(win) {
+  if (!win || win.isDestroyed() || win.isMaximized() || win.isFullScreen() || win.isMinimized()) return;
+  const wa = workAreaFor(win.getBounds());
+  const [mw, mh] = win.getMinimumSize();
+  if (mw > wa.width || mh > wa.height) win.setMinimumSize(Math.min(mw, wa.width), Math.min(mh, wa.height));
+  const next = windowFit.clampBounds(win.getBounds(), wa);
+  if (next) win.setBounds(next);
+}
+
 function createWindow() {
+  const ib = windowFit.initialBounds(workAreaFor());
+  autoZoom = ib.zoom;
   mainWindow = new BrowserWindow({
-    width: 1480,
-    height: 920,
-    minWidth: 1024,
-    minHeight: 640,
+    x: ib.x,
+    y: ib.y,
+    width: ib.width,
+    height: ib.height,
+    minWidth: ib.minWidth,
+    minHeight: ib.minHeight,
     show: false,
     title: 'PILUZERO — Sang Penjaga Agent Studio',
     backgroundColor: '#F4ECE0',
@@ -160,10 +199,19 @@ function createWindow() {
     }
   });
 
+  mainWindow.webContents.on('did-finish-load', () => { if (!mainWindow.isDestroyed()) mainWindow.webContents.setZoomFactor(autoZoom); });
   mainWindow.once('ready-to-show', () => {
     if (process.env.PILUZERO_E2E !== '1') mainWindow.maximize();
     mainWindow.show();
   });
+  const fit = () => setTimeout(() => keepOnScreen(mainWindow), 50);
+  ['unmaximize', 'restore', 'moved', 'resized'].forEach((ev) => mainWindow.on(ev, fit));
+  const onDisplays = () => { setTimeout(() => applyAutoZoom(mainWindow), 50); fit(); };
+  mainWindow.on('moved', () => setTimeout(() => applyAutoZoom(mainWindow), 60));
+  screen.on('display-metrics-changed', onDisplays);
+  screen.on('display-removed', onDisplays);
+  screen.on('display-added', onDisplays);
+  mainWindow.on('closed', () => { screen.removeListener('display-metrics-changed', onDisplays); screen.removeListener('display-removed', onDisplays); screen.removeListener('display-added', onDisplays); });
 
   // Links opened by the studio (window.open / target=_blank) go to the OS browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {

@@ -25,7 +25,6 @@ const os = require('os');
   const errors = [];
   win.on('pageerror', (e) => errors.push(e.message));
   win.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await win.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
   await win.reload();
   await win.waitForFunction(() => typeof state !== 'undefined' && document.getElementById('pz-intro-overlay').classList.contains('is-hidden'), null, { timeout: 30000 });
   const r = await win.evaluate(async () => {

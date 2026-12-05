@@ -31,14 +31,85 @@ function startMockRuntime() {
       let body = '';
       req.on('data', (c) => { body += c; });
       req.on('end', () => {
+        // Web pages for the agent's pz_fetch / pz_search tools.
+        if (req.url.startsWith('/slow')) {
+          (mockLog.slowStarts = mockLog.slowStarts || []).push(Date.now());
+          setTimeout(() => { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('SLOW-OK ' + req.url); }, 900);
+          return;
+        }
+        if (req.url.startsWith('/page.html')) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end('<!doctype html><html><head><title>Halaman Uji PILUZERO</title><style>.x{color:red}</style><script>alert(1)</script></head><body><h1>Judul Utama</h1><p>Paragraf &amp; isi.</p><ul><li>Poin satu</li><li>Poin dua</li></ul><a href="/docs">Dokumentasi</a><script>alert(2)</script></body></html>');
+          return;
+        }
+        if (req.url.startsWith('/search')) {
+          const enc = 'a1' + Buffer.from('https://kopi.example/harga').toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end('<html><body><ol id="b_results"><li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;&amp;p=abc&amp;u=' + enc + '&amp;ntb=1">Kopi <strong>Nusantara</strong> Resmi</a></h2><div class="b_caption"><p>Harga mulai Rp 25.000 per cangkir. Baca selengkapnya</p></div></li><li class="b_algo"><h2><a href="https://kedua.example/">Hasil Kedua</a></h2><p>cuplikan dua</p></li></ol></body></html>');
+          return;
+        }
+        // A second server that demands an API key (like 9Router with auth on) — the model list is public.
+        if (req.url.startsWith('/keyed/')) {
+          if (req.url.startsWith('/keyed/v1/models')) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ data: [{ id: 'keyed-model', owned_by: 'keyed' }] }));
+            return;
+          }
+          const auth = String(req.headers.authorization || '');
+          if (auth !== 'Bearer pz-e2e-test-key') {
+            res.writeHead(401, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: { message: auth ? 'Invalid API key' : 'Missing API key', type: 'authentication_error' } }));
+            return;
+          }
+          let kj = {};
+          try { kj = JSON.parse(body || '{}'); } catch (_) {}
+          if (kj.model !== 'keyed-model') { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'model not found' } })); return; }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: 'KEYED-OK' } }] }));
+          return;
+        }
+        // Speech-to-text, Whisper-style multipart upload (like 9Router's /v1/audio/transcriptions).
+        if (req.url.startsWith('/v1/audio/transcriptions')) {
+          const model = ((body.split('name="model"')[1] || '').trim().split(String.fromCharCode(13))[0] || '').trim();
+          const hasWav = body.toLowerCase().includes('content-type: audio/wav') && body.includes('RIFF') && body.includes('WAVE');
+          (mockLog.stt = mockLog.stt || []).push({ model, hasWav, multipart: String(req.headers['content-type'] || '').startsWith('multipart/form-data; boundary=') });
+          res.writeHead(mockLog.sttFail ? 503 : (hasWav && model === 'mock-whisper-large-v3') ? 200 : 400, { 'Content-Type': 'application/json' });
+          if (mockLog.sttFail) { res.end(JSON.stringify({ error: { message: 'whisper offline' } })); return; }
+          if (!hasWav || model !== 'mock-whisper-large-v3') { res.end(JSON.stringify({ error: { message: 'Invalid multipart form data' } })); return; }
+          res.end(JSON.stringify({ text: 'TRANSKRIP-MOCK nyalakan lampu teras' }));
+          return;
+        }
         if (req.url.startsWith('/v1/models') || req.url.startsWith('/api/tags')) {
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ data: [{ id: 'mock-llama' }], models: [{ name: 'mock-llama' }] }));
+          res.end(JSON.stringify({
+            data: [
+              { id: 'mock-llama', owned_by: 'mock', context_length: 32000 },
+              { id: 'mock-vision', owned_by: 'mock', context_length: 32000, capabilities: { vision: true, tools: true } },
+              { id: 'mock-vision-reject', owned_by: 'mock', capabilities: { vision: true } },
+              { id: 'mock-embed-text', owned_by: 'mock' },
+              { id: 'mock-whisper-large-v3', owned_by: 'mock' },
+              { id: 'mock-audio', owned_by: 'mock', capabilities: { audioInput: true } }
+            ],
+            models: [{ name: 'mock-llama' }]
+          }));
           return;
         }
         let wantStream = false;
         let reqJson = {};
         try { reqJson = JSON.parse(body || '{}'); wantStream = !!reqJson.stream; } catch (_) {}
+        mockLog.requests = (mockLog.requests || 0) + 1;
+        // Zero-token key probe from PILUZERO's detector: an unknown model id.
+        if (reqJson.model === 'pz-key-probe-model-that-does-not-exist') {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: 'model not found' } }));
+          return;
+        }
+        const textOfMsg = (m) => (Array.isArray(m.content) ? m.content.map((p) => (p.type === 'text' ? p.text : '[' + p.type + ']')).join('\n') : String(m.content || ''));
+        const reply = (text) => {
+          if (wantStream) return sse(text.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: text } }] }));
+        };
         const sse = (deltas, tail) => {
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
           for (const d of deltas) res.write('data: ' + JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: reqJson.model, choices: [{ index: 0, delta: d }] }) + '\n\n');
@@ -46,11 +117,42 @@ function startMockRuntime() {
           res.end('data: [DONE]\n\n');
         };
         const msgs = Array.isArray(reqJson.messages) ? reqJson.messages : [];
-        const allText = msgs.map((m) => String(m.content || '')).join('\n');
+        const allText = msgs.map(textOfMsg).join('\n');
+        // Audio-input chat model: used for dictation when no Whisper model answers.
+        if (reqJson.model === 'mock-audio') {
+          const aud = msgs.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'input_audio') : []));
+          mockLog.audioChat = { parts: aud.length, format: aud[0] ? aud[0].input_audio.format : '', riff: aud[0] ? Buffer.from(aud[0].input_audio.data, 'base64').slice(0, 4).toString() : '' };
+          return reply(aud.length ? 'TRANSKRIP-AUDIO halo dari model audio' : 'MOCK-OK dari runtime lokal');
+        }
+        // Vision model: records the image parts it received and answers with an HTML artifact.
+        if (reqJson.model === 'mock-vision' || reqJson.model === 'mock-vision-reject') {
+          const imgParts = msgs.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'image_url') : []));
+          if (reqJson.model === 'mock-vision-reject' && imgParts.length) {
+            mockLog.visionRejected = (mockLog.visionRejected || 0) + 1;
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: { message: 'This model does not support image input (image_url).' } }));
+            return;
+          }
+          mockLog.vision = { model: reqJson.model, images: imgParts.length, firstUrl: imgParts[0] ? String(imgParts[0].image_url.url).slice(0, 22) : '', userText: textOfMsg([...msgs].reverse().find((m) => m.role === 'user') || {}) };
+          return reply('Dari sketsa: halaman dengan kotak utama.\n\n```html\n<!doctype html><html><body><header>Header</header><section class="kartu">Fitur</section><button>Daftar</button></body></html>\n```');
+        }
+        // Orchestrator model: answers each phase and proves it received the previous phases.
+        if (reqJson.model === 'mock-orch') {
+          const user = textOfMsg([...msgs].reverse().find((m) => m.role === 'user') || {});
+          const phase = Number((user.match(/TAHAP (\d)\/4/) || [])[1] || 0);
+          (mockLog.orch = mockLog.orch || []).push({ phase, hasPlan: /PLAN-MARK-1/.test(user), hasDesign: /DESIGN-MARK-2/.test(user), hasBuild: /Kalkulator Daya 3 Fasa/.test(user), checks: (user.match(/Hasil pemeriksaan otomatis PILUZERO pada deliverable:\n([\s\S]*?)\n\nDeliverable:/) || [])[1] || '' });
+          const broken = /BROKEN-BUILD/.test(user);
+          const out = phase === 1 ? '## implementation_plan.md PLAN-MARK-1\n1. Form input V, I, cos phi\n2. Hitung P = sqrt(3) V I pf\nKriteria lulus: tombol Hitung menampilkan daya dalam watt.'
+            : phase === 2 ? 'Arsitektur DESIGN-MARK-2: satu file index.html, input -> fungsi hitung -> elemen hasil.'
+              : phase === 3 ? '```html\n<!doctype html><html><head><title>Kalkulator Daya 3 Fasa</title></head><body><h1>Kalkulator Daya 3 Fasa</h1><input id="v" value="380"><button id="b">Hitung</button><p id="o"></p><script>' + (broken ? 'function rusak( {' : "document.getElementById('b').onclick = () => { document.getElementById('o').textContent = (Math.sqrt(3) * 380 * 15 * 0.85).toFixed(0) + ' W'; };") + '</script></body></html>\n```'
+                : 'Audit: input divalidasi, rumus benar.\nVERDICT: LULUS';
+          return reply(out);
+        }
         // Scripted agent: prompt carries SCRIPT=<base64 JSON array of replies>; after the script
         // runs out it echoes every tool result it received (concrete data for assertions).
         if (reqJson.model === 'mock-script') {
           mockLog.lastSystem = String((msgs[0] || {}).content || '');
+          if (Array.isArray(mockLog.maxTokens)) mockLog.maxTokens.push(reqJson.max_tokens);
           const rounds = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || ''))).length;
           const script = JSON.parse(Buffer.from(([...allText.matchAll(/SCRIPT=([A-Za-z0-9+/=]+)/g)].pop() || [])[1] || 'W10=', 'base64').toString('utf8'));
           const out = rounds < script.length ? script[rounds] : 'FINAL\n' + msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || ''))).map((m) => m.content).join('\n#####\n');
@@ -107,10 +209,41 @@ function startMockRuntime() {
           else out = 'FINAL-NUDGE cmd=' + /PZ_NUDGE_OK/.test(toolRes.map((m) => m.content).join('\n'));
           return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
         }
+        // Planner: writes a plan, stops early, finishes after PILUZERO's "plan not done" guard.
+        if (reqJson.model === 'mock-plan') {
+          mockLog.planCalls = (mockLog.planCalls || 0) + 1;
+          const res2 = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || '')));
+          const pushed = msgs.some((m) => m.role === 'user' && /Rencana kerjamu masih/.test(String(m.content || '')));
+          let out;
+          if (!res2.length) out = '<pz_todo>\n- [ ] langkah a\n- [ ] langkah b\n</pz_todo>';
+          else if (res2.length === 1 && !pushed) out = 'SELESAI-PREMATUR';
+          else if (res2.length === 1) out = '<pz_todo>\n- [x] langkah a\n- [x] langkah b\n</pz_todo>';
+          else out = 'PLAN-FINAL done=' + ((String(res2[res2.length - 1].content).match(/(\d+\/\d+) selesai/) || [])[1]);
+          return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+        }
+        // Stuck model: repeats the very same tool call forever.
+        if (reqJson.model === 'mock-repeat') {
+          mockLog.repeatCalls = (mockLog.repeatCalls || 0) + 1;
+          return sse([{ content: '<pz_todo>\n- [ ] ulang terus\n</pz_todo>' }]);
+        }
+        // Flaky provider: every other request fails with 503 (like a combo member hitting a limit).
+        if (reqJson.model === 'mock-flaky') {
+          mockLog.flakyCalls = (mockLog.flakyCalls || 0) + 1;
+          if (mockLog.flakyCalls % 2 === 1) {
+            res.writeHead(503, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: { message: 'Service temporarily unavailable (503)', code: 503 } }));
+            return;
+          }
+          const rounds = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || ''))).length;
+          const dir = ([...allText.matchAll(/FLAKY_DIR=(\S+)/g)].pop() || [])[1] || '.';
+          return sse([{ content: rounds === 0 ? `<pz_ls path="${dir}"/>` : 'FLAKY-FINAL ' + /flaky\.txt/.test(allText) }]);
+        }
         // Combo whose providers all fail mid-stream.
         if (reqJson.model === 'mock-comboerr') {
           return sse([], { error: { message: 'All providers in combo failed', code: 503 } });
         }
+        mockLog.lastChat = allText;
+        (mockLog.chatTimes = mockLog.chatTimes || []).push(Date.now());
         if (wantStream) {
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
           for (const piece of ['MOCK-OK ', 'dari ', 'runtime lokal']) {
@@ -127,7 +260,9 @@ function startMockRuntime() {
   });
 }
 
+let onCheckStart = () => {};
 async function check(name, fn) {
+  onCheckStart(name);
   const t0 = Date.now();
   try {
     const detail = await fn();
@@ -149,20 +284,69 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
 
   const app = await electron.launch({
     executablePath: exe,
-    args: packaged ? [`--user-data-dir=${userData}`] : [root, `--user-data-dir=${userData}`],
-    env: { ...process.env, PILUZERO_E2E: '1' }
+    args: packaged ? [`--user-data-dir=${userData}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-backgrounding-occluded-windows'] : [root, `--user-data-dir=${userData}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-backgrounding-occluded-windows'],
+    env: { ...process.env, PILUZERO_E2E: '1', PILUZERO_SEARCH_URL: `http://127.0.0.1:${mockPort}/search?q=`, PILUZERO_DETECT_TARGETS: `9router=http://127.0.0.1:${mockPort}/v1;lmstudio=http://127.0.0.1:${mockPort}/keyed/v1` }
   });
   const win = await app.firstWindow();
   win.on('console', (m) => {
     if (m.type() === 'error') consoleErrors.push(m.text());
     if (m.type() === 'warning') consoleWarnings.push(m.text());
   });
-  win.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message));
-  await win.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+  let currentCheck = '';
+  win.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message + ' [saat: ' + currentCheck.slice(0, 40) + ']'));
+  onCheckStart = (n) => { currentCheck = n; };
+  win.on('crash', () => { console.log(`  !! RENDERER CRASH saat: ${currentCheck}`); });
+  await app.evaluate(({ app: a }) => { global.__pzGone = []; a.on('render-process-gone', (_e, wc, d) => { global.__pzGone.push({ reason: d.reason, exitCode: d.exitCode, url: wc.getURL().slice(0, 60) }); }); a.on('child-process-gone', (_e, d) => { global.__pzGone.push({ child: d.type, reason: d.reason, exitCode: d.exitCode }); }); });
+  // No viewport emulation: the page must lay out exactly in the window that is on screen (an emulated
+  // 1440x900 page inside a smaller window looks cut off to anyone watching the run).
   await win.waitForLoadState('domcontentloaded');
   await win.waitForFunction(() => typeof state !== 'undefined' && document.querySelector('header'), null, { timeout: 20000 });
   const shot = (n) => win.screenshot({ path: path.join(outDir, n + '.png') }).catch(() => {});
   const ev = (fn, arg) => win.evaluate(fn, arg);
+  const b64 = (arr) => Buffer.from(JSON.stringify(arr), 'utf8').toString('base64');
+  const withProvider = async (model, fn) => {
+    const prev = await ev(([port, m]) => {
+      const keep = JSON.parse(JSON.stringify(state.config));
+      state.config.provider = '9router';
+      state.config.endpointUrl = `http://localhost:${port}/v1`;
+      state.config.activeModel = m;
+      state.config.fallbackChain = '';
+      state.config.streaming = true;
+      safeSave(state);
+      switchView('chat');
+      return keep;
+    }, [mockPort, model]);
+    try { return await fn(); } finally { await ev((keep) => { state.config = keep; safeSave(state); renderModelPicker(); }, prev); }
+  };
+  // Resize the REAL window (content area), capped to the monitor's work area. Returns the page size.
+  const sizeWindow = async (w, h) => {
+    await app.evaluate(({ BrowserWindow, screen }, [cw, ch]) => {
+      const bw = BrowserWindow.getAllWindows().sort((a, b) => b.getBounds().width - a.getBounds().width)[0];
+      const wa = screen.getDisplayMatching(bw.getBounds()).workArea;
+      if (bw.isMaximized()) bw.unmaximize();
+      bw.setMinimumSize(Math.min(cw, 640), Math.min(ch, 400));
+      bw.setContentSize(Math.min(cw, wa.width), Math.min(ch, wa.height - 40));
+    }, [w, h]);
+    await win.waitForTimeout(350);
+    return ev(() => ({ w: window.innerWidth, h: window.innerHeight }));
+  };
+  const windowState = () => app.evaluate(({ BrowserWindow }) => { const bw = BrowserWindow.getAllWindows().sort((a, b) => b.getBounds().width - a.getBounds().width)[0]; return { bounds: bw.getBounds(), min: bw.getMinimumSize() }; });
+  const restoreWindow = async (st) => {
+    await app.evaluate(({ BrowserWindow }, x) => { const bw = BrowserWindow.getAllWindows().sort((a, b) => b.getBounds().width - a.getBounds().width)[0]; bw.setBounds(x.bounds); bw.setMinimumSize(x.min[0], x.min[1]); }, st);
+    await win.waitForTimeout(350);
+  };
+  const chatOnce = async (text, timeout) => {
+    const before = await ev(() => getActiveThread().messages.length);
+    // Do not await sendPrompt itself: it lives as long as the whole agent run, with no timeout.
+    await ev((t) => { window.__pzSendErr = null; Promise.resolve(sendPrompt(t)).catch((e) => { window.__pzSendErr = String(e); }); }, text);
+    try {
+      await win.waitForFunction((n) => getActiveThread().messages.length >= n + 2 && !isStreaming, before, { timeout: timeout || 30000 });
+    } catch (e) {
+      const st = await ev(() => ({ pending: window.pzApproval ? window.pzApproval.pending() : -1, err: window.__pzSendErr, last: String((getActiveThread().messages.slice(-1)[0] || {}).content || '').slice(-160) })).catch(() => ({}));
+      throw new Error('chat belum selesai: ' + JSON.stringify(st));
+    }
+    return ev(() => { const m = getActiveThread().messages.slice(-1)[0]; return { content: m.content, reasoning: m.reasoning, tools: (m.tools || []).map(t => t.tool) }; });
+  };
 
   // ---------------------------------------------------------------- 0. Shell
   await check('Shell: app:// origin, desktop bridge, offline assets', async () => {
@@ -207,6 +391,65 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   });
 
   // ---------------------------------------------------------------- 2. Mascot & Pets
+  // ---------------------------------------------------------------- 1b. Real AI only (no simulator)
+  await check('01 Model AI asli: deteksi otomatis + uji model, tanpa simulator / model demo', async () => {
+    await win.waitForFunction(() => window.pzAI && window.pzAI.status.kind === 'connected', null, { timeout: 20000 }).catch(() => {});
+    const r = await ev(() => ({
+      kind: pzAI.status.kind, provider: state.config.provider, model: state.config.activeModel, endpoint: state.config.endpointUrl,
+      verified: state.config.pzVerified, detect: window.pzLastDetect,
+      models: state.models.map((m) => m.id), vision: (state.models.find((m) => m.id === 'mock-vision') || {}).vision,
+      presets: PROVIDER_PRESETS.map((p) => p.id), agentModels: state.agents.map((a) => a.model),
+      bar: !document.getElementById('pz-ai-setup').classList.contains('hidden')
+    }));
+    assert(r.kind === 'connected' && r.provider === '9router' && r.model === 'mock-llama', 'tidak terhubung otomatis: ' + JSON.stringify(r).slice(0, 400));
+    assert(r.verified && r.verified.model === 'mock-llama', 'model tidak diuji dengan request nyata');
+    assert(!r.models.includes('mock-embed-text') && !r.models.includes('mock-whisper-large-v3') && r.vision === true, 'daftar model / kemampuan salah: ' + r.models.join(','));
+    const lm = (r.detect || []).find((d) => d.id === 'lmstudio');
+    assert(lm && lm.ok && lm.needsKey === true && lm.keyAccepted === false, 'deteksi server ber-API key salah: ' + JSON.stringify(r.detect));
+    assert(!r.presets.includes('simulator') && r.presets.includes('lmstudio'), 'preset: ' + r.presets.join(','));
+    const fakeIds = /pilus-1\.5-pro|satri-4\.0|sang-penjaga-r1|combo\/pilus-auto|your-9router-vps|Built-in Simulator/i;
+    const dom = await ev(() => document.body.innerText + ' ' + [...document.querySelectorAll('input,textarea')].map((i) => i.value + ' ' + (i.placeholder || '')).join(' '));
+    assert(!fakeIds.test(dom) && !fakeIds.test(JSON.stringify(r)), 'masih ada nama palsu: ' + (dom.match(fakeIds) || JSON.stringify(r).match(fakeIds) || [])[0]);
+    assert(!r.bar, 'bar setup tampil padahal sudah terhubung');
+    // Server that needs an API key: wrong key refused (zero-token check), right key connects + verifies.
+    await ev(() => { switchView('model'); switchModelSubtab('endpoints'); renderModelConfigView(); });
+    await win.click('[data-select-provider="lmstudio"]');
+    await win.waitForFunction(() => pzAI.status.kind === 'needs-key', null, { timeout: 10000 });
+    await ev(() => switchView('chat'));
+    await win.fill('#pz-ai-key', 'kunci-salah');
+    await win.click('[data-pz-ai="key"]');
+    await win.waitForFunction(() => pzAI.status.kind === 'needs-key' && /ditolak/i.test(pzAI.status.text), null, { timeout: 10000 });
+    await shot('01-ai-needs-key');
+    await win.fill('#pz-ai-key', 'pz-e2e-test-key');
+    await win.click('[data-pz-ai="key"]');
+    await win.waitForFunction(() => pzAI.status.kind === 'connected' && state.config.activeModel === 'keyed-model', null, { timeout: 15000 });
+    const keyed = await chatOnce('halo server ber-key');
+    // Back to the first server through its provider tile (detect + verify again).
+    await ev(() => { switchView('model'); renderModelConfigView(); });
+    await win.click('[data-select-provider="9router"]');
+    await win.waitForFunction(() => pzAI.status.kind === 'connected' && state.config.provider === '9router' && state.config.activeModel === 'mock-llama', null, { timeout: 15000 });
+    await ev(() => switchView('chat'));
+    assert(/KEYED-OK/.test(keyed.content), 'chat ke server ber-key: ' + keyed.content);
+    return `auto: 9Router mock · ${r.models.length} model asli (embedding disaring) · model diuji · LM Studio ber-key: salah ditolak, benar terhubung + chat · kembali ke 9Router`;
+  });
+  await check('01 Tanpa model terhubung: jawaban jujur + bar setup (bukan balasan simulasi)', async () => {
+    const keep = await ev(() => { const k = JSON.parse(JSON.stringify(state.config)); state.config.provider = 'none'; state.config.activeModel = ''; state.config.endpointUrl = ''; renderModelPicker(); return k; });
+    try {
+      const reqBefore = mockLog.requests || 0;
+      const c = await chatOnce('buat game snake dong');
+      const ui = await ev(() => ({ bar: !document.getElementById('pz-ai-setup').classList.contains('hidden'), barText: document.getElementById('pz-ai-setup').innerText, hint: document.getElementById('composer-endpoint-hint').textContent, label: document.getElementById('active-model-label').textContent, arts: state.artifacts.length }));
+      const ev1 = await ev(async () => { await runSingleEval(state.evalSuite[0].id); return state.evalSuite[0].lastOutput; });
+      await shot('01-not-connected');
+      assert(/Belum ada model AI yang terhubung/.test(c.content) && !/```html|<canvas/i.test(c.content), 'balasan: ' + c.content.slice(0, 200));
+      assert(ui.bar && /Deteksi ulang/i.test(ui.barText) && /belum terhubung/i.test(ui.hint) && /Belum terhubung/.test(ui.label), 'UI: ' + JSON.stringify(ui));
+      assert(/^ERROR: Belum ada model AI/.test(ev1), 'eval tanpa model: ' + ev1);
+      assert((mockLog.requests || 0) === reqBefore, 'ada request ke model padahal tidak terhubung');
+      return 'balasan jujur + bar Deteksi/Atur provider/WebGPU · Eval: ERROR jujur · 0 request';
+    } finally {
+      await ev((k) => { state.config = k; safeSave(state); pzAI.status.kind = 'connected'; renderModelPicker(); }, keep);
+    }
+  });
+
   await check('02 Sang Penjaga: 3 wujud (Automaton/Astrolabe/Tek-CRT)', async () => {
     const r = await ev(async () => {
       const seen = [];
@@ -298,31 +541,34 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await win.waitForTimeout(600);
     return before;
   }
-  await check('03 Auto-Context Skill: "buat game snake" -> game playable di Artifact', async () => {
-    const before = await promptAndWait('buat game snake');
-    const r = await ev(() => ({ a: state.artifacts.length, code: state.artifacts[0] && state.artifacts[0].code, skills: (getActiveThread().messages.slice(-1)[0].autoSkills || []).length }));
-    assert(r.a > before.a, 'no artifact created');
-    assert(/snake/i.test(r.code) && /<canvas/i.test(r.code), 'artifact is not the snake game');
-    await ev(() => { const d = document.getElementById('artifact-drawer'); if (d.classList.contains('hidden')) openRightDrawer('artifact'); });
-    await win.waitForTimeout(1200);
-    const frame = win.frameLocator('#artifact-iframe');
-    const canvasOk = await frame.locator('canvas').count();
-    await shot('03-snake-artifact');
-    assert(canvasOk > 0, 'snake canvas not rendered in artifact iframe');
-    return `artifact #${r.a} · canvas game tampil`;
-  });
-  await check('03 Auto-Context Skill: "buat video motion intro" -> Live Artifact + rekam WebM', async () => {
-    const before = await promptAndWait('buat video motion intro');
-    const r = await ev(() => ({ a: state.artifacts.length, code: state.artifacts[0] && state.artifacts[0].code }));
-    assert(r.a > before.a, 'no artifact created');
-    assert(/MediaRecorder/.test(r.code) && /webm/i.test(r.code), 'motion artifact lacks WebM recorder');
+  // Auto-Context Skill + artifacts through a REAL model call (scripted mock server): the skill rules
+  // must reach the model's system prompt and the model's HTML must become a working Live Artifact.
+  const gameHtml = '```html\n<!doctype html><html><body><canvas id="snake" width="200" height="200"></canvas><script>const c=document.getElementById("snake").getContext("2d");let x=20;function loop(){c.fillStyle="#111";c.fillRect(0,0,200,200);c.fillStyle="#0f0";c.fillRect(x%200,100,10,10);x+=10;}setInterval(loop,120);document.addEventListener("keydown",()=>{x+=20;});</script></body></html>\n```';
+  const motionHtml = '```html\n<!doctype html><html><body><canvas id="cv" width="320" height="180"></canvas><button id="rec">Rekam WebM</button><p id="recStat"></p><script>const cv=document.getElementById("cv");document.getElementById("rec").onclick=()=>{const r=new MediaRecorder(cv.captureStream(30),{mimeType:"video/webm"});r.start();setTimeout(()=>r.stop(),500);};</script></body></html>\n```';
+  async function skillArtifactCheck(prompt, html, wantSkill, wantCode) {
+    const before = await ev(() => ({ a: state.artifacts.length }));
+    const r = await withProvider('mock-script', () => chatOnce(prompt + ' SCRIPT=' + b64([html])));
+    const art = await ev(() => ({ a: state.artifacts.length, code: state.artifacts[0] && state.artifacts[0].code, skills: ((getActiveThread().messages.slice(-1)[0].tools || []).find((t) => t.tool === 'auto_context_skill') || { output: { selected_skills: [] } }).output.selected_skills }));
+    assert(art.skills.some((s) => wantSkill.test(s)), 'skill tidak dipilih otomatis: ' + JSON.stringify(art.skills));
+    assert(art.skills.some((s) => mockLog.lastSystem.includes(s)), 'aturan skill tidak masuk system prompt model');
+    assert(art.a > before.a && wantCode.test(art.code || ''), 'artifact dari jawaban model tidak dibuat');
     await ev(() => { const d = document.getElementById('artifact-drawer'); if (d.classList.contains('hidden')) openRightDrawer('artifact'); renderArtifactDrawer(); });
     await win.waitForTimeout(1200);
-    const frame = win.frameLocator('#artifact-iframe');
-    const rec = await frame.locator('text=/rekam|record/i').count();
+    return { art, r };
+  }
+  await check('03 Auto-Context Skill: "buat game snake" -> skill ke model asli -> game di Artifact', async () => {
+    const { art } = await skillArtifactCheck('buat game snake', gameHtml, /game|snake|arcade/i, /<canvas/i);
+    const canvasOk = await win.frameLocator('#artifact-iframe').locator('canvas').count();
+    await shot('03-snake-artifact');
+    assert(canvasOk > 0, 'canvas game tidak tampil di iframe artifact');
+    return `skill: ${art.skills.join(', ')} · artifact #${art.a} · canvas tampil`;
+  });
+  await check('03 Auto-Context Skill: "buat video motion intro" -> Live Artifact + rekam WebM', async () => {
+    const { art } = await skillArtifactCheck('buat video motion intro', motionHtml, /video|motion/i, /MediaRecorder/);
+    const rec = await win.frameLocator('#artifact-iframe').locator('text=/rekam|record/i').count();
     await shot('03-motion-artifact');
-    assert(rec > 0, 'record control not visible');
-    return 'MediaRecorder WebM + kontrol rekam tampil';
+    assert(rec > 0, 'kontrol rekam tidak tampil');
+    return `skill: ${art.skills.join(', ')} · MediaRecorder + tombol rekam tampil`;
   });
   await check('03 Hermes Auto-Learn: /learn mendistilasi SKILL.md', async () => {
     const before = await ev(() => state.skills.length);
@@ -333,14 +579,17 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   });
 
   // ---------------------------------------------------------------- 4. Local AI & Providers
-  await check('04 Local AI Runner: Auto-Spec (GPU/RAM/CPU) + 30 model', async () => {
+  await check('04 Local AI Runner: Auto-Spec asli dari Windows (RAM/CPU/GPU/VRAM) + 30 model', async () => {
     const r = await ev(async () => {
       await detectDeviceHardwareSpecs();
-      return { models: LOCAL_AI_MODELS.length, hw: localAiState.hw };
+      return { models: LOCAL_AI_MODELS.length, hw: { ...localAiState.hw, gpus: undefined }, label: (document.getElementById('hw-ram-cpu-val') || {}).textContent || '' };
     });
+    const realGb = os.totalmem() / 1073741824;
     assert(r.models === 30, 'models ' + r.models);
-    assert(r.hw && r.hw.cores > 0 && r.hw.ramGb > 0 && r.hw.tier, 'hw detection ' + JSON.stringify(r.hw));
-    return `${r.models} model · ${r.hw.tier} · ${r.hw.ramGb}GB · ${r.hw.cores}T · WebGPU=${r.hw.webgpuAvailable}`;
+    assert(r.hw.ramExact === true && Math.abs(r.hw.ramExactGb - realGb) < 0.15, `RAM ${r.hw.ramExactGb} GB vs OS ${realGb.toFixed(1)} GB`);
+    assert(r.hw.cores === os.cpus().length, `threads ${r.hw.cores} vs ${os.cpus().length}`);
+    assert(r.hw.tier && r.hw.gpuName && !/^~/.test(r.label), 'hw ' + JSON.stringify(r.hw).slice(0, 300));
+    return `${r.hw.tier} · ${r.label} · ${r.hw.gpuName} · CPU ${r.hw.cpuModel}`;
   });
   await check('04 HuggingFace Search (online)', async () => {
     const r = await ev(async () => {
@@ -369,15 +618,18 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await win.waitForSelector('#cfg-endpoint', { state: 'visible', timeout: 5000 });
     const filled = await ev(() => ({ model: document.getElementById('cfg-model-id').value, rel: document.getElementById('cfg-release-ver').value }));
     await win.fill('#cfg-endpoint', `http://localhost:${mockPort}/v1`);
-    const toastsBefore = await ev(() => document.querySelectorAll('#toast-container > *').length);
+    // Toasts auto-dismiss: counting them races with a dismissal, so mark the ones already shown.
+    const markToasts = () => ev(() => document.querySelectorAll('#toast-container > *').forEach((t) => { t.dataset.seen = '1'; }));
+    const freshToasts = () => ev(() => [...document.querySelectorAll('#toast-container > *:not([data-seen])')].map((t) => t.textContent).join(' | '));
+    await markToasts();
     await win.click('#test-conn-btn');
-    await win.waitForFunction((n) => [...document.querySelectorAll('#toast-container > *')].slice(n).some(t => /Koneksi OK|Gagal|Buka file HTML/.test(t.textContent)), toastsBefore, { timeout: 15000 });
-    const ping = await ev((n) => [...document.querySelectorAll('#toast-container > *')].slice(n).map(t => t.textContent).join(' | '), toastsBefore);
+    await win.waitForFunction(() => [...document.querySelectorAll('#toast-container > *:not([data-seen])')].some(t => /Koneksi OK|Gagal|Buka file HTML/.test(t.textContent)), null, { timeout: 15000 });
+    const ping = await freshToasts();
     assert(/Koneksi OK/.test(ping), 'Test Ping: ' + ping);
-    const t2 = await ev(() => document.querySelectorAll('#toast-container > *').length);
+    await markToasts();
     await win.click('#sync-models-btn');
-    await win.waitForFunction((n) => [...document.querySelectorAll('#toast-container > *')].slice(n).some(t => /Sync OK|Gagal|Buka file HTML/.test(t.textContent)), t2, { timeout: 15000 });
-    const sync = await ev((n) => [...document.querySelectorAll('#toast-container > *')].slice(n).map(t => t.textContent).join(' | '), t2);
+    await win.waitForFunction(() => [...document.querySelectorAll('#toast-container > *:not([data-seen])')].some(t => /Sync OK|Gagal|Buka file HTML/.test(t.textContent)), null, { timeout: 15000 });
+    const sync = await freshToasts();
     const hasModel = await ev(() => state.models.some(m => m.id === 'mock-llama'));
     await shot('04-providers-ping-sync');
     assert(/Sync OK/.test(sync) && hasModel, 'Sync: ' + sync);
@@ -404,26 +656,6 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     assert(/MOCK-OK dari runtime lokal/.test(r), 'reply: ' + String(r).slice(0, 200));
     return 'balasan streaming dari runtime lokal diterima';
   });
-  const withProvider = async (model, fn) => {
-    const prev = await ev(([port, m]) => {
-      const keep = JSON.parse(JSON.stringify(state.config));
-      state.config.provider = '9router';
-      state.config.endpointUrl = `http://localhost:${port}/v1`;
-      state.config.activeModel = m;
-      state.config.fallbackChain = '';
-      state.config.streaming = true;
-      safeSave(state);
-      switchView('chat');
-      return keep;
-    }, [mockPort, model]);
-    try { return await fn(); } finally { await ev((keep) => { state.config = keep; safeSave(state); renderModelPicker(); }, prev); }
-  };
-  const chatOnce = async (text, timeout) => {
-    const before = await ev(() => getActiveThread().messages.length);
-    await ev((t) => sendPrompt(t), text);
-    await win.waitForFunction((n) => getActiveThread().messages.length >= n + 2 && !isStreaming, before, { timeout: timeout || 30000 });
-    return ev(() => { const m = getActiveThread().messages.slice(-1)[0]; return { content: m.content, reasoning: m.reasoning, tools: (m.tools || []).map(t => t.tool) }; });
-  };
   await check('04 Agent Desktop: AI mengakses folder, file & perintah komputer (bahasa natural)', async () => {
     const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-agent-probe-'));
     fs.writeFileSync(path.join(probeDir, 'probe.txt'), 'ISI-RAHASIA-PROBE');
@@ -440,17 +672,25 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       fs.rmSync(probeDir, { recursive: true, force: true });
     }
   });
-  const b64 = (arr) => Buffer.from(JSON.stringify(arr), 'utf8').toString('base64');
   const setMode = async (m) => { await win.click('#exec-mode-btn'); await win.click(`[data-exec-opt="${m}"]`); };
   // Native confirm dialog stub: answers in order (0 = Izinkan, 1 = Tolak), records what was asked.
-  const stubDialog = (answers) => app.evaluate(({ dialog }, ans) => {
-    if (!global.__pzOrigSMB) global.__pzOrigSMB = dialog.showMessageBox;
-    global.__pzDialogCalls = [];
-    const queue = ans.slice();
-    dialog.showMessageBox = async (_w, o) => { global.__pzDialogCalls.push(`${o.message} | ${o.detail}`); return { response: queue.length ? queue.shift() : 1 }; };
-  }, answers);
-  const dialogCalls = () => app.evaluate(() => global.__pzDialogCalls || []);
-  const unstubDialog = () => app.evaluate(({ dialog }) => { if (global.__pzOrigSMB) dialog.showMessageBox = global.__pzOrigSMB; });
+  // Approvals: the in-app card (Antigravity-style) is answered by clicking its real buttons
+  // (0 = Izinkan, 1 = Tolak, 2 = Selalu izinkan). Any native dialog would be recorded as NATIVE and fail the checks.
+  const stubDialog = async (answers) => {
+    await ev((ans) => { window.pzApprovalTest = { queue: ans.slice(), log: [], cards: [] }; }, answers);
+    await app.evaluate(({ dialog }) => {
+      if (!global.__pzOrigSMB) global.__pzOrigSMB = dialog.showMessageBox;
+      global.__pzNative = [];
+      dialog.showMessageBox = async (_w, o) => { global.__pzNative.push('NATIVE ' + o.message); return { response: 1 }; };
+    });
+  };
+  const dialogCalls = async () => [...(await ev(() => (window.pzApprovalTest ? window.pzApprovalTest.log : []))), ...(await app.evaluate(() => global.__pzNative || []))];
+  const approvalCards = () => ev(() => (window.pzApprovalTest ? window.pzApprovalTest.cards : []));
+  const unstubDialog = async () => {
+    await ev(() => { window.pzApprovalTest = null; });
+    await app.evaluate(({ dialog }) => { if (global.__pzOrigSMB) dialog.showMessageBox = global.__pzOrigSMB; });
+  };
+  await ev(() => { window.pzAgentRetryWait = 60; });
 
   await check('04 Agent mode AUTO: baca folder tanpa dialog, perintah minta konfirmasi (Tolak lalu Izinkan)', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-auto-'));
@@ -481,6 +721,8 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       const disk = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
       assert(disk === body, 'isi disk: ' + JSON.stringify(disk));
       assert(calls.length === 1 && /menulis file/.test(calls[0]) && /file baru/.test(calls[0]), 'dialog: ' + JSON.stringify(calls));
+      const cards = await approvalCards();
+      assert(cards.length === 1 && cards[0].kind === 'write' && cards[0].text.includes(target) && /# Laporan PILUZERO/.test(cards[0].text) && /41 byte/.test(cards[0].text) && /File baru/.test(cards[0].text), 'kartu: ' + JSON.stringify(cards));
       assert(new RegExp(`OK, ${Buffer.byteLength(body)} byte`).test(r.content), r.content.slice(0, 300));
       return `${target.replace(os.tmpdir(), '%TEMP%')} · ${Buffer.byteLength(body)} byte persis · folder dibuat otomatis`;
     } finally { await unstubDialog(); fs.rmSync(dir, { recursive: true, force: true }); }
@@ -539,6 +781,346 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       return `Downloads=${real.downloads} · Desktop=${real.desktop} · tag dalam \`\`\`xml dieksekusi`;
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
+  // ------------------------------------------------------------ Agen otonom (v1.1)
+  const toolResults = (content) => String(content || '');
+  await check('04 Agen otonom: pz_edit SEARCH/REPLACE (unik, CRLF, ambigu, tidak ketemu) -> isi disk persis', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-edit-'));
+    const f1 = path.join(dir, 'app.js');
+    const f2 = path.join(dir, 'win.txt');
+    fs.writeFileSync(f1, 'const a = 1;\nconst b = 2;\nconsole.log(a + b);\n');
+    fs.writeFileSync(f2, 'baris satu\r\nbaris dua\r\nbaris tiga\r\n');
+    await setMode('turbo');
+    try {
+      const script = [
+        `<pz_edit path="${f1}">\n<<<<<<< SEARCH\nconst b = 2;\n=======\nconst b = 40;\nconst c = 1;\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nconsole.log(a + b);\n=======\nconsole.log(a + b + c);\n>>>>>>> REPLACE\n</pz_edit>`,
+        `<pz_edit path="${f2}">\n<<<<<<< SEARCH\nbaris dua\nbaris tiga\n=======\nbaris DUA\n>>>>>>> REPLACE\n</pz_edit>`,
+        `<pz_edit path="${f1}">\n<<<<<<< SEARCH\nconst\n=======\nlet\n>>>>>>> REPLACE\n</pz_edit>`,
+        `<pz_edit path="${f1}">\n<<<<<<< SEARCH\ntidak ada di file\n=======\nx\n>>>>>>> REPLACE\n</pz_edit>`,
+        `<pz_edit path="${f1}" all="true">\n<<<<<<< SEARCH\nconst \n=======\nlet \n>>>>>>> REPLACE\n</pz_edit>`
+      ];
+      const r = await withProvider('mock-script', () => chatOnce('uji edit SCRIPT=' + b64(script)));
+      const d1 = fs.readFileSync(f1, 'utf8');
+      const d2 = fs.readFileSync(f2, 'utf8');
+      assert(d1 === 'let a = 1;\nlet b = 40;\nlet c = 1;\nconsole.log(a + b + c);\n', 'app.js: ' + JSON.stringify(d1));
+      assert(d2 === 'baris satu\r\nbaris DUA\r\n', 'win.txt (CRLF): ' + JSON.stringify(d2));
+      assert(/OK, 2 penggantian/.test(r.content) && /ditemukan 3 kali/.test(r.content) && /tidak ditemukan persis/.test(r.content) && /OK, 3 penggantian/.test(r.content), r.content.slice(0, 900));
+      assert(r.tools.filter((t) => t === 'pc_edit_file').length === 5, 'tools: ' + r.tools.join(','));
+      return '2 blok sekaligus · CRLF dipertahankan · ambigu (3x) ditolak · tidak ketemu ditolak · all="true" 3 ganti · isi disk persis';
+    } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await check('04 Agen otonom: pz_find + pz_grep rekursif (lewati node_modules)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-find-'));
+    fs.mkdirSync(path.join(dir, 'src', 'deep', 'er'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'node_modules', 'pkg'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'main.js'), 'import x from "y";\n// TODO_PZ: rapikan\n');
+    fs.writeFileSync(path.join(dir, 'src', 'deep', 'er', 'util.js'), 'export const z = 1;\n\n\n// TODO_PZ: tes\n');
+    fs.writeFileSync(path.join(dir, 'src', 'notes.md'), 'TODO_PZ di markdown\n');
+    fs.writeFileSync(path.join(dir, 'node_modules', 'pkg', 'index.js'), '// TODO_PZ: jangan muncul\n');
+    try {
+      const script = [`<pz_find path="${dir}" pattern="*.js"/>`, `<pz_grep path="${dir}" query="TODO_PZ" glob="*.js"/>`, `<pz_grep path="${dir}" query="TODO_PZ:\\s+\\w+" regex="true"/>`];
+      const r = await withProvider('mock-script', () => chatOnce('uji cari SCRIPT=' + b64(script)));
+      const c = r.content;
+      assert(/-> 2 hasil/.test(c) && /main\.js/.test(c) && /util\.js/.test(c), 'find: ' + c.slice(0, 600));
+      assert(!/node_modules/.test(c), 'node_modules ikut: ' + c.slice(0, 900));
+      assert(/-> 2 baris cocok dari 2 file/.test(c) && /main\.js:2: \/\/ TODO_PZ: rapikan/.test(c) && /util\.js:4: \/\/ TODO_PZ: tes/.test(c), 'grep: ' + c.slice(0, 900));
+      assert(/-> 2 baris cocok dari 3 file/.test(c), 'grep regex: ' + c.slice(0, 900));
+      return 'find *.js = 2 (main.js, deep/er/util.js) · grep baris 2 & 4 tepat · regex · node_modules dilewati';
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await check('04 Agen otonom: PowerShell + proses latar belakang (start -> output -> stop)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-proc-'));
+    fs.writeFileSync(path.join(dir, 'server.js'), "let n=0;console.log('SERVER-SIAP');setInterval(()=>console.log('tick '+(++n)),300);");
+    await setMode('turbo');
+    try {
+      const script = [
+        '<pz_cmd shell="powershell">$x = 6 * 7; Write-Output "PS-HASIL=$x"; (Get-Item .).FullName</pz_cmd>',
+        `<pz_cmd background="true" cwd="${dir}" wait="2">node server.js</pz_cmd>`,
+        '<pz_proc/>',
+        '<pz_proc id="1" action="stop"/>',
+        '<pz_proc id="1"/>'
+      ];
+      const r = await withProvider('mock-script', () => chatOnce('uji proses SCRIPT=' + b64(script), 60000));
+      const c = r.content;
+      assert(/PS-HASIL=42/.test(c), 'powershell: ' + c.slice(0, 500));
+      assert(/proses #\d+ \(pid \d+\) BERJALAN[\s\S]*SERVER-SIAP/.test(c), 'background: ' + c.slice(0, 900));
+      const id = (c.match(/proses #(\d+)/) || [])[1];
+      assert(id === '1', 'id proses: ' + id);
+      assert(/#1 pid \d+ BERJALAN/.test(c) && /-> dihentikan/.test(c) && /pz_proc #1 berhenti/.test(c), 'stop: ' + c.slice(-1200));
+      const ticks = (c.match(/tick \d+/g) || []).length;
+      return `PowerShell 6*7=42 · node server.js latar BERJALAN (SERVER-SIAP + ${ticks} tick) · dihentikan & status berhenti`;
+    } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await check('04 Agen otonom: pz_trash -> Recycle Bin dengan konfirmasi (Auto: Tolak lalu Izinkan)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-trash-'));
+    const f = path.join(dir, 'buang-aku.txt');
+    fs.writeFileSync(f, 'sampah');
+    await setMode('auto');
+    await stubDialog([1, 0]);
+    try {
+      const r = await withProvider('mock-script', () => chatOnce('uji hapus SCRIPT=' + b64([`<pz_trash path="${f}"/>`, `<pz_trash path="${f}"/>`])));
+      const calls = await dialogCalls();
+      assert(calls.length === 2 && calls.every((x) => /Recycle Bin/.test(x)), 'dialog: ' + JSON.stringify(calls));
+      assert(/DITOLAK pengguna/.test(r.content) && /dipindahkan ke Recycle Bin/.test(r.content), r.content.slice(0, 500));
+      assert(!fs.existsSync(f), 'file masih ada');
+      return 'Tolak -> file tetap ada · Izinkan -> dipindah ke Recycle Bin (bukan dihapus permanen)';
+    } finally { await unstubDialog(); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await check('04 Agen otonom: web search + baca halaman (mock, deterministik)', async () => {
+    const script = ['<pz_search>harga kopi PILUZERO</pz_search>', `<pz_fetch url="http://127.0.0.1:${mockPort}/page.html"/>`];
+    const r = await withProvider('mock-script', () => chatOnce('uji web SCRIPT=' + b64(script)));
+    const c = r.content;
+    assert(/-> 2 hasil/.test(c) && /Kopi Nusantara Resmi\n\s+https:\/\/kopi\.example\/harga/.test(c) && /Rp 25\.000 per cangkir/.test(c), 'search: ' + c.slice(0, 700));
+    assert(/HTTP 200 · Halaman Uji PILUZERO/.test(c) && /# Judul Utama/.test(c) && /- Poin satu/.test(c) && !/alert\(/.test(c), 'fetch: ' + c.slice(0, 1200));
+    assert(/Dokumentasi -> http:\/\/127\.0\.0\.1:\d+\/docs/.test(c), 'links: ' + c.slice(-600));
+    assert(r.tools.includes('web_search') && r.tools.includes('web_fetch'), r.tools.join(','));
+    return 'Bing-redirect di-decode ke URL asli · HTML -> teks (judul, list, tanpa script) · link absolut';
+  });
+
+  await check('04 Agen otonom: rencana pz_todo + penjaga "rencana belum tuntas"', async () => {
+    mockLog.planCalls = 0;
+    const r = await withProvider('mock-plan', () => chatOnce('kerjakan tugas berencana'));
+    assert(/PLAN-FINAL done=2\/2/.test(r.content), r.content.slice(0, 400));
+    assert(!/SELESAI-PREMATUR/.test(r.content), 'jawaban prematur bocor');
+    assert(r.tools.filter((t) => t === 'agent_plan').length === 2, r.tools.join(','));
+    return `rencana 0/2 -> model berhenti prematur -> didorong lanjut -> 2/2 -> jawaban akhir (${mockLog.planCalls} request)`;
+  });
+
+  await check('04 Agen otonom: memori jangka panjang tersimpan & dipakai di chat berikutnya', async () => {
+    const note = 'Pengguna suka laporan dalam tabel MEM-' + Date.now();
+    const r = await withProvider('mock-script', () => chatOnce('uji memori SCRIPT=' + b64([`<pz_remember>${note}</pz_remember>`, `<pz_remember>${note}</pz_remember>`])));
+    assert(/tersimpan \(\d+ catatan/.test(r.content) && /sudah ada di memori/.test(r.content), r.content.slice(0, 400));
+    const file = path.join(userData, 'PILUZERO-MEMORY.md');
+    const disk = fs.readFileSync(file, 'utf8');
+    assert(disk.split(note).length === 2, 'memori disk: ' + disk);
+    await withProvider('mock-script', () => chatOnce('chat baru SCRIPT=' + b64([])));
+    assert(mockLog.lastSystem.includes(note) && /Memori jangka panjang/.test(mockLog.lastSystem), 'memori tidak masuk system prompt');
+    return 'tersimpan 1x (duplikat diabaikan) di userData/PILUZERO-MEMORY.md · masuk system prompt chat berikutnya';
+  });
+
+  await check('04 Agen otonom: max_tokens >= 8192 · tag terpotong dipulihkan · loop macet dihentikan', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-trunc-'));
+    const target = path.join(dir, 'besar.txt');
+    const prevTok = await ev(() => state.config.maxTokens);
+    await setMode('turbo');
+    try {
+      mockLog.maxTokens = [];
+      const r = await withProvider('mock-script', () => chatOnce('uji potong SCRIPT=' + b64([`<pz_write path="${target}">baris 1\nbaris 2 (balasan habis di sini`, `<pz_write path="${target}">utuh</pz_write>`])));
+      assert(/tag pz_write terpotong/.test(r.content) && /OK, 4 byte/.test(r.content), r.content.slice(0, 600));
+      assert(fs.readFileSync(target, 'utf8') === 'utuh', 'file');
+      assert(mockLog.maxTokens.length && mockLog.maxTokens.every((t) => t >= 8192), 'max_tokens: ' + JSON.stringify(mockLog.maxTokens));
+      assert((await ev(() => state.config.maxTokens)) === prevTok, 'setelan Max Tokens pengguna berubah');
+      mockLog.repeatCalls = 0;
+      const s = await withProvider('mock-repeat', () => chatOnce('uji macet'));
+      assert(/alat yang sama dipanggil berulang/.test(s.content) && mockLog.repeatCalls === 5, JSON.stringify({ c: s.content.slice(0, 300), calls: mockLog.repeatCalls }));
+      return `tag terpotong -> ERROR ke model -> ditulis ulang utuh · max_tokens dikirim ${mockLog.maxTokens[0]} (setelan pengguna ${prevTok} tetap) · loop sama 5x -> dihentikan + peringatan`;
+    } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await check('04 Agen otonom: tugas 9 langkah — rencana, buat proyek, jalankan, error, perbaiki, verifikasi', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-proj-'));
+    const file = path.join(dir, 'hitung.js');
+    await setMode('turbo');
+    try {
+      const script = [
+        '<pz_todo>\n- [ ] buat hitung.js\n- [ ] jalankan\n- [ ] perbaiki bila error\n</pz_todo>',
+        `<pz_write path="${file}">\nconst primes = [];\nfor (let n = 2; n < 1000; n++) if (isPrime(n)) primes.push(n);\nconsole.log('JUMLAH=' + primes.reduce((a, b) => a + b, 0));\n</pz_write>`,
+        `<pz_cmd cwd="${dir}">node hitung.js</pz_cmd>`,
+        `<pz_grep path="${file}" query="isPrime"/>`,
+        `<pz_edit path="${file}">\n<<<<<<< SEARCH\nconst primes = [];\n=======\nconst isPrime = (n) => { for (let d = 2; d * d <= n; d++) if (n % d === 0) return false; return n > 1; };\nconst primes = [];\n>>>>>>> REPLACE\n</pz_edit>`,
+        `<pz_cmd cwd="${dir}">node hitung.js</pz_cmd>`,
+        `<pz_read path="${file}" from="1" to="2"/>`,
+        '<pz_todo>\n- [x] buat hitung.js\n- [x] jalankan\n- [x] perbaiki bila error\n</pz_todo>'
+      ];
+      const r = await withProvider('mock-script', () => chatOnce('buat dan jalankan proyek SCRIPT=' + b64(script), 60000));
+      const c = r.content;
+      assert(/isPrime is not defined/.test(c), 'error pertama tidak tertangkap: ' + c.slice(0, 1500));
+      assert(/node hitung\.js -> exit 0[\s\S]*JUMLAH=76127/.test(c), 'hasil akhir salah: ' + c.slice(-1500));
+      assert(/baris 1-2 dari \d+\n\s+1\| const isPrime/.test(c), 'read range: ' + c.slice(-900));
+      assert(r.tools.filter((t) => t !== 'auto_context_skill').length === 8, 'tools: ' + r.tools.join(','));
+      const real = require('child_process').execFileSync(process.execPath.includes('electron') ? 'node' : process.execPath, [file], { encoding: 'utf8' }).trim();
+      assert(real === 'JUMLAH=76127', 'verifikasi independen: ' + real);
+      return '8 alat berurutan · error "isPrime is not defined" -> pz_edit -> JUMLAH=76127 (dicek ulang independen) · rencana 3/3';
+    } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await check('04 Tampilan agen rapi: panel "Aktivitas agen" ringkas + kolom chat tidak terpotong (teks panjang)', async () => {
+    const tl = await ev(() => {
+      const m = getActiveThread().messages.slice(-1)[0];
+      const el = document.querySelector('[data-pz-timeline="' + m.id + '"]');
+      return el ? { open: el.open, head: el.querySelector('summary').innerText, rows: el.querySelectorAll('.pz-tl-row').length, plan: (el.querySelector('.pz-tl-plan') || {}).textContent || '', sums: [...el.querySelectorAll('.pz-tl-sum')].map((x) => x.textContent), bigCards: document.querySelectorAll('#chat-container .border-ink.bg-paper.p-2\\.5').length } : null;
+    });
+    assert(tl, 'panel aktivitas tidak ada');
+    assert(!tl.open && /Aktivitas agen/i.test(tl.head) && /8 alat/.test(tl.head) && /rencana 3\/3/.test(tl.head), 'header: ' + JSON.stringify(tl));
+    assert(tl.rows === 9 && tl.sums.some((x) => /node hitung\.js · exit 0/.test(x)) && tl.sums.some((x) => /hitung\.js · 1 penggantian/.test(x)), 'baris: ' + JSON.stringify(tl.sums));
+    assert(/buat hitung\.js/.test(tl.plan), 'rencana: ' + tl.plan);
+    // Open one row: the full input/output is there, and the state survives a re-render.
+    const lastId = await ev(() => getActiveThread().messages.slice(-1)[0].id);
+    const tlSel = `[data-pz-timeline="${lastId}"]`;
+    await win.click(tlSel + ' > summary');
+    await win.click(tlSel + ' .pz-tl-row:nth-of-type(4) > summary');
+    await ev(() => renderChat());
+    const kept = await ev((sel) => { const el = document.querySelector(sel); const row = el.querySelectorAll('.pz-tl-row')[3]; return { group: el.open, row: row.open, pre: row.querySelector('pre').textContent.length }; }, tlSel);
+    assert(kept.group && kept.row && kept.pre > 20, 'status buka/tutup hilang: ' + JSON.stringify(kept));
+    // Long unbreakable text must not widen the chat column.
+    const long = 'C:\\' + 'folder-sangat-panjang-'.repeat(30) + '\\file.txt ' + 'https://contoh.example/' + 'Z'.repeat(400) + ' `' + 'kode'.repeat(120) + '`';
+    const r = await withProvider('mock-script', () => chatOnce('uji panjang ' + long + ' SCRIPT=' + b64(['Jawaban panjang: ' + long + '\n\n| kolom | isi |\n|---|---|\n| ' + long + ' | x |'])));
+    const lay = await ev(() => { const sc = document.getElementById('chat-scroll'); return { sw: sc.scrollWidth, cw: sc.clientWidth }; });
+    assert(lay.sw <= lay.cw + 1, 'kolom chat melebar: ' + JSON.stringify(lay));
+    await shot('04-agent-timeline');
+    return `panel tertutup "8 alat · rencana 3/3" · 9 baris ringkas · buka/tutup bertahan saat render ulang · teks 1000+ karakter tanpa spasi: scrollWidth ${lay.sw} = lebar kolom ${lay.cw}`;
+  });
+
+  await check('04 Checkpoint: "Batalkan perubahan file" mengembalikan file yang ditulis & diedit agen', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-undo-'));
+    const existing = path.join(dir, 'config.txt');
+    const created = path.join(dir, 'baru', 'dibuat-agen.txt');
+    fs.writeFileSync(existing, 'versi=1\nmode=aman\n');
+    await setMode('turbo');
+    try {
+      const script = [
+        `<pz_edit path="${existing}">\n<<<<<<< SEARCH\nversi=1\n=======\nversi=2\n>>>>>>> REPLACE\n</pz_edit>\n<pz_write path="${created}">isi baru</pz_write>`,
+        `<pz_write path="${existing}">ditimpa total</pz_write>`
+      ];
+      await withProvider('mock-script', () => chatOnce('uji undo SCRIPT=' + b64(script)));
+      assert(fs.readFileSync(existing, 'utf8') === 'ditimpa total' && fs.existsSync(created), 'agen tidak mengubah file');
+      const foot = await ev(() => { const b = [...document.querySelectorAll('[data-pz-undo]')].pop(); return b ? b.closest('.pz-tl-foot').textContent : ''; });
+      assert(/3 perubahan file/.test(foot), 'tombol undo: ' + foot);
+      await win.click('[data-pz-timeline]:last-of-type > summary').catch(() => {});
+      await ev(() => { const b = [...document.querySelectorAll('[data-pz-undo]')].pop(); b.click(); });
+      await win.waitForFunction(() => { const m = getActiveThread().messages.slice(-1)[0]; return !!m.pzUndone; }, null, { timeout: 10000 });
+      const after = { existing: fs.readFileSync(existing, 'utf8'), created: fs.existsSync(created) };
+      assert(after.existing === 'versi=1\nmode=aman\n' && !after.created, 'undo: ' + JSON.stringify(after));
+      const again = await ev(async () => { try { await window.piluzeroDesktop.agentUndo(getActiveThread().messages.slice(-1)[0].pzRun); return 'boleh'; } catch (e) { return String(e.message); } });
+      assert(/sudah dibatalkan/.test(again), 'undo ganda: ' + again);
+      const label = await ev(() => { const f = [...document.querySelectorAll('.pz-tl-foot')].pop(); return f ? f.innerText : ''; });
+      assert(/sudah dibatalkan/.test(label), 'label: ' + label);
+      return 'edit + tulis ulang + file baru -> 1 klik: config.txt kembali "versi=1" (versi asli, bukan versi tengah) · file baru dihapus · undo ganda ditolak';
+    } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await check('04 Notifikasi Windows saat tugas agen selesai di latar (jendela tidak fokus)', async () => {
+    await ev(() => {
+      window.__pzNotes = [];
+      window.__pzOrigNotification = window.Notification;
+      window.Notification = function (title, opts) { window.__pzNotes.push({ title, body: opts && opts.body }); };
+      window.__pzOrigFocus = document.hasFocus;
+      document.hasFocus = () => false;
+    });
+    try {
+      await setMode('turbo');
+      await withProvider('mock-script', () => chatOnce('uji notif SCRIPT=' + b64(['<pz_cmd>echo PZ_NOTIF</pz_cmd>'])));
+      const notes = await ev(() => window.__pzNotes);
+      assert(notes.length === 1 && /tugas agen selesai/.test(notes[0].title) && /1 alat dijalankan/.test(notes[0].body), JSON.stringify(notes));
+      await ev(() => { document.hasFocus = window.__pzOrigFocus; window.__pzNotes = []; });
+      await withProvider('mock-script', () => chatOnce('uji notif fokus SCRIPT=' + b64(['<pz_cmd>echo PZ_NOTIF2</pz_cmd>'])));
+      assert((await ev(() => window.__pzNotes.length)) === 0, 'notifikasi muncul padahal jendela fokus');
+      // Auto mode + window in the background: the agent needs approval -> "menunggu persetujuan".
+      await setMode('auto');
+      await ev(() => { document.hasFocus = () => false; window.__pzNotes = []; });
+      await stubDialog([0]);
+      await withProvider('mock-script', () => chatOnce('uji notif izin SCRIPT=' + b64(['<pz_cmd>echo PZ_NOTIF3</pz_cmd>'])));
+      const wait = await ev(() => window.__pzNotes.filter((x) => /menunggu persetujuan/.test(x.title)));
+      await unstubDialog();
+      assert(wait.length === 1 && /echo PZ_NOTIF3/.test(wait[0].body), 'notifikasi persetujuan: ' + JSON.stringify(wait));
+      return '"' + notes[0].title + '" — ' + notes[0].body + ' · "' + wait[0].title + '" saat agen butuh izin di latar · tidak muncul saat jendela sedang dipakai';
+    } finally {
+      await ev(() => { window.Notification = window.__pzOrigNotification; if (window.__pzOrigFocus) document.hasFocus = window.__pzOrigFocus; });
+      await setMode('auto');
+    }
+  });
+
+  await check('04 Kartu persetujuan in-app (ala Antigravity): Esc = Tolak, Ctrl+Enter = Jalankan, Selalu izinkan (sesi)', async () => {
+    await setMode('turbo'); await setMode('auto');
+    await app.evaluate(({ dialog }) => { if (!global.__pzOrigSMB) global.__pzOrigSMB = dialog.showMessageBox; global.__pzNative = []; dialog.showMessageBox = async (_w, o) => { global.__pzNative.push(o.message); return { response: 1 }; }; });
+    const script = ['<pz_cmd>echo PZ_CARD_A</pz_cmd>', '<pz_cmd>echo PZ_CARD_B</pz_cmd>', '<pz_cmd shell="powershell">Write-Output PZ_CARD_C</pz_cmd>', '<pz_cmd>echo PZ_CARD_D</pz_cmd>'];
+    try {
+      const out = await withProvider('mock-script', async () => {
+        const before = await ev(() => getActiveThread().messages.length);
+        await ev((t) => { sendPrompt(t); }, 'uji kartu SCRIPT=' + b64(script));
+        const cardHas = (txt) => win.waitForFunction((t) => { const c = document.querySelector('#pz-approval-dock [data-pz-approval]'); return !!c && c.innerText.includes(t); }, txt, { timeout: 20000 });
+        await cardHas('PZ_CARD_A');
+        const geo = await ev(() => { const c = document.querySelector('#pz-approval-dock'); const i = document.getElementById('prompt-input'); const a = c.getBoundingClientRect(); const b = i.getBoundingClientRect(); return { above: a.bottom <= b.top + 2, text: c.innerText }; });
+        await shot('04-approval-card');
+        await win.keyboard.press('Escape');
+        await cardHas('PZ_CARD_B');
+        await win.keyboard.press('Control+Enter');
+        await cardHas('PZ_CARD_C');
+        const psCard = await ev(() => document.querySelector('#pz-approval-dock').innerText);
+        await win.click('#pz-approval-dock [data-pz-decide="always"]');
+        await win.waitForFunction((n) => getActiveThread().messages.length >= n + 2 && !isStreaming, before, { timeout: 30000 });
+        const m = await ev(() => getActiveThread().messages.slice(-1)[0].content);
+        return { geo, psCard, m, left: await ev(() => document.querySelectorAll('#pz-approval-dock [data-pz-approval]').length) };
+      });
+      const native = await app.evaluate(() => global.__pzNative || []);
+      assert(native.length === 0, 'dialog Windows masih muncul: ' + JSON.stringify(native));
+      assert(out.geo.above, 'kartu tidak di atas kolom chat');
+      assert(/JALANKAN PERINTAH/i.test(out.geo.text) && /echo PZ_CARD_A/.test(out.geo.text) && /PILUZERO Workspace/.test(out.geo.text) && /cmd\.exe/.test(out.geo.text) && /tolak/i.test(out.geo.text) && /jalankan/i.test(out.geo.text), 'isi kartu: ' + out.geo.text);
+      assert(/PS>/.test(out.psCard) && /powershell/i.test(out.psCard), 'kartu PowerShell: ' + out.psCard);
+      assert(/echo PZ_CARD_A -> DITOLAK pengguna/.test(out.m), 'Esc: ' + out.m.slice(0, 500));
+      assert(/echo PZ_CARD_B -> exit 0/.test(out.m) && /PZ_CARD_C/.test(out.m) && /echo PZ_CARD_D -> exit 0/.test(out.m), 'allow: ' + out.m.slice(0, 900));
+      assert(out.left === 0, 'kartu tertinggal');
+      return 'kartu di atas kolom chat · Esc -> DITOLAK · Ctrl+Enter -> jalan · Selalu izinkan -> perintah ke-4 tanpa kartu · 0 dialog Windows';
+    } finally {
+      await app.evaluate(({ dialog }) => { if (global.__pzOrigSMB) dialog.showMessageBox = global.__pzOrigSMB; });
+      await setMode('turbo'); await setMode('auto'); // switching mode clears "Selalu izinkan"
+    }
+  });
+
+  await check('04 Agen otonom: alat baca berjalan paralel · retry otomatis saat provider 503 · instruksi AGENTS.md dimuat', async () => {
+    mockLog.slowStarts = [];
+    const t0 = Date.now();
+    const r = await withProvider('mock-script', () => chatOnce('uji paralel SCRIPT=' + b64([`<pz_fetch url="http://127.0.0.1:${mockPort}/slow?a"/>\n<pz_fetch url="http://127.0.0.1:${mockPort}/slow?b"/>\n<pz_fetch url="http://127.0.0.1:${mockPort}/slow?c"/>`])));
+    const ms = Date.now() - t0;
+    const spread = Math.max(...mockLog.slowStarts) - Math.min(...mockLog.slowStarts);
+    assert(mockLog.slowStarts.length === 3 && spread < 400, 'tidak paralel: ' + JSON.stringify(mockLog.slowStarts.map((x) => x - mockLog.slowStarts[0])));
+    assert(/SLOW-OK \/slow\?a/.test(r.content) && /SLOW-OK \/slow\?c/.test(r.content), r.content.slice(0, 400));
+    assert(r.content.indexOf('slow?a') < r.content.indexOf('slow?b') && r.content.indexOf('slow?b') < r.content.indexOf('slow?c'), 'urutan hasil berubah');
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-flaky-'));
+    fs.writeFileSync(path.join(dir, 'flaky.txt'), 'x');
+    fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# Aturan\nSelalu pakai tab. ATURAN-PROYEK-XYZ\n');
+    try {
+      mockLog.flakyCalls = 0;
+      const errMark = consoleErrors.length;
+      const f = await withProvider('mock-flaky', () => chatOnce('uji flaky FLAKY_DIR=' + dir));
+      // The deliberate 503 responses are logged by Chromium itself — expected here.
+      for (let i = consoleErrors.length - 1; i >= errMark; i--) if (/status of 503/.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+      assert(/FLAKY-FINAL true/.test(f.content) && mockLog.flakyCalls === 4, JSON.stringify({ c: f.content.slice(0, 300), calls: mockLog.flakyCalls }));
+      const a = await withProvider('mock-script', () => chatOnce('uji agents SCRIPT=' + b64([`<pz_ls path="${dir}"/>`])));
+      assert(/\[Instruksi proyek dari AGENTS\.md/.test(a.content) && /ATURAN-PROYEK-XYZ/.test(a.content), a.content.slice(0, 600));
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    return `3 fetch @900ms selesai bersamaan (selisih mulai ${spread}ms, total ${ms}ms) · urutan hasil terjaga · 503 -> retry -> lanjut (${mockLog.flakyCalls} request) · AGENTS.md otomatis dibaca`;
+  });
+
+  await check('04 Agen otonom: atribut tanpa kutip tetap jalan · tag rusak dilaporkan "format tidak valid" (bukan "terpotong")', async () => {
+    await setMode('turbo');
+    try {
+      const r = await withProvider('mock-script', () => chatOnce('uji format SCRIPT=' + b64(['<pz_cmd shell=powershell timeout=30>Write-Output PZ_UNQUOTED_OK</pz_cmd>', '<pz_cmd shell="powershell>Write-Output rusak</pz_cmd>'])));
+      assert(/PZ_UNQUOTED_OK/.test(r.content) && /pz_cmd Write-Output PZ_UNQUOTED_OK -> exit 0/.test(r.content), 'unquoted: ' + r.content.slice(0, 500));
+      assert(/format tag pz_cmd tidak valid/.test(r.content) && !/terpotong/.test(r.content), 'malformed: ' + r.content.slice(-700));
+      return 'shell=powershell timeout=30 (tanpa kutip) -> exit 0 · shell="powershell> (rusak) -> ERROR format, model diminta tulis ulang';
+    } finally { await setMode('auto'); }
+  });
+
+  await check('04 Web search NYATA (Bing) + baca halaman NYATA (online)', async () => {
+    await app.evaluate(() => { global.__pzSearchUrl = process.env.PILUZERO_SEARCH_URL; delete process.env.PILUZERO_SEARCH_URL; });
+    const live = await ev(async () => {
+      try {
+        const s = await window.piluzeroDesktop.webSearch('electron shell trashItem');
+        const f = await window.piluzeroDesktop.webFetch('https://example.com/');
+        return { n: s.results.length, first: s.results[0], fetchTitle: f.title, status: f.status, text: f.text.slice(0, 120) };
+      } catch (e) { return { error: String(e && e.message || e) }; }
+    });
+    await app.evaluate(() => { process.env.PILUZERO_SEARCH_URL = global.__pzSearchUrl; });
+    assert(!live.error, 'online: ' + live.error);
+    assert(live.n >= 3 && /^https?:\/\//.test(live.first.url) && !/bing\.com\/ck/.test(live.first.url), JSON.stringify(live));
+    assert(live.status === 200 && /Example Domain/.test(live.fetchTitle), JSON.stringify(live));
+    return `${live.n} hasil, #1 "${live.first.title.slice(0, 50)}" -> ${live.first.url.slice(0, 60)} · example.com HTTP 200 "${live.fetchTitle}"`;
+  });
   await check('04 Model reasoning (best-reasoning): tolak temperature -> retry, jejak penalaran + jawaban', async () => {
     const mark = consoleErrors.length;
     const r = await withProvider('mock-reasoning', () => chatOnce('uji model reasoning'));
@@ -561,16 +1143,19 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     return 'error stream ditampilkan + saran ganti combo';
   });
   await check('04 API Key terenkripsi (safeStorage/DPAPI) di disk lokal', async () => {
-    const r = await ev(() => {
+    // A random secret generated for this run only (nothing hardcoded in the repo): it must be
+    // sealed by the real Windows DPAPI path and never appear in plain text on disk.
+    const secret = require('crypto').randomBytes(24).toString('base64url');
+    const r = await ev((k) => {
       state.config.providerKeys = state.config.providerKeys || {};
-      state.config.providerKeys.openai = 'sk-test-PILUZERO-123456';
-      state.config.apiKey = 'sk-test-PILUZERO-123456';
+      state.config.providerKeys.openai = k;
+      state.config.apiKey = k;
       safeSave(state);
       const raw = localStorage.getItem(STORAGE_KEY);
       const back = safeLoad();
       state.config.apiKey = ''; delete state.config.providerKeys.openai; safeSave(state);
-      return { leaked: raw.includes('sk-test-PILUZERO'), sealed: raw.includes('pzenc:'), roundtrip: back.config.apiKey === 'sk-test-PILUZERO-123456' && back.config.providerKeys.openai === 'sk-test-PILUZERO-123456' };
-    });
+      return { leaked: raw.includes(k), sealed: raw.includes('pzenc:'), roundtrip: back.config.apiKey === k && back.config.providerKeys.openai === k };
+    }, secret);
     assert(!r.leaked && r.sealed && r.roundtrip, JSON.stringify(r));
     return 'plaintext tidak tersimpan · decrypt roundtrip OK';
   });
@@ -590,33 +1175,110 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       return { hits: hits.length, top: hits[0] && (hits[0].text || hits[0].chunk || ''), src: hits[0] && (hits[0].docName || hits[0].name || hits[0].source) };
     });
     assert(r.hits > 0 && /85 derajat/.test(r.top) && /vault-sample\.md/.test(r.src), 'BM25 top hit wrong: ' + JSON.stringify(r).slice(0, 300));
-    await promptAndWait('Berapa batas aman suhu minyak trafo?');
-    const inj = await ev(() => JSON.stringify(getActiveThread().messages.slice(-1)[0]).includes('85'));
+    const c = await chatOnce('Berapa batas aman suhu minyak trafo?');
+    const sent = mockLog.lastChat || '';
     await shot('05-rag-vault');
-    assert(inj, 'RAG citation not injected into answer');
+    assert(c.tools.includes('local_rag_vault') && /85 derajat/.test(sent) && /vault-sample\.md/.test(sent), 'kutipan RAG tidak dikirim ke model: ' + sent.slice(-300));
     await ev(() => openRightDrawer('hub'));
-    return `top hit "${r.src}" · kutipan 85°C masuk ke jawaban`;
+    return `top hit "${r.src}" · kutipan 85 derajat ikut dikirim ke model`;
   });
 
   // ---------------------------------------------------------------- 6. Sketch
-  await check('06 Sketch-to-Code Whiteboard: modal z-[70], gambar, kirim -> HTML/Mermaid', async () => {
-    await ev(() => { const b = [...document.querySelectorAll('button')].find(x => /Sketch/.test(x.textContent) && x.offsetParent); b.click(); });
-    await win.waitForSelector('#sketch-modal:not(.hidden)', { timeout: 5000 });
-    const z = await ev(() => { const m = document.getElementById('sketch-modal'); return { z: getComputedStyle(m).zIndex, sidebarZ: getComputedStyle(document.getElementById('sidebar')).zIndex }; });
-    assert(Number(z.z) >= 70 && Number(z.z) > Number(z.sidebarZ), 'z-index ' + JSON.stringify(z));
-    const c = await win.locator('#sketch-canvas').boundingBox();
-    await win.mouse.move(c.x + 60, c.y + 60); await win.mouse.down();
-    for (const [dx, dy] of [[260, 60], [260, 220], [60, 220], [60, 60]]) await win.mouse.move(c.x + dx, c.y + dy, { steps: 6 });
-    await win.mouse.up();
-    await win.fill('#sketch-note-input', 'Landing page dengan header, kartu fitur, tombol daftar');
-    await shot('06-sketch-modal');
-    const before = await ev(() => ({ n: getActiveThread().messages.length, a: state.artifacts.length }));
-    await win.click('#sketch-send-btn');
-    await win.waitForFunction((n) => getActiveThread().messages.length >= n + 2 && !isStreaming, before.n, { timeout: 60000 });
-    await win.waitForTimeout(500);
-    const r = await ev(() => ({ a: state.artifacts.length, type: state.artifacts[0] && (state.artifacts[0].type || state.artifacts[0].lang), modalHidden: document.getElementById('sketch-modal').classList.contains('hidden') }));
-    assert(r.a > before.a, 'sketch produced no artifact');
-    return `z-index ${z.z} > sidebar ${z.sidebarZ} · artifact ${r.type}`;
+  await check('06 Sketch-to-Code: geometri sketsa + gambar asli ke model vision -> Artifact (fallback teks bila gambar ditolak)', async () => {
+    const sketchOnce = async (model) => withProvider(model, async () => {
+      await ev(() => { const b = [...document.querySelectorAll('button')].find(x => /Sketch/.test(x.textContent) && x.offsetParent); b.click(); });
+      await win.waitForSelector('#sketch-modal:not(.hidden)', { timeout: 5000 });
+      await win.click('#sketch-clear-btn');
+      await win.click('[data-sketch-tool="rect"]');
+      const c = await win.locator('#sketch-canvas').boundingBox();
+      await win.mouse.move(c.x + 60, c.y + 60); await win.mouse.down();
+      await win.mouse.move(c.x + 300, c.y + 200, { steps: 8 });
+      await win.mouse.up();
+      await win.fill('#sketch-note-input', 'Landing page dengan header, kartu fitur, tombol daftar');
+      const z = await ev(() => ({ z: getComputedStyle(document.getElementById('sketch-modal')).zIndex, sidebarZ: getComputedStyle(document.getElementById('sidebar')).zIndex }));
+      await shot('06-sketch-modal');
+      const before = await ev(() => ({ n: getActiveThread().messages.length, a: state.artifacts.length }));
+      await win.click('#sketch-send-btn');
+      await win.waitForFunction((n) => getActiveThread().messages.length >= n + 2 && !isStreaming, before.n, { timeout: 60000 });
+      await win.waitForTimeout(400);
+      const r = await ev(() => { const u = getActiveThread().messages.slice(-2)[0]; const f = (u.files || [])[0] || {}; return { a: state.artifacts.length, lang: state.artifacts[0] && state.artifacts[0].lang, file: f.content || '', vision: f.vision || {}, reply: getActiveThread().messages.slice(-1)[0].content.slice(0, 120) }; });
+      return { z, before, r };
+    });
+    mockLog.vision = null;
+    const v = await sketchOnce('mock-vision');
+    assert(Number(v.z.z) >= 70 && Number(v.z.z) > Number(v.z.sidebarZ), 'z-index ' + JSON.stringify(v.z));
+    assert(/kotak x=\d+% y=\d+% lebar=\d+% tinggi=\d+%/.test(v.r.file), 'geometri sketsa tidak dikirim: ' + v.r.file.slice(0, 200));
+    assert(v.r.vision.brightnessPct !== 92 && typeof v.r.vision.brightnessPct === 'number', 'analisis gambar bukan hasil hitung: ' + JSON.stringify(v.r.vision).slice(0, 200));
+    assert(mockLog.vision && mockLog.vision.images === 1 && /^data:image\/png/.test(mockLog.vision.firstUrl) && /kotak x=/.test(mockLog.vision.userText), 'gambar tidak sampai ke model vision: ' + JSON.stringify(mockLog.vision));
+    assert(v.r.a > v.before.a && v.r.lang === 'html', 'artifact dari jawaban model tidak dibuat');
+    mockLog.visionRejected = 0;
+    const rejMark = consoleErrors.length;
+    const t = await sketchOnce('mock-vision-reject');
+    // The model that refuses images answers HTTP 400 on purpose (Chromium logs the failed request).
+    for (let i = consoleErrors.length - 1; i >= rejMark; i--) if (/status of 400/.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+    assert(mockLog.visionRejected === 1 && /Dari sketsa/.test(t.r.reply), 'fallback teks saat gambar ditolak gagal: ' + JSON.stringify({ rej: mockLog.visionRejected, reply: t.r.reply }));
+    return `z ${v.z.z} > sidebar ${v.z.sidebarZ} · geometri + PNG ke model vision · brightness ${v.r.vision.brightnessPct}% (dihitung) · model tanpa gambar -> kirim ulang teks`;
+  });
+
+  await check('06 Dikte suara nyata: mikrofon -> WAV 16 kHz -> Whisper /audio/transcriptions -> kolom chat · fallback model audio · senyap / tanpa model = jujur', async () => {
+    // 1) Real recording path from the composer mic (Chromium fake microphone device).
+    mockLog.stt = [];
+    const rec = await withProvider('mock-llama', async () => {
+      await ev(() => { switchView('chat'); document.getElementById('prompt-input').value = ''; window.pzLastTranscript = null; });
+      await win.click('#voice-input-btn');
+      await win.waitForTimeout(1600);
+      const during = await ev(() => ({ rec: pzVoice.isRecording(), cls: document.getElementById('voice-input-btn').classList.contains('pz-rec-on') }));
+      await win.click('#voice-input-btn');
+      try { await win.waitForFunction(() => !!window.pzLastTranscript, null, { timeout: 20000 }); } catch (_) {}
+      const t = await ev(() => ({ tr: window.pzLastTranscript, input: document.getElementById('prompt-input').value }));
+      await ev(() => { document.getElementById('prompt-input').value = ''; });
+      return { during, ...t };
+    });
+    assert(rec.during.rec && rec.during.cls, 'mikrofon tidak merekam: ' + JSON.stringify(rec.during));
+    assert(rec.tr && rec.tr.model === 'mock-whisper-large-v3' && rec.tr.route === 'audio/transcriptions' && /TRANSKRIP-MOCK/.test(rec.input), 'transkripsi Whisper tidak masuk kolom chat: ' + JSON.stringify({ tr: rec.tr, input: rec.input, stt: mockLog.stt }));
+    assert(mockLog.stt[0] && mockLog.stt[0].hasWav && mockLog.stt[0].multipart, 'unggahan bukan WAV multipart: ' + JSON.stringify(mockLog.stt));
+    const toneWav = 'const n = 16000; const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = 0.3 * Math.sin(2 * Math.PI * 440 * i / 16000);';
+    // 2) Whisper route down -> a chat model that accepts audio (input_audio, WAV).
+    mockLog.sttFail = true;
+    const sttMark = consoleErrors.length;
+    const fb = await withProvider('mock-llama', () => ev(async (code) => {
+      // eslint-disable-next-line no-new-func
+      const a = new Function(code + ' return a;')();
+      try { return await pzVoice.transcribe(pzVoice.encodeWav(a, 16000)); } catch (e) { return { err: e.message, code: e.code }; }
+    }, toneWav));
+    mockLog.sttFail = false;
+    for (let i = consoleErrors.length - 1; i >= sttMark; i--) if (/status of 503/.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+    assert(fb.route === 'input_audio' && fb.model === 'mock-audio' && /TRANSKRIP-AUDIO/.test(fb.text) && mockLog.audioChat && mockLog.audioChat.format === 'wav' && mockLog.audioChat.riff === 'RIFF', 'fallback model audio gagal: ' + JSON.stringify({ fb, audio: mockLog.audioChat }));
+    // 3) Silence: an honest message, nothing sent to the server.
+    const sttBefore = mockLog.stt.length;
+    const silent = await withProvider('mock-llama', () => ev(async () => { try { await pzVoice.transcribe(pzVoice.encodeWav(new Float32Array(16000), 16000)); return { ok: true }; } catch (e) { return { code: e.code, msg: e.message }; } }));
+    assert(silent.code === 'silent' && mockLog.stt.length === sttBefore, 'rekaman senyap tetap dikirim: ' + JSON.stringify(silent));
+    // 4) No server connected: no made-up transcript.
+    const off = await ev(async () => {
+      const k = JSON.parse(JSON.stringify(state.config));
+      state.config.provider = 'none'; state.config.activeModel = '';
+      let r;
+      try { await pzVoice.transcribe(new Blob([new Uint8Array(64)])); r = { ok: true }; } catch (e) { r = { code: e.code, msg: e.message }; }
+      state.config = k; safeSave(state); renderModelPicker();
+      return r;
+    });
+    assert(off.code === 'not-connected', 'tanpa model harus jujur: ' + JSON.stringify(off));
+    // 5) Voice Studio: speak -> transcript -> real agent answer.
+    const studio = await withProvider('mock-llama', async () => {
+      const before = await ev(() => getActiveThread().messages.length);
+      await ev(() => { voiceAutoSpeak = false; openVoiceStudioModal(); });
+      await win.click('#voice-live-toggle-btn');
+      await win.waitForTimeout(1400);
+      const lbl = await ev(() => document.getElementById('voice-live-btn-label').textContent);
+      await win.click('#voice-live-toggle-btn');
+      await win.waitForFunction((n) => getActiveThread().messages.length >= n + 2 && !isStreaming, before, { timeout: 30000 });
+      await win.waitForTimeout(300);
+      const r = await ev(() => { const t = getActiveThread(); return { user: t.messages[t.messages.length - 2].content, reply: t.messages[t.messages.length - 1].content }; });
+      await ev(() => { voiceAutoSpeak = true; closeVoiceStudioModal(); });
+      return { lbl, ...r };
+    });
+    assert(/Selesai/.test(studio.lbl) && /TRANSKRIP-MOCK/.test(studio.user) && /MOCK-OK/.test(studio.reply), 'Voice Studio: ' + JSON.stringify(studio));
+    return `rekam mic ${rec.tr.seconds.toFixed(1)} dtk -> WAV multipart -> ${rec.tr.model} -> kolom chat · Whisper mati -> ${fb.model} (input_audio) · senyap tidak dikirim · tanpa model jujur · Voice Studio -> jawaban agen`;
   });
 
   // ---------------------------------------------------------------- 7. Browser & Layout
@@ -680,6 +1342,108 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     return `drawer ${Math.round(r.drawer)}px · chat ${Math.round(r.chat)}px (>=360) · Ctrl+B OK${handle ? '' : ' (handle tidak ditemukan)'}`;
   });
 
+  await check('07 Layout tidak terpotong: sidebar kiri bawah, header & kolom chat di layar pendek/sempit + kembali normal', async () => {
+    const orig = await ev(() => ({ w: window.innerWidth, h: window.innerHeight }));
+    const origWin = await windowState();
+    const clipped = () => ev(() => {
+      const vw = window.innerWidth; const vh = window.innerHeight; const out = [];
+      const vis = (el) => { if (!el) return false; const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; };
+      const sb = document.getElementById('sidebar');
+      if (vis(sb) && sb.getBoundingClientRect().left >= -1) {
+        const sr = sb.getBoundingClientRect();
+        sb.querySelectorAll('button, input, #sidebar-token-bar').forEach((el) => { if (vis(el) && el.getBoundingClientRect().bottom > Math.min(sr.bottom, vh) + 1) out.push('sidebar ' + (el.id || el.textContent.trim().slice(0, 14))); });
+        if (document.getElementById('thread-list').getBoundingClientRect().height < 50) out.push('daftar sesi < 50px');
+      }
+      const header = document.querySelector('header');
+      if (window.pzLayoutGuard && window.pzLayoutGuard.headerOverlaps().length) out.push('header bertumpuk ' + window.pzLayoutGuard.headerOverlaps()[0].join('/'));
+      header.querySelectorAll('button').forEach((b) => { if (vis(b) && !b.closest('#model-picker-menu') && b.getBoundingClientRect().right > vw + 1) out.push('header ' + (b.id || 'btn') + ' keluar layar'); });
+      const main = document.querySelector('#view-chat > main'); const mw = main.getBoundingClientRect().width;
+      if (mw < 340) out.push('chat ' + Math.round(mw) + 'px');
+      const sc = document.getElementById('chat-scroll');
+      if (sc.scrollWidth > sc.clientWidth + 1) {
+        const sr = sc.getBoundingClientRect();
+        const scrolls = (el) => { for (let p = el.parentElement; p && p !== sc; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden') return true; } return false; };
+        const culprit = [...sc.querySelectorAll('*')].filter((el) => vis(el) && el.getBoundingClientRect().right > sr.right + 1 && !scrolls(el)).map((el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}.${String(el.className).split(' ').slice(0, 3).join('.')} w${Math.round(el.getBoundingClientRect().width)}`).slice(0, 3);
+        out.push(`chat melebar ${sc.scrollWidth}/${sc.clientWidth} oleh ${culprit.join(' > ') || '?'}`);
+      }
+      if (document.getElementById('prompt-input').getBoundingClientRect().bottom > vh + 1) out.push('kolom ketik di bawah layar');
+      return { out, chat: Math.round(mw) };
+    });
+    const toggle = async (id, want) => { const open = await ev((i) => { const d = document.getElementById(i); return !!d && !d.classList.contains('hidden') && d.getBoundingClientRect().width > 0; }, id); if (open !== want) { await win.click({ 'artifact-drawer': '#toggle-artifact-btn', 'params-drawer': '#toggle-params-btn', 'browser-drawer': '#toggle-browser-btn' }[id]).catch(() => {}); await win.waitForTimeout(250); } };
+    const bad = []; let n = 0;
+    for (const [w, h] of [[1024, 520], [1280, 600], [1100, 700]]) {
+      await sizeWindow(w, h);
+      for (const combo of [[], ['artifact-drawer'], ['params-drawer', 'artifact-drawer']]) {
+        for (const d of ['artifact-drawer', 'params-drawer', 'browser-drawer']) await toggle(d, combo.includes(d));
+        await win.waitForTimeout(120);
+        const m = await clipped(); n++;
+        if (m.out.length) bad.push(`${w}x${h}[${combo.join('+') || '-'}]: ${m.out.join(', ')}`);
+      }
+    }
+    for (const d of ['artifact-drawer', 'params-drawer', 'browser-drawer']) await toggle(d, false);
+    await restoreWindow(origWin);
+    const back = await clipped();
+    const hdr = await ev(() => [...document.querySelector('header').classList].filter((c) => c.startsWith('pz-hdr')).length + [...document.getElementById('sidebar').classList].filter((c) => c.startsWith('pz-sb')).length);
+    assert(!bad.length, bad.slice(0, 3).join(' | '));
+    assert(!back.out.length, 'tidak kembali normal: ' + back.out.join(', '));
+    return `${n} kondisi rapi (1024x520 / 1280x600 / 1100x700 × panel) · kembali normal ${orig.w}x${orig.h}, chat ${back.chat}px, level kompak aktif: ${hdr}`;
+  });
+
+  await check('07 Tanpa emoji: semua view, panel & Command Palette memakai ikon kustom · emoji dari jawaban model disaring (kode utuh)', async () => {
+    const scan = (where) => ev((w) => {
+      const GLYPH = /[←-⇿⌀-⏿■-➿⬀-⯿]/u;
+      const bad = [];
+      const vis = (el) => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; };
+      const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = tw.nextNode())) {
+        const p = n.parentElement; const v = n.nodeValue;
+        if (!p || !v.trim() || p.closest('pre, code, textarea, input, script, style, webview') || !vis(p)) continue;
+        if (window.pzEmoji.hasEmoji(v) || GLYPH.test(v)) bad.push(`${w}: "${v.trim().slice(0, 40)}"`);
+      }
+      document.querySelectorAll('[title], [placeholder], [aria-label]').forEach((el) => {
+        ['title', 'placeholder', 'aria-label'].forEach((a) => { const v = el.getAttribute(a); if (v && (window.pzEmoji.hasEmoji(v) || GLYPH.test(v)) && vis(el)) bad.push(`${w} @${a}: "${v.slice(0, 40)}"`); });
+      });
+      return bad;
+    }, where);
+    assert(await ev(() => !!(window.pzIcon && window.pzEmoji)), 'icons.js tidak dimuat');
+    const bad = [];
+    const navs = await ev(() => document.querySelectorAll('#sidebar .nav-view-btn').length);
+    for (let i = 0; i < navs; i++) {
+      await ev((k) => document.querySelectorAll('#sidebar .nav-view-btn')[k].click(), i);
+      await win.waitForTimeout(250);
+      bad.push(...await scan('view ' + (i + 1)));
+    }
+    await ev(() => document.querySelectorAll('#sidebar .nav-view-btn')[0].click());
+    await win.waitForTimeout(200);
+    for (const btn of ['#toggle-hub-btn', '#toggle-params-btn', '#toggle-artifact-btn', '#toggle-browser-btn']) {
+      await win.click(btn).catch(() => {}); await win.waitForTimeout(250);
+      bad.push(...await scan(btn.slice(8, -4)));
+      await win.click(btn).catch(() => {}); await win.waitForTimeout(150);
+    }
+    await win.keyboard.press('Control+K'); await win.waitForTimeout(250);
+    bad.push(...await scan('cmd-palette'));
+    await win.keyboard.press('Escape'); await win.waitForTimeout(150);
+    const icons = await ev(() => ['hdr-br-back', 'hdr-br-fwd', 'hdr-br-reload', 'sketch-send-btn'].filter((id) => document.querySelector('#' + id + ' svg.pz-ic')).length);
+    // A model reply full of emoji: the chat shows clean text, the code block keeps its bytes.
+    const guard = await ev(async () => {
+      const t = getActiveThread();
+      t.messages.push({ id: 'emo1', role: 'assistant', ts: Date.now(), model: 'mock', content: 'Selesai \u{1F680}✅ semua beres \u{1F44D}\u{1F3FD} \u{1F1EE}\u{1F1E9} keluarga \u{1F468}‍\u{1F469}‍\u{1F467} © 2026\n\n```js\nconst ok = "✅";\n```' });
+      renderChat();
+      await new Promise((r) => setTimeout(r, 150));
+      const box = [...document.querySelectorAll('#chat-container [data-message-id], #chat-container > div')].reverse().find((d) => d.textContent.includes('semua beres'));
+      const prose = box ? [...box.querySelectorAll('p')].map((p) => p.textContent).join(' ') : '';
+      const code = box && box.querySelector('pre, code') ? box.querySelector('pre, code').textContent : '';
+      return { prose, code, emo: window.pzEmoji.hasEmoji(prose) };
+    });
+    assert(!bad.length, `${bad.length} glyph/emoji: ${bad.slice(0, 4).join(' | ')}`);
+    assert(icons === 4, 'ikon SVG kustom hanya ' + icons + '/4');
+    assert(guard.prose.includes('semua beres') && !guard.emo, 'emoji lolos di balasan: ' + guard.prose);
+    assert(guard.prose.includes('© 2026'), '© ikut terhapus: ' + guard.prose);
+    assert(guard.code.includes('✅'), 'isi kode ikut diubah: ' + guard.code);
+    return `${navs} view + 4 panel + Command Palette: 0 emoji/glyph · ikon SVG kustom 4/4 · balasan "${guard.prose.trim().slice(0, 48)}" · kode tetap utuh`;
+  });
+
   // ---------------------------------------------------------------- 8. Modes & Orchestrator
   await check('08 Mode Tanya / Auto / Turbo + approval gate (Tanya)', async () => {
     await ev(() => closeAllRightDrawers());
@@ -728,18 +1492,123 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     assert(r.denied && r.okAgain, JSON.stringify(r));
     return 'OFF -> IPC ditolak · ON -> diizinkan';
   });
-  await check('08 Mission Orchestrator (Auto-Model): 4 tahap', async () => {
-    await win.click('#model-picker-btn');
-    await win.click('#goto-orchestrator-btn');
-    await win.waitForSelector('#orch-goal-input', { state: 'visible', timeout: 5000 });
-    await win.fill('#orch-goal-input', 'Buat halaman kalkulator daya listrik 3 fasa');
-    await win.click('#orch-run-btn');
-    await win.waitForFunction(() => /MISSION COMPLETE/.test(document.getElementById('orch-phase-badge').textContent), null, { timeout: 120000 });
-    const r = await ev(() => ({ steps: document.querySelectorAll('#orch-steps-list > *').length, phase: document.getElementById('orch-phase-badge').textContent.trim(), log: document.getElementById('orch-terminal-log').textContent.length }));
+  await check('08 Mission Orchestrator: 4 tahap model asli berantai + cek sintaks otomatis + QA bisa GAGAL', async () => {
+    const runMission = async (goal) => {
+      await ev(() => switchView('orchestrator'));
+      await win.waitForSelector('#orch-goal-input', { state: 'visible', timeout: 5000 });
+      await win.fill('#orch-goal-input', goal);
+      await win.click('#orch-run-btn');
+      await win.waitForFunction(() => !orchState.running && /MISSION COMPLETE|QA: PERLU|MISSION FAILED/.test(document.getElementById('orch-phase-badge').textContent), null, { timeout: 120000 });
+      return ev(() => ({ badge: document.getElementById('orch-phase-badge').textContent.trim(), steps: orchState.steps.map((s) => s.status), models: orchState.steps.map((s) => s.model), log: document.getElementById('orch-terminal-log').textContent, walk: orchState.finalWalkthrough || '', art: orchState.lastArtifactContent || '' }));
+    };
+    mockLog.orch = [];
+    const ok = await withProvider('mock-orch', () => runMission('Buat halaman kalkulator daya listrik 3 fasa'));
+    const calls = mockLog.orch.slice();
     await shot('08-orchestrator');
+    assert(ok.badge === 'MISSION COMPLETE' && ok.steps.every((s) => s === 'VERIFIED'), 'misi: ' + JSON.stringify({ b: ok.badge, s: ok.steps }));
+    assert(calls.map((c) => c.phase).join(',') === '1,2,3,4', 'tahap yang memanggil model: ' + calls.map((c) => c.phase).join(','));
+    assert(calls[1].hasPlan && calls[2].hasPlan && calls[2].hasDesign && calls[3].hasBuild, 'tahap tidak berantai: ' + JSON.stringify(calls));
+    assert(/lolos kompilasi/.test(calls[3].checks) && /Kalkulator Daya 3 Fasa/.test(ok.art), 'cek otomatis / artifact: ' + calls[3].checks);
+    mockLog.orch = [];
+    const badMark = consoleErrors.length;
+    const bad = await withProvider('mock-orch', () => runMission('Buat halaman kalkulator BROKEN-BUILD'));
+    // The deliberately broken artifact ("function rusak( {") throws inside its own preview frame — expected.
+    assert(bad.badge === 'QA: PERLU PERBAIKAN' && bad.steps[3] === 'FAILED' && /gagal dikompilasi/.test(bad.walk), 'QA harus gagal untuk script rusak: ' + JSON.stringify({ b: bad.badge, s: bad.steps }));
+    const keep = await ev(() => { const k = JSON.parse(JSON.stringify(state.config)); state.config.provider = 'none'; state.config.activeModel = ''; return k; });
+    const off = await runMission('Misi tanpa model');
+    await ev((k) => { state.config = k; safeSave(state); renderModelPicker(); }, keep);
     await ev(() => switchView('chat'));
-    assert(r.steps >= 4 && r.phase === 'MISSION COMPLETE', 'steps ' + r.steps + ' phase ' + r.phase);
-    return `${r.steps} tahap · ${r.phase}`;
+    assert(off.badge === 'MISSION FAILED' && off.steps[0] === 'FAILED' && /Belum ada model AI/.test(off.log), 'tanpa model: ' + JSON.stringify({ b: off.badge, s: off.steps }));
+    await ev(() => { state.artifacts = state.artifacts.filter((a) => !String(a.code || '').includes('function rusak(')); if (state.activeArtifactId && !state.artifacts.some((a) => a.id === state.activeArtifactId)) state.activeArtifactId = state.artifacts[0] ? state.artifacts[0].id : null; safeSave(state); });
+    await win.waitForTimeout(300);
+    // "function rusak( {" -> SyntaxError "Unexpected end of input" inside that artifact's own preview: expected.
+    for (let i = consoleErrors.length - 1; i >= badMark; i--) if (/Unexpected end of input/.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+    return `4 request nyata berantai (rencana -> arsitektur -> build -> QA) · script rusak -> QA GAGAL · tanpa model -> MISSION FAILED jujur`;
+  });
+  await check('08 Fitur nyata: Eval Bench & A/B Arena (latensi asli), /delegate paralel, Cron terjadwal', async () => {
+    const evalR = await ev(async () => { const e = state.evalSuite[3]; const t0 = performance.now(); await runSingleEval(e.id); return { out: e.lastOutput, ms: e.latencyMs, wall: Math.round(performance.now() - t0), status: e.status }; });
+    assert(/MOCK-OK dari runtime lokal/.test(evalR.out) && evalR.status === 'fail' && evalR.ms <= evalR.wall + 5, 'eval: ' + JSON.stringify(evalR));
+    const arena = await ev(async () => {
+      switchView('eval');
+      document.getElementById('arena-prompt-input').value = 'Bandingkan jawaban singkat';
+      await runArenaComparison();
+      return { a: document.getElementById('arena-out-a').textContent, meta: document.getElementById('arena-meta-a').textContent };
+    });
+    assert(/MOCK-OK/.test(arena.a) && /\d+ms/.test(arena.meta), 'arena: ' + JSON.stringify(arena));
+    mockLog.chatTimes = [];
+    const del = await chatOnce('/delegate audit keamanan; tulis unit test; ringkas changelog', 60000);
+    const spread = Math.max(...mockLog.chatTimes) - Math.min(...mockLog.chatTimes);
+    assert(mockLog.chatTimes.length === 3 && spread < 1500, 'sub-agent tidak paralel: ' + JSON.stringify(mockLog.chatTimes));
+    assert((del.content.match(/SELESAI/g) || []).length === 3 && (del.content.match(/MOCK-OK dari runtime lokal/g) || []).length === 3, '/delegate: ' + del.content.slice(0, 300));
+    const cron = await ev(async () => {
+      const p = pzAI.parseCron('*/15 8-17 * * 1-5');
+      const at = new Date(2026, 11, 7, 9, 30); // Monday 09:30
+      const job = { id: 'crn_e2e', name: 'E2E Cron', expr: '30 9 * * 1', prompt: 'Laporan cron E2E', enabled: true, lastRun: null };
+      state.crons.unshift(job);
+      pzAI.tickCron(at);
+      for (let i = 0; i < 100 && !(state.threads.find((t) => t.pzCronId === 'crn_e2e')); i++) await new Promise((r) => setTimeout(r, 100));
+      const th = state.threads.find((t) => t.pzCronId === 'crn_e2e');
+      pzAI.tickCron(at); // same minute: must not run twice
+      await new Promise((r) => setTimeout(r, 300));
+      const runs = th ? th.messages.length : 0;
+      state.crons = state.crons.filter((c) => c.id !== 'crn_e2e');
+      state.threads = state.threads.filter((t) => t.pzCronId !== 'crn_e2e');
+      safeSave(state); renderHubDrawer(); renderSidebarThreads();
+      return { valid: !!p, match: pzAI.cronMatches(p, at), noMatch: pzAI.cronMatches(p, new Date(2026, 11, 6, 9, 30)), bad: pzAI.parseCron('61 * * * *'), next: String(pzAI.nextRun('0 8 * * *', new Date(2026, 11, 5, 9, 0))), runs, reply: th ? th.messages[1].content : '', last: job.lastRun };
+    });
+    assert(cron.valid && cron.match && !cron.noMatch && cron.bad === null && /Dec 06 2026 08:00/.test(cron.next), 'parser cron: ' + JSON.stringify(cron));
+    assert(cron.runs === 2 && /MOCK-OK/.test(cron.reply) && /otomatis/.test(cron.last), 'cron tidak berjalan sekali: ' + JSON.stringify(cron));
+    await ev(() => switchView('chat'));
+    return `eval ${evalR.ms}ms nyata · arena ${arena.meta} · /delegate 3 sub-agent paralel (selisih ${spread}ms) · cron jalan 1x tepat jadwal -> thread "Cron · ..."`;
+  });
+
+  await check('08 Remote HP via LAN: server nyata + token pairing 96-bit + jawaban agen dikirim balik ke HP', async () => {
+    const st = await ev(async () => {
+      const s = await pzRemote.start();
+      return { s, url: pzRemote.url(), token: state.remote.pairToken, qr: !!document.querySelector('#remote-qr-svg'), status: document.getElementById('qr-lan-status').textContent, btn: document.getElementById('qr-lan-toggle-btn').textContent, lanOn: state.remote.lanOn };
+    });
+    assert(st.s.running && st.s.port >= 3099 && /^PZ-[0-9A-F]{24}$/.test(st.token) && /Matikan/.test(st.btn) && st.lanOn === true, 'server LAN tidak aktif: ' + JSON.stringify(st));
+    const routeIp = await require('../src/remote-server').routeAddress();
+    if (routeIp) assert(st.s.ip === routeIp, `QR memakai ${st.s.ip}, padahal adapter jaringan aktif ${routeIp}: ` + JSON.stringify(st.s.ips));
+    if (st.s.ip) assert(st.qr && st.url === `http://${st.s.ip}:${st.s.port}/?pair=${st.token}` && st.status.includes(st.s.ip), 'QR / link LAN salah: ' + JSON.stringify(st));
+    const base = `http://127.0.0.1:${st.s.port}`;
+    const req = (method, p, token, body) => new Promise((resolve, reject) => {
+      const r = http.request(base + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { 'X-PZ-Token': token } : {}) } }, (res) => {
+        let d = '';
+        res.on('data', (c) => { d += c; });
+        res.on('end', () => resolve({ status: res.statusCode, body: d }));
+      });
+      r.setTimeout(60000, () => r.destroy(new Error('timeout')));
+      r.on('error', reject);
+      if (body) r.write(JSON.stringify(body));
+      r.end();
+    });
+    const page = await req('GET', '/');
+    assert(page.status === 200 && /PILUZERO Remote/.test(page.body), 'halaman HP: ' + page.status);
+    const noTok = await req('POST', '/api/chat', '', { text: 'halo' });
+    const badTok = await req('GET', '/api/status', 'PZ-000000000000000000000000');
+    assert(noTok.status === 401 && badTok.status === 401, 'tanpa token / token salah harus 401: ' + noTok.status + '/' + badTok.status);
+    const r = await withProvider('mock-llama', async () => {
+      const before = await ev(() => getActiveThread().messages.length);
+      const stat = JSON.parse((await req('GET', '/api/status', st.token)).body);
+      const chat = await req('POST', '/api/chat', st.token, { text: 'Halo dari HP, jawab singkat' });
+      const after = await ev(() => { const t = getActiveThread(); return { n: t.messages.length, user: t.messages[t.messages.length - 2].content, last: t.messages[t.messages.length - 1].content, log: state.remote.logs.slice(0, 3).map((l) => l.source + ' ' + l.status) }; });
+      return { before, stat, chat, after };
+    });
+    const j = JSON.parse(r.chat.body || '{}');
+    assert(r.stat.model === 'mock-llama', 'status HP tidak menampilkan model aktif: ' + JSON.stringify(r.stat));
+    assert(r.chat.status === 200 && /MOCK-OK dari runtime lokal/.test(j.reply) && j.reply === r.after.last && r.after.n >= r.before + 2 && /Halo dari HP/.test(r.after.user), 'jawaban agen tidak sampai ke HP: ' + JSON.stringify({ s: r.chat.status, j, after: r.after }));
+    await ev(() => document.getElementById('qr-regen-token-btn').click());
+    await win.waitForTimeout(400);
+    const newTok = await ev(() => state.remote.pairToken);
+    const oldRes = await req('GET', '/api/status', st.token);
+    const newRes = await req('GET', '/api/status', newTok);
+    assert(newTok !== st.token && oldRes.status === 401 && newRes.status === 200, 'Reset Token tidak memutus HP lama: ' + JSON.stringify({ old: oldRes.status, neu: newRes.status }));
+    await ev(() => pzRemote.stop());
+    const gone = await req('GET', '/').then(() => 'masih hidup', (e) => e.code || e.message);
+    const off = await ev(() => ({ url: pzRemote.url(), qr: !!document.querySelector('#remote-qr-svg'), lanOn: state.remote.lanOn }));
+    assert(gone === 'ECONNREFUSED' && off.url === '' && !off.qr && off.lanOn === false, 'server tidak benar-benar mati: ' + JSON.stringify({ gone, off }));
+    return `port ${st.s.port}${st.s.ip ? ' · QR -> ' + st.s.ip : ''} · tanpa/ salah token 401 · HP -> agen -> "${j.reply.slice(0, 26)}" · reset token memutus HP lama · stop = port tertutup`;
   });
 
   // ---------------------------------------------------------------- 9. Languages
@@ -807,6 +1676,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   results.push({ name: 'Konsol: nol error / uncaught exception', ok: errs.length === 0, detail: errs.length ? errs.slice(0, 8).join(' | ') : `0 error · ${consoleWarnings.filter(t => !ignorable(t)).length} warning` });
   console.log(`  ${errs.length ? 'FAIL' : 'PASS'}  Konsol: nol error  — ${results[results.length - 1].detail}`);
 
+  try { const gone = await app.evaluate(() => global.__pzGone); if (gone && gone.length) console.log('  PROSES HILANG:', JSON.stringify(gone)); } catch (_) {}
   const passed = results.filter(r => r.ok).length;
   fs.writeFileSync(path.join(outDir, `report-${packaged ? 'packaged' : 'dev'}.json`), JSON.stringify({ packaged, passed, total: results.length, results, warnings: consoleWarnings }, null, 2));
   console.log(`\nRESULT: ${passed}/${results.length} PASS\n`);

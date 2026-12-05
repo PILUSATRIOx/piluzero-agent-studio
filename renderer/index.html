@@ -683,9 +683,9 @@
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <select id="sketch-mode-select" class="archival-input px-2.5 py-1.5 font-mono text-[11px]">
-            <option value="ui">UI Wireframe → HTML/Tailwind</option>
-            <option value="diagram">Diagram Blok / SCADA → Mermaid</option>
-            <option value="circuit">Sketsa Teknis / Rangkaian → Analisis</option>
+            <option value="ui">UI Wireframe ke HTML/Tailwind</option>
+            <option value="diagram">Diagram Blok / SCADA ke Mermaid</option>
+            <option value="circuit">Sketsa Teknis / Rangkaian ke Analisis</option>
           </select>
           <button id="close-sketch-modal-btn" class="p-1.5 border border-borderCol hover:border-ink text-inkMuted hover:text-ink" aria-label="Tutup whiteboard">
             <i data-lucide="x" class="w-4 h-4"></i>
@@ -725,7 +725,7 @@
       <!-- Footer Action -->
       <div class="px-4 py-3 border-t border-borderCol bg-surface flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
         <input id="sketch-note-input" type="text" placeholder="Catatan tambahan (mis: buat versi responsif dark mode dengan 3 kartu KPI)..." class="archival-input flex-1 px-2.5 py-1.5 text-xs font-mono" />
-        <button id="sketch-send-btn" class="archival-btn-primary px-4 py-2 font-mono text-xs uppercase tracking-wider shrink-0">Kirim ke Sang Penjaga →</button>
+        <button id="sketch-send-btn" class="archival-btn-primary px-4 py-2 font-mono text-xs uppercase tracking-wider shrink-0 inline-flex items-center gap-1.5">Kirim ke Sang Penjaga <svg class="pz-ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em;flex-shrink:0"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button>
       </div>
     </div>
   </div>
@@ -789,7 +789,7 @@
             <span class="w-2 h-2 bg-neonEye border border-ink inline-block"></span>
             <span>Live Voice Mode</span>
           </div>
-          <div id="voice-modal-model" class="font-serif text-2xl leading-none mt-0.5 text-ink">pilus-1.5-pro</div>
+          <div id="voice-modal-model" class="font-serif text-2xl leading-none mt-0.5 text-ink">-</div>
         </div>
         <button id="close-voice-modal-btn" class="p-1.5 border border-borderCol hover:border-ink" aria-label="Tutup Voice Mode">
           <i data-lucide="x" class="w-4 h-4"></i>
@@ -800,7 +800,7 @@
         <div id="voice-mascot-slot"></div>
         <canvas id="voice-wave-canvas" width="340" height="54" class="w-full h-14 border border-borderCol bg-paper"></canvas>
         <div id="voice-status-text" class="font-mono text-[11px] uppercase tracking-widest text-inkMuted">SIAP MENDENGARKAN</div>
-        <div id="voice-transcript-box" class="w-full p-2.5 border border-borderCol bg-paper font-sans text-xs text-ink min-h-[44px] max-h-24 overflow-y-auto text-center">Klik "Mulai Bicara" atau kirim uji suara di bawah.</div>
+        <div id="voice-transcript-box" class="w-full p-2.5 border border-borderCol bg-paper font-sans text-xs text-ink min-h-[44px] max-h-24 overflow-y-auto text-center">Klik "Mulai Bicara", bicara, lalu klik "Selesai Bicara". Atau ketik di kolom bawah.</div>
       </div>
 
       <div class="flex items-center gap-2">
@@ -912,12 +912,12 @@
         </button>
         <button data-view="model" class="nav-view-btn flex items-center justify-between px-2.5 py-2 text-xs font-mono uppercase tracking-wider border border-transparent text-left">
           <span class="flex items-center gap-2"><i data-lucide="cpu" class="w-3.5 h-3.5"></i> Providers &amp; Deploy</span>
-          <span id="nav-mode-badge" class="text-[10px] px-1.5 py-0.5 bg-surfaceAlt text-ink border border-borderCol">SIM</span>
+          <span id="nav-mode-badge" class="text-[10px] px-1.5 py-0.5 bg-surfaceAlt text-ink border border-borderCol">OFF</span>
         </button>
       </nav>
 
       <!-- Search Conversations -->
-      <div class="px-3 pt-3 pb-2">
+      <div class="pz-thread-search px-3 pt-3 pb-2">
         <div class="relative">
           <i data-lucide="search" class="w-3.5 h-3.5 text-inkMuted absolute left-2.5 top-1/2 -translate-y-1/2"></i>
           <input id="thread-search" type="text" placeholder="Cari arsip sesi..." class="archival-input w-full pl-8 pr-2.5 py-1.5 text-xs font-mono" />
@@ -999,14 +999,14 @@
           <div class="relative">
             <button id="model-picker-btn" class="archival-btn px-2.5 py-1.5 flex items-center gap-2 text-xs font-mono">
               <span id="header-status-dot" class="w-2 h-2 bg-neonEye border border-ink inline-block"></span>
-              <span id="active-provider-chip" class="text-[10px] uppercase px-1 bg-surfaceAlt border border-borderCol text-rust">SIM</span>
-              <span id="active-model-label" class="font-medium truncate max-w-[130px] sm:max-w-[190px]">pilus-1.5-pro</span>
+              <span id="active-provider-chip" class="text-[10px] uppercase px-1 bg-surfaceAlt border border-borderCol text-rust">OFF</span>
+              <span id="active-model-label" class="font-medium truncate max-w-[130px] sm:max-w-[190px]">Belum terhubung</span>
               <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-inkMuted"></i>
             </button>
             <div id="model-picker-menu" class="hidden absolute left-0 mt-1.5 w-80 archival-card-ink z-50 p-2 space-y-1">
               <div class="px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-inkMuted border-b border-borderCol flex items-center justify-between">
                 <span>Model &amp; 9Router Combos</span>
-                <span id="picker-provider-label" class="text-rust">SIMULATOR</span>
+                <span id="picker-provider-label" class="text-rust">BELUM TERHUBUNG</span>
               </div>
               <div id="model-picker-options" class="space-y-1 pt-1 max-h-64 overflow-y-auto"></div>
               <div class="pt-1.5 mt-1 border-t border-borderCol">
@@ -1173,7 +1173,7 @@
                       <span id="active-tools-count" class="px-1 bg-surface text-ink text-[10px] font-semibold">6</span>
                     </button>
 
-                    <button id="voice-input-btn" class="px-2 py-1 border border-borderCol hover:border-ink bg-surfaceAlt/60 font-mono text-[11px] flex items-center gap-1 text-inkMuted hover:text-ink transition-colors" title="Dikte Suara (Web Speech API)" aria-label="Dikte Suara">
+                    <button id="voice-input-btn" class="px-2 py-1 border border-borderCol hover:border-ink bg-surfaceAlt/60 font-mono text-[11px] flex items-center gap-1 text-inkMuted hover:text-ink transition-colors" title="Dikte suara: rekam mikrofon lalu transkripsi dengan model Whisper / audio dari server yang terhubung" aria-label="Dikte Suara">
                       <i data-lucide="mic" class="w-3.5 h-3.5"></i>
                     </button>
 
@@ -1202,7 +1202,7 @@
 
               <div class="flex items-center justify-between mt-1.5 px-0.5 font-mono text-[10px] text-inkMuted">
                 <span>Enter kirim · Shift+Enter baris baru · / slash · Ctrl+K</span>
-                <span id="composer-endpoint-hint">Provider: Built-in Simulator</span>
+                <span id="composer-endpoint-hint">Provider: belum terhubung</span>
               </div>
             </div>
           </div>
@@ -1418,8 +1418,8 @@
               </label>
               <label class="flex items-start justify-between gap-2 cursor-pointer">
                 <div>
-                  <div class="font-mono text-[10px] font-semibold text-ink">Browser Eksternal</div>
-                  <div class="text-[10px] text-inkMuted leading-tight">Buka &amp; kendalikan browser sistem (Chrome/Edge)</div>
+                  <div class="font-mono text-[10px] font-semibold text-ink">Browser &amp; Internet</div>
+                  <div class="text-[10px] text-inkMuted leading-tight">Browser sistem + web search &amp; baca halaman oleh agen</div>
                 </div>
                 <input id="perm-ext-browser-toggle" type="checkbox" checked class="accent-rust mt-0.5 shrink-0" />
               </label>
@@ -1517,9 +1517,9 @@
 
           <div class="p-2.5 border-b border-borderCol bg-surface space-y-2">
             <div class="flex items-center gap-1">
-              <button id="hdr-br-back" class="archival-btn px-2 py-1 font-mono text-xs" title="Kembali">◀</button>
-              <button id="hdr-br-fwd" class="archival-btn px-2 py-1 font-mono text-xs" title="Maju">▶</button>
-              <button id="hdr-br-reload" class="archival-btn px-2 py-1 font-mono text-xs" title="Muat Ulang">↻</button>
+              <button id="hdr-br-back" class="archival-btn px-2 py-1 font-mono text-xs" title="Kembali"><svg class="pz-ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em;flex-shrink:0"><path d="m15 18-6-6 6-6"/></svg></button>
+              <button id="hdr-br-fwd" class="archival-btn px-2 py-1 font-mono text-xs" title="Maju"><svg class="pz-ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em;flex-shrink:0"><path d="m9 18 6-6-6-6"/></svg></button>
+              <button id="hdr-br-reload" class="archival-btn px-2 py-1 font-mono text-xs" title="Muat Ulang"><svg class="pz-ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em;flex-shrink:0"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
               <input id="hdr-br-url" type="url" value="https://pilusprofile.web.app" placeholder="https://..." class="archival-input flex-1 min-w-0 px-2.5 py-1 text-xs font-mono" />
               <button id="hdr-br-go" class="archival-btn-primary px-2.5 py-1 font-mono text-[10px] uppercase">Buka</button>
             </div>
@@ -1840,7 +1840,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
                     <button id="tk-json-copy" class="archival-btn px-2 py-1 font-mono text-[10px] uppercase">Copy</button>
                   </div>
                 </div>
-                <textarea id="tk-json-input" rows="7" spellcheck="false" class="archival-input w-full p-2.5 font-mono text-xs leading-relaxed">{"brand":"PILUZERO","model":"satri-4.0","router":"9router","fallback":["qwen3-4b","claude-3.7-sonnet"],"active":true}</textarea>
+                <textarea id="tk-json-input" rows="7" spellcheck="false" class="archival-input w-full p-2.5 font-mono text-xs leading-relaxed">{"brand":"PILUZERO","model":"qwen3:4b","router":"9router","fallback":["llama3.2:3b"],"active":true}</textarea>
                 <div id="tk-json-status" class="font-mono text-[11px] px-2.5 py-1.5 border border-borderCol bg-paper text-ink">Valid JSON · 5 keys</div>
               </div>
 
@@ -1957,7 +1957,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           <div class="archival-card-ink p-4 bg-surface space-y-3">
             <div class="flex items-center justify-between gap-2">
               <span class="font-mono text-[10px] uppercase tracking-widest text-rust font-semibold">Target Misi Otonom</span>
-              <span id="orch-engine-badge" class="font-mono text-[10px] px-2 py-0.5 bg-surfaceAlt border border-borderCol text-ink">ENGINE: SIMULATOR</span>
+              <span id="orch-engine-badge" class="font-mono text-[10px] px-2 py-0.5 bg-surfaceAlt border border-borderCol text-ink">ENGINE: BELUM TERHUBUNG</span>
             </div>
             <textarea id="orch-goal-input" rows="2" placeholder="Tulis misi kompleks (mis: Bangun dashboard monitoring panel surya 10kW ESP32 lengkap diagram Mermaid, kode UI HTML, dan audit keamanan)..." class="archival-input w-full p-2.5 text-sm font-sans"></textarea>
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2155,7 +2155,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
               <span class="font-mono text-[10px] uppercase tracking-widest text-inkMuted">Universal AI Providers (API Key tersimpan terpisah per provider)</span>
               <div class="flex items-center gap-2">
                 <button id="toggle-custom-provider-form" class="archival-btn px-2 py-0.5 font-mono text-[10px] uppercase">+ Custom Provider</button>
-                <span id="config-mode-pill" class="font-mono text-[10px] uppercase px-2 py-0.5 border border-ink bg-surfaceAlt">SIMULATOR</span>
+                <span id="config-mode-pill" class="font-mono text-[10px] uppercase px-2 py-0.5 border border-ink bg-surfaceAlt">BELUM TERHUBUNG</span>
               </div>
             </div>
             <div id="custom-provider-form" class="hidden p-3 border border-ink bg-paper grid grid-cols-1 sm:grid-cols-4 gap-2">
@@ -2187,7 +2187,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
               <div class="space-y-3">
                 <div>
                   <label for="cfg-model-id" class="block font-mono text-[10px] uppercase tracking-widest text-inkMuted mb-1">Active Model / 9Router Combo Name</label>
-                  <input id="cfg-model-id" type="text" class="archival-input w-full px-3 py-2 text-xs font-mono" value="pilus-1.5-pro" />
+                  <input id="cfg-model-id" type="text" class="archival-input w-full px-3 py-2 text-xs font-mono" value="" placeholder="ID model dari server, mis. best-fast atau qwen2.5:3b" />
                 </div>
 
                 <div>
@@ -2206,7 +2206,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
                 <!-- 9Router Fallback Chain -->
                 <div>
                   <label for="cfg-fallback-chain" class="block font-mono text-[10px] uppercase tracking-widest text-inkMuted mb-1">9Router Fallback Chain (Urutan Otomatis, Pisah Koma)</label>
-                  <input id="cfg-fallback-chain" type="text" placeholder="satri-4.0, qwen3-4b, claude-3.7-sonnet, llama-3.3-70b" class="archival-input w-full px-3 py-2 text-xs font-mono" />
+                  <input id="cfg-fallback-chain" type="text" placeholder="Model cadangan dipisah koma (opsional)" class="archival-input w-full px-3 py-2 text-xs font-mono" />
                 </div>
 
                 <div class="grid grid-cols-2 gap-3">
@@ -2307,7 +2307,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
             <div class="archival-card p-5 space-y-3">
               <div class="flex items-center justify-between border-b border-borderCol pb-2">
                 <h2 class="font-serif text-2xl leading-none">Perbandingan Performa Model (tok/s &amp; Latensi)</h2>
-                <span class="font-mono text-[10px] uppercase text-inkMuted">9Router · Ollama · Simulator</span>
+                <span class="font-mono text-[10px] uppercase text-inkMuted">9Router · Ollama · LM Studio</span>
               </div>
               <div id="tel-model-bars" class="space-y-3"></div>
             </div>
@@ -2365,10 +2365,10 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
                 </div>
 
                 <div class="p-3 border border-borderCol bg-paper space-y-2">
-                  <div class="font-mono text-[10px] uppercase tracking-widest text-inkMuted">Uji Simulasi Perintah Telegram (Tanpa Token)</div>
+                  <div class="font-mono text-[10px] uppercase tracking-widest text-inkMuted">Jalankan Perintah Remote di Aplikasi Ini (Tanpa Telegram)</div>
                   <div class="flex gap-1.5">
                     <input id="tg-sim-input" type="text" value="/status" placeholder="Misal: /status, /convert 10 kW to HP, /eval" class="archival-input flex-1 px-2.5 py-1.5 text-xs font-mono" />
-                    <button id="tg-sim-send-btn" class="archival-btn-ink px-3 py-1.5 font-mono text-[10px] uppercase">Simulasikan</button>
+                    <button id="tg-sim-send-btn" class="archival-btn-ink px-3 py-1.5 font-mono text-[10px] uppercase">Jalankan</button>
                   </div>
                   <div class="font-mono text-[10px] text-inkMuted">Perintah remote: <code>/status</code> · <code>/model &lt;id&gt;</code> · <code>/run</code> · <code>/convert</code> · <code>/remember</code> · <code>/todo</code> · <code>/eval</code></div>
                 </div>
@@ -2390,22 +2390,24 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
                   </div>
                   <div class="flex-1 min-w-0 space-y-2.5 w-full">
                     <div>
-                      <label for="remote-base-url" class="block font-mono text-[10px] uppercase tracking-widest text-inkMuted mb-1">Host URL (LAN IP / Tunnel HTTPS)</label>
-                      <input id="remote-base-url" type="url" placeholder="https://piluzero.domain-anda.com atau http://192.168.1.10:3099" class="archival-input w-full px-2.5 py-1.5 text-xs font-mono" />
+                      <label for="remote-base-url" class="block font-mono text-[10px] uppercase tracking-widest text-inkMuted mb-1">URL Tunnel HTTPS (opsional)</label>
+                      <input id="remote-base-url" type="url" placeholder="Kosongkan untuk Wi-Fi yang sama; isi bila memakai tunnel ke port server LAN" class="archival-input w-full px-2.5 py-1.5 text-xs font-mono" />
                     </div>
+                    <div id="qr-lan-status" class="font-mono text-[10px] uppercase tracking-widest text-inkMuted">Server LAN mati</div>
                     <div>
                       <div class="font-mono text-[10px] uppercase tracking-widest text-inkMuted mb-1">Direct Remote Chat URL</div>
                       <div id="remote-direct-url" class="p-2 border border-borderCol bg-paper font-mono text-[10px] break-all text-ink select-all"></div>
                     </div>
                     <div class="flex flex-wrap gap-1.5 pt-1">
+                      <button id="qr-lan-toggle-btn" class="archival-btn-ink px-2.5 py-1.5 font-mono text-[10px] uppercase">Aktifkan Server LAN</button>
                       <button id="qr-copy-link-btn" class="archival-btn px-2.5 py-1.5 font-mono text-[10px] uppercase">Salin Link</button>
                       <button id="qr-download-btn" class="archival-btn px-2.5 py-1.5 font-mono text-[10px] uppercase">Download QR</button>
-                      <button id="qr-open-remote-btn" class="archival-btn-ink px-2.5 py-1.5 font-mono text-[10px] uppercase">Preview Remote Chat</button>
+                      <button id="qr-open-remote-btn" class="archival-btn px-2.5 py-1.5 font-mono text-[10px] uppercase">Preview Remote Chat</button>
                     </div>
                   </div>
                 </div>
                 <p class="text-[11px] text-inkMuted leading-relaxed">
-                  Scan QR dari HP untuk langsung membuka halaman chat <strong>Sang Penjaga</strong> dalam tampilan remote minimalis. Jalankan <code class="font-mono">node run-piluzero.mjs</code> agar link LAN lokal otomatis bisa diakses dari HP satu Wi-Fi.
+                  Scan QR dari HP untuk langsung membuka halaman chat <strong>Sang Penjaga</strong> dalam tampilan remote minimalis. Klik <strong>Aktifkan Server LAN</strong>, lalu scan dari HP yang terhubung ke Wi-Fi yang sama. Perintah dari HP dijalankan agen di komputer ini (kartu persetujuan tetap muncul di sini) dan jawabannya dikirim balik ke HP. Saat pertama aktif, Windows bisa meminta izin firewall: pilih jaringan <em>Private</em>. Pakai hanya di Wi-Fi pribadi.
                 </p>
               </div>
             </div>
@@ -3649,7 +3651,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           <div>
             <div class="flex items-center justify-between gap-2 mb-1">
               <span class="font-mono text-[10px] uppercase tracking-widest text-rust font-semibold">${escapeHtml(p.tag)}</span>
-              <span class="font-mono text-[10px] text-inkMuted">↗</span>
+              <span class="text-inkMuted"><svg class="pz-ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em;flex-shrink:0"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></span>
             </div>
             <div class="font-serif text-xl text-ink leading-tight">${escapeHtml(p.name)}</div>
             <div class="text-xs text-inkMuted mt-1 leading-relaxed">${escapeHtml(p.desc)}</div>
@@ -3858,10 +3860,11 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
 
     // ---------- PROVIDERS, TOOLS, SLASH COMMANDS, PERSONAS & DEFAULTS ----------
     const PROVIDER_PRESETS = [
-      { id: 'simulator', badge: 'SIM', protocol: 'sim', name: 'Simulator', endpoint: '', defaultModel: 'pilus-1.5-pro', fallback: 'pilus-1.5-pro, satri-4.0, sang-penjaga-r1' },
+      { id: 'none', badge: 'OFF', protocol: 'none', name: 'Belum terhubung', endpoint: '', defaultModel: '', fallback: '' },
       { id: 'webgpu', badge: 'GPU', protocol: 'webgpu', name: 'WebGPU Local AI', endpoint: 'browser://webgpu-mlc', defaultModel: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', fallback: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC' },
-      { id: '9router', badge: '9RT', protocol: 'openai', name: '9Router', endpoint: 'https://your-9router-vps.example.com/v1/chat/completions', defaultModel: 'combo/pilus-auto', fallback: 'satri-4.0, qwen3-4b, claude-3.7-sonnet' },
-      { id: 'ollama', badge: 'OLL', protocol: 'openai', name: 'Ollama Local', endpoint: 'https://your-ollama-tunnel.example.com/v1/chat/completions', defaultModel: 'qwen3:4b', fallback: 'qwen3:4b, satri-4.0:latest, llama3.2:latest' },
+      { id: '9router', badge: '9RT', protocol: 'openai', name: '9Router', endpoint: 'http://localhost:20128/v1/chat/completions', defaultModel: '', fallback: '' },
+      { id: 'ollama', badge: 'OLL', protocol: 'openai', name: 'Ollama Local', endpoint: 'http://localhost:11434/v1/chat/completions', defaultModel: '', fallback: '' },
+      { id: 'lmstudio', badge: 'LMS', protocol: 'openai', name: 'LM Studio', endpoint: 'http://localhost:1234/v1/chat/completions', defaultModel: '', fallback: '' },
       { id: 'openai', badge: 'OAI', protocol: 'openai', name: 'OpenAI', endpoint: 'https://api.openai.com/v1/chat/completions', defaultModel: 'gpt-4.1-mini', fallback: 'gpt-4.1-mini, gpt-4o-mini' },
       { id: 'gemini', badge: 'GEM', protocol: 'openai', name: 'Google Gemini', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', defaultModel: 'gemini-2.5-flash', fallback: 'gemini-2.5-flash, gemini-2.5-pro' },
       { id: 'anthropic', badge: 'ANT', protocol: 'anthropic', name: 'Anthropic', endpoint: 'https://api.anthropic.com/v1/messages', defaultModel: 'claude-sonnet-4-20250514', fallback: 'claude-sonnet-4-20250514, claude-3-5-haiku-latest' },
@@ -4031,14 +4034,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       { id: 'iot', name: 'IoT & Elektro', prompt: 'Anda adalah insinyur Teknik Elektro & IoT (ESP32, SCADA, sistem tenaga 3 fasa). Berikan kalkulasi teknis presisi dan diagram pin/arsitektur yang jelas.' }
     ];
 
-    const DEFAULT_MODELS = [
-      { id: 'pilus-1.5-pro', label: 'Pilus 1.5 Pro', tag: 'FLAGSHIP', voice: true, ctx: 128000, desc: 'Penalaran kompleks, artifact, dan dukungan Live Voice.' },
-      { id: 'satri-4.0', label: 'SATRI-4.0', tag: 'CUSTOM', voice: false, ctx: 64000, desc: 'Model fine-tuned Qwen3-4B milikmu, siap lewat Ollama / 9Router.' },
-      { id: 'combo/pilus-auto', label: '9Router Auto Combo', tag: '9ROUTER', voice: true, ctx: 128000, desc: 'Smart fallback chain otomatis lintas provider + Voice.' },
-      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', tag: 'VOICE', voice: true, ctx: 1000000, desc: 'Multimodal cepat dengan dukungan native audio & live voice.' },
-      { id: 'qwen3:4b', label: 'Qwen3 4B (Local)', tag: 'OLLAMA', voice: false, ctx: 32768, desc: 'Model lokal ringan untuk inferensi privat di perangkat sendiri.' },
-      { id: 'sang-penjaga-r1', label: 'Sang Penjaga R1', tag: 'REASONING', voice: false, ctx: 128000, desc: 'Model khusus deep reasoning & evaluasi teknis.' }
-    ];
+    const DEFAULT_MODELS = []; // filled from the server that is really connected (desktop/real-ai.js)
 
     const DEFAULT_SKILLS = [
       { id: 'sk_1', name: 'Code & UI Reviewer', enabled: true, version: 1, origin: 'preset', uses: 0, body: 'Audit kode untuk bug runtime, aksesibilitas, dan performa sebelum merespons.' },
@@ -4052,9 +4048,9 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
     ];
 
     const DEFAULT_AGENTS = [
-      { id: 'ag_arch', name: 'Architect', role: 'Web & Code Systems', model: 'pilus-1.5-pro', instructions: 'Bertindak sebagai arsitek sistem senior. Fokus pada kode bersih, desain minimalis, dan diagram Mermaid yang jelas.' },
-      { id: 'ag_electro', name: 'Electro-IoT', role: '3-Phase, ESP32 & SCADA', model: 'satri-4.0', instructions: 'Bertindak sebagai insinyur Teknik Elektro & IoT. Selalu verifikasi kalkulasi 3-fasa (P, S, Q), satuan SI, dan arsitektur sensor.' },
-      { id: 'ag_qa', name: 'QA-Release', role: 'Eval, Audit & Changelog', model: 'sang-penjaga-r1', instructions: 'Bertindak sebagai QA Engineer. Audit edge case, validasi JSON/schema, dan susun laporan uji yang terukur.' }
+      { id: 'ag_arch', name: 'Architect', role: 'Web & Code Systems', model: '', instructions: 'Bertindak sebagai arsitek sistem senior. Fokus pada kode bersih, desain minimalis, dan diagram Mermaid yang jelas.' },
+      { id: 'ag_electro', name: 'Electro-IoT', role: '3-Phase, ESP32 & SCADA', model: '', instructions: 'Bertindak sebagai insinyur Teknik Elektro & IoT. Selalu verifikasi kalkulasi 3-fasa (P, S, Q), satuan SI, dan arsitektur sensor.' },
+      { id: 'ag_qa', name: 'QA-Release', role: 'Eval, Audit & Changelog', model: '', instructions: 'Bertindak sebagai QA Engineer. Audit edge case, validasi JSON/schema, dan susun laporan uji yang terukur.' }
     ];
 
     const DEFAULT_TASKS = [
@@ -4063,7 +4059,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
     ];
 
     const DEFAULT_CRONS = [
-      { id: 'crn_1', name: 'Morning Model Audit', expr: '0 8 * * *', prompt: 'Kembalikan JSON ringkas status routing 9Router dan fallback chain hari ini.', enabled: true, lastRun: null },
+      { id: 'crn_1', name: 'Morning Model Audit', expr: '0 8 * * *', prompt: 'Kembalikan JSON ringkas status routing 9Router dan fallback chain hari ini.', enabled: false, lastRun: null },
       { id: 'crn_2', name: 'Nightly 3-Phase Sanity', expr: '0 22 * * *', prompt: 'Hitung daya aktif 3 fasa untuk V=380V, I=15A, cos(phi)=0.85 menggunakan rumus P = sqrt(3)*V*I*pf.', enabled: false, lastRun: null }
     ];
 
@@ -4106,7 +4102,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
 
     const JS_PRESETS = {
       threePhase: `// Audit Daya 3-Fasa & Kapasitor Bank\nconst V = 380, I = 15, pf1 = 0.85, pf2 = 0.95;\nconst P = Math.sqrt(3) * V * I * pf1;\nconst Q1 = P * Math.tan(Math.acos(pf1));\nconst Q2 = P * Math.tan(Math.acos(pf2));\nconsole.log("P Aktif:", (P / 1000).toFixed(3), "kW");\nconsole.log("Kebutuhan Kapasitor:", ((Q1 - Q2) / 1000).toFixed(3), "kVAR");\nreturn { P_kW: +(P / 1000).toFixed(3), Qc_kVAR: +((Q1 - Q2) / 1000).toFixed(3) };`,
-      jsonStats: `// Transformasi & Agregasi Log Telemetry\nconst runs = [\n  { model: "satri-4.0", ms: 280, tok: 145 },\n  { model: "pilus-1.5-pro", ms: 410, tok: 310 },\n  { model: "qwen3:4b", ms: 195, tok: 120 }\n];\nconst avgMs = Math.round(runs.reduce((a, b) => a + b.ms, 0) / runs.length);\nruns.forEach(r => console.log(r.model, "->", Math.round(r.tok / (r.ms / 1000)), "tok/s"));\nreturn { count: runs.length, avgLatencyMs: avgMs };`,
+      jsonStats: `// Transformasi & Agregasi Log Telemetry\nconst runs = [\n  { model: "llama3.2:3b", ms: 280, tok: 145 },\n  { model: "gemma3:4b", ms: 410, tok: 310 },\n  { model: "qwen3:4b", ms: 195, tok: 120 }\n];\nconst avgMs = Math.round(runs.reduce((a, b) => a + b.ms, 0) / runs.length);\nruns.forEach(r => console.log(r.model, "->", Math.round(r.tok / (r.ms / 1000)), "tok/s"));\nreturn { count: runs.length, avgLatencyMs: avgMs };`,
       tokenEst: `// Estimasi Biaya & Penghematan RTK Token Saver\nconst promptTokens = 12400, outputTokens = 1800, rtkSaving = 0.38;\nconst compressed = Math.round(promptTokens * (1 - rtkSaving));\nconsole.log("Original:", promptTokens, "tok -> RTK:", compressed, "tok");\nreturn { savedTokens: promptTokens - compressed, totalAfterRTK: compressed + outputTokens };`
     };
 
@@ -4120,12 +4116,12 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         models: DEFAULT_MODELS.slice(),
         customProviders: [],
         config: {
-          provider: 'simulator',
-          activeModel: 'pilus-1.5-pro',
+          provider: 'none',
+          activeModel: '',
           endpointUrl: '',
           apiKey: '',
           providerKeys: {},
-          fallbackChain: 'satri-4.0, qwen3-4b, claude-3.7-sonnet',
+          fallbackChain: '',
           contextLimit: 128000,
           releaseVersion: 'v1.0.0-rc1',
           temperature: 0.7,
@@ -4174,7 +4170,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           tgPollSec: 4,
           tgLastUpdateId: 0,
           baseUrl: '',
-          pairToken: 'PZ-' + Math.random().toString(36).slice(2, 8).toUpperCase(),
+          pairToken: ('PZ-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()),
           logs: []
         },
         sdkTab: 'curl'
@@ -4193,7 +4189,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
     if (!state.activePromptId) state.activePromptId = state.prompts[0].id;
     if (!state.models) state.models = DEFAULT_MODELS.slice();
     if (!state.arenaScores) state.arenaScores = { a: 0, b: 0 };
-    if (!state.remote) state.remote = { tgToken: '', tgChatId: '', tgPollSec: 4, tgLastUpdateId: 0, baseUrl: '', pairToken: 'PZ-' + Math.random().toString(36).slice(2, 8).toUpperCase(), logs: [] };
+    if (!state.remote) state.remote = { tgToken: '', tgChatId: '', tgPollSec: 4, tgLastUpdateId: 0, baseUrl: '', pairToken: ('PZ-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()), logs: [] };
     if (state.tools.codeRun === undefined) state.tools.codeRun = true;
     if (state.tools.unitConv === undefined) state.tools.unitConv = true;
     if (state.tools.browserBridge === undefined) state.tools.browserBridge = true;
@@ -4204,7 +4200,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
     if (state.tools.dataProfiler === undefined) state.tools.dataProfiler = true;
     if (state.tools.webReader === undefined) state.tools.webReader = true;
     if (state.tools.piiShield === undefined) state.tools.piiShield = false;
-    if (!state.config.provider) state.config.provider = 'simulator';
+    if (!state.config.provider) state.config.provider = 'none';
     if (!state.config.providerKeys) state.config.providerKeys = {};
     if (!Array.isArray(state.customProviders)) state.customProviders = [];
 
@@ -4843,9 +4839,9 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         const blockKey = `${msgId || 'm'}_cb_${idx}`;
         return `
           <div class="my-3 border border-ink bg-[#1B130C] text-[#F4ECE0] shadow-[3px_3px_0_#C4B296]">
-            <div class="flex items-center justify-between px-3 py-1.5 bg-[#2A1F15] border-b border-[#463627] font-mono text-[10px] uppercase tracking-widest">
-              <span class="text-[#D49B2A]">${escapeHtml(blk.lang)}</span>
-              <div class="flex items-center gap-1.5">
+            <div class="pz-code-head flex items-center justify-between px-3 py-1.5 bg-[#2A1F15] border-b border-[#463627] font-mono text-[10px] uppercase tracking-widest">
+              <span class="pz-code-lang text-[#D49B2A]">${escapeHtml(blk.lang)}</span>
+              <div class="pz-code-actions flex items-center gap-1.5">
                 ${runnableJs ? `<button data-run-js-code="${blockKey}" class="px-2 py-0.5 bg-[#D49B2A] text-[#1B130C] font-semibold hover:opacity-90 transition-opacity">Run JS</button>` : ''}
                 ${previewable ? `<button data-preview-code="${blockKey}" class="px-2 py-0.5 bg-[#B04125] text-[#FAF5EC] hover:bg-[#8C311A] transition-colors">Preview Artifact</button>` : ''}
                 <button data-copy-code="${blockKey}" class="px-2 py-0.5 border border-[#5E4E3E] text-[#F4ECE0] hover:border-[#F4ECE0] transition-colors">Copy</button>
@@ -4859,7 +4855,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       return text;
     }
 
-    // ---------- BUILT-IN SIMULATOR ENGINE ----------
+    // ---------- LOCAL TOOL RESULT FORMATTER (real local tool output only; no simulated replies) ----------
     function generateSimulatedReply(prompt, files, toolResults, overrideModel) {
       const lower = prompt.toLowerCase();
       const model = overrideModel || state.config.activeModel;
@@ -4867,7 +4863,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       const activeSkills = state.skills.filter(s => s.enabled).map(s => s.name);
 
       const steps = [
-        `Routing aktif: ${state.config.provider.toUpperCase()} -> ${model} (temp=${state.config.temperature}).`,
+        'Alat lokal dijalankan langsung di perangkat ini (tanpa model AI).',
         state.tools.memory ? `Memuat ${state.memories.length} memori persisten ke context window.` : 'Persistent Memory nonaktif.',
         state.tools.skills && activeSkills.length ? `Skill aktif: ${activeSkills.join(', ')}.` : 'Tidak ada skill tambahan yang diaktifkan.',
         state.tools.rtk ? 'RTK Token Saver aktif: kompresi keluaran & penghematan token konteks.' : 'Mode respons penuh.'
@@ -4919,8 +4915,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           return { reasoning, content: `### Hermes Self-Learning (${hitTool.output.action.toUpperCase()} · v${hitTool.output.version})\n\nSkill **${hitTool.output.skill}** berhasil disuling otomatis dari percakapan ini dan langsung aktif untuk sesi berikutnya:\n\n> ${hitTool.output.rule}\n\nBuka **Agent Hub -> Skills** untuk meninjau atau mengekspor file \`SKILL.md\`-nya.` };
         }
         if (hitTool.tool === 'delegate_task') {
-          const bullets = hitTool.output.workers.map(w => `- **${w.subagent}** (${w.status}): ${w.summary}`).join('\n');
-          return { reasoning, content: `### Sintesis Parallel Sub-Agents (${hitTool.output.workers.length} Worker)\n\n${bullets}\n\nSemua sub-agent telah selesai dengan konteks terisolasi dan hasilnya digabungkan di sesi utama.` };
+          return { reasoning, content: window.pzAI ? window.pzAI.formatDelegate(hitTool.output) : JSON.stringify(hitTool.output) };
         }
         if (hitTool.tool === 'js_sandbox') {
           const o = hitTool.output;
@@ -4944,368 +4939,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         }
       }
 
-      if (forceJson && !lower.includes('html') && !lower.includes('komponen')) {
-        const obj = {
-          brand: 'PILUZERO',
-          provider: state.config.provider,
-          model,
-          fallback_chain: (state.config.fallbackChain || '').split(',').map(x => x.trim()).filter(Boolean),
-          status: 'ready',
-          latency_target_ms: 380,
-          rtk_token_saver: state.tools.rtk,
-          active_memories: state.tools.memory ? state.memories.length : 0,
-          tool_outputs: toolResults.length ? toolResults : undefined
-        };
-        return { reasoning, content: '```json\n' + JSON.stringify(obj, null, 2) + '\n```' };
-      }
-
-      if (toolResults.some(t => t.tool === 'sandbox_calc')) {
-        const r = toolResults.find(t => t.tool === 'sandbox_calc');
-        if (r.output.active_power_W !== undefined) {
-          return {
-            reasoning,
-            content: `### Hasil Perhitungan Daya 3-Fasa (${model})\n\n| Parameter | Nilai | Satuan |\n| --- | --- | --- |\n| Daya Aktif (P) | ${r.output.active_power_W} (${r.output.active_power_kW} kW) | Watt |\n| Daya Semu (S) | ${r.output.apparent_power_VA} | VA |\n| Daya Reaktif (Q) | ${r.output.reactive_power_VAR} | VAR |\n\nEksekusi diverifikasi oleh **Sandbox Calc** pada **V = ${r.input.V} V**, **I = ${r.input.I} A**, dan **cos(phi) = ${r.input.pf}**.`
-          };
-        }
-        return { reasoning, content: `Hasil evaluasi \`${r.input.expression}\` melalui **Sandbox Calc**: **\`${r.output.result}\`**` };
-      }
-
-      // Real Working Video Motion Graphics Studio Artifact (HTML5 Canvas 60FPS + WebM Export)
-      if (lower.includes('video') || lower.includes('motion') || lower.includes('intro') || lower.includes('bumper') || lower.includes('reel') || lower.includes('animasi')) {
-        const motionHtml = `<!DOCTYPE html>
-<html lang="id"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#14100C;color:#F2E8D8;font-family:system-ui,sans-serif;padding:14px;display:flex;flex-direction:column;gap:10px}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#1D1712;border:1px solid #3F3328;padding:10px}
-input,select,button{font-family:ui-monospace,monospace;font-size:11px;padding:6px 10px;border:1px solid #C4B296;background:#282019;color:#F2E8D8;cursor:pointer}
-button.pri{background:#B04125;border-color:#F2E8D8;color:#FAF5EC}button.gold{background:#D49B2A;color:#14100C;border-color:#14100C;font-weight:700}
-canvas{width:100%;aspect-ratio:16/9;border:1px solid #C4B296;background:#0F0C09;display:block}
-</style></head><body>
-<div class="bar">
-  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-    <input id="titleIn" value="PILUZERO MOTION" style="width:165px" placeholder="Judul utama"/>
-    <input id="subIn" value="POWERED BY PILUSATRIO · 60FPS STUDIO" style="width:225px" placeholder="Subjudul"/>
-    <select id="themeSel"><option value="archival">Archival Brass</option><option value="cyber">Neon Scope</option><option value="noir">Editorial Noir</option></select>
-  </div>
-  <div style="display:flex;gap:6px">
-    <button id="playBtn" class="pri">Pause</button>
-    <button id="resetBtn">Replay</button>
-    <button id="recBtn" class="gold">Rekam WebM (5d)</button>
-  </div>
-</div>
-<canvas id="cv" width="960" height="540"></canvas>
-<div style="display:flex;align-items:center;gap:10px;font-family:ui-monospace,monospace;font-size:11px;color:#A89782">
-  <span id="timeTxt">0.00s / 6.00s</span>
-  <input id="scrub" type="range" min="0" max="600" value="0" style="flex:1;padding:0"/>
-  <span id="recStat">READY</span>
-</div>
-<script>
-const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
-let playing=true,tSec=0,last=performance.now();
-const THEMES={archival:{bg:'#14100C',grid:'rgba(212,155,42,0.12)',pri:'#FAF5EC',acc:'#D49B2A',rust:'#B04125'},cyber:{bg:'#070C0A',grid:'rgba(57,255,20,0.12)',pri:'#E6FFE0',acc:'#39FF14',rust:'#38BDF8'},noir:{bg:'#0E0E10',grid:'rgba(255,255,255,0.08)',pri:'#FFFFFF',acc:'#F59E0B',rust:'#EF4444'}};
-const pts=Array.from({length:48},(_,i)=>({a:(i/48)*Math.PI*2,r:90+((i*37)%180),s:1.5+(i%3)}));
-const ease=x=>1-Math.pow(1-Math.max(0,Math.min(1,x)),4);
-function draw(t){
-  const th=THEMES[document.getElementById('themeSel').value]||THEMES.archival;
-  ctx.fillStyle=th.bg;ctx.fillRect(0,0,960,540);
-  ctx.strokeStyle=th.grid;ctx.lineWidth=1;
-  for(let x=0;x<960;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,540);ctx.stroke();}
-  for(let y=0;y<540;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(960,y);ctx.stroke();}
-  ctx.save();ctx.translate(480,270);
-  const ringE=ease(t/1.1);
-  ctx.rotate(t*0.35);ctx.strokeStyle=th.acc;ctx.globalAlpha=0.35;ctx.lineWidth=2;ctx.setLineDash([12,10]);
-  ctx.beginPath();ctx.arc(0,0,175*ringE,0,Math.PI*2);ctx.stroke();ctx.setLineDash([]);
-  pts.forEach(p=>{const a=p.a+t*0.4;ctx.fillStyle=th.acc;ctx.globalAlpha=0.45+0.35*Math.sin(t*3+p.a);ctx.fillRect(Math.cos(a)*p.r*ringE,Math.sin(a)*p.r*0.58*ringE,p.s,p.s);});
-  ctx.restore();ctx.globalAlpha=1;
-  const barE=ease((t-0.2)/0.8);ctx.fillStyle=th.rust;ctx.fillRect(480-220*barE,210,440*barE,4);ctx.fillRect(480-220*barE,332,440*barE,4);
-  const titleE=ease((t-0.35)/0.9),subE=ease((t-0.8)/0.9);
-  ctx.save();ctx.textAlign='center';ctx.fillStyle=th.pri;ctx.globalAlpha=titleE;ctx.font='700 64px Georgia,serif';
-  ctx.fillText(document.getElementById('titleIn').value||'PILUZERO',480,278+(1-titleE)*28);
-  ctx.fillStyle=th.acc;ctx.globalAlpha=subE;ctx.font='600 18px ui-monospace,monospace';
-  ctx.fillText(document.getElementById('subIn').value||'',480,312+(1-subE)*16);
-  ctx.restore();
-  ctx.fillStyle=th.acc;ctx.fillRect(36,506,(t/6)*888,4);
-}
-function loop(now){
-  const dt=(now-last)/1000;last=now;
-  if(playing){tSec=(tSec+dt)%6;document.getElementById('scrub').value=Math.round(tSec*100);}
-  document.getElementById('timeTxt').textContent=tSec.toFixed(2)+'s / 6.00s';
-  draw(tSec);requestAnimationFrame(loop);
-}
-requestAnimationFrame(loop);
-document.getElementById('playBtn').onclick=()=>{playing=!playing;document.getElementById('playBtn').textContent=playing?'Pause':'Play';};
-document.getElementById('resetBtn').onclick=()=>{tSec=0;playing=true;document.getElementById('playBtn').textContent='Pause';};
-document.getElementById('scrub').oninput=e=>{playing=false;document.getElementById('playBtn').textContent='Play';tSec=Number(e.target.value)/100;};
-document.getElementById('recBtn').onclick=()=>{
-  if(typeof MediaRecorder==='undefined'||!cv.captureStream){document.getElementById('recStat').textContent='WebM tidak didukung browser ini';return;}
-  tSec=0;playing=true;const chunks=[];const rec=new MediaRecorder(cv.captureStream(30),{mimeType:'video/webm'});
-  rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  rec.onstop=()=>{const url=URL.createObjectURL(new Blob(chunks,{type:'video/webm'}));const a=document.createElement('a');a.href=url;a.download='piluzero_motion.webm';a.click();document.getElementById('recStat').textContent='TERUNDUH (.webm)';};
-  rec.start();document.getElementById('recStat').textContent='MEREKAM 5 DETIK...';setTimeout(()=>rec.stop(),5000);
-};
-<\/script></body></html>`;
-        return {
-          reasoning,
-          content: `**Skill Aktif: Video Motion Graphics Studio** — Saya telah membuatkan studio video motion graphics 60FPS interaktif (lengkap dengan editor judul, 3 tema warna, timeline scrubber, dan tombol **Rekam WebM**). Klik **Preview Artifact** di kanan atas blok kode untuk langsung memutar & merekam videonya!
-
-\`\`\`html
-${motionHtml}
-\`\`\``
-        };
-      }
-
-      // Sketch-to-Code Whiteboard Simulator Response (generates real HTML/Tailwind or Mermaid from sketch!)
-      if (prompt.includes('[SKETCH_TO_CODE:')) {
-        const isDiagram = prompt.includes('[SKETCH_TO_CODE:diagram]');
-        const isCircuit = prompt.includes('[SKETCH_TO_CODE:circuit]');
-        const labelsMatch = prompt.match(/Labels:\s*([^\n]+)/);
-        const labels = labelsMatch ? labelsMatch[1].split(',').map(x => x.trim()).filter(Boolean) : [];
-        if (isDiagram) {
-          const nodes = labels.length >= 2 ? labels : ['Sensor Input', 'ESP32 Controller', 'PILUZERO Gateway', 'Dashboard SCADA'];
-          const edges = nodes.slice(0, -1).map((n, i) => `  N${i}[${n}] --> N${i+1}[${nodes[i+1]}]`).join('\n');
-          return {
-            reasoning,
-            content: `Sketsa whiteboard kamu sudah dikonversi menjadi diagram **Mermaid** siap pakai. Klik **Preview Artifact** di kanan atas blok kode untuk melihat & mengunduh SVG-nya!\n\n\`\`\`mermaid\nflowchart LR\n${edges}\n\`\`\``
-          };
-        }
-        if (isCircuit) {
-          return {
-            reasoning,
-            content: `### Analisis Sketsa Teknis & Rangkaian\n\nSketsa whiteboard berhasil dibaca (${labels.length ? 'Label terdeteksi: **' + labels.join(', ') + '**' : 'struktur blok & jalur sinyal terdeteksi'}):\n\n- **Rekomendasi Proteksi:** Tambahkan decoupling 100nF dekat VCC, isolasi jalur daya AC vs logika DC, serta proteksi flyback/TVS.\n- **Langkah Lanjut:** Hubungkan ke model Vision/WebGPU atau jelaskan nilai tegangan & arus untuk perhitungan komponen eksak.`
-          };
-        }
-        const cardTitles = labels.length ? labels.slice(0, 4) : ['Header Navigasi', 'Metrik Utama', 'Panel Grafik', 'Aksi Cepat'];
-        const wireHtml = `<!DOCTYPE html>
-<html lang="id"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><style>
-*{box-sizing:border-box}body{margin:0;background:#F4ECE0;color:#1B130C;font-family:system-ui,sans-serif;padding:18px}
-.nav{display:flex;justify-content:space-between;align-items:center;border:1px solid #1B130C;background:#FAF5EC;padding:12px 16px;box-shadow:3px 3px 0 #1B130C;margin-bottom:16px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
-.card{border:1px solid #1B130C;background:#FAF5EC;padding:14px;box-shadow:3px 3px 0 #C4B296}
-.tag{font-family:ui-monospace,monospace;font-size:10px;text-transform:uppercase;color:#B04125;letter-spacing:0.12em}
-.btn{background:#B04125;color:#FAF5EC;border:1px solid #1B130C;padding:6px 12px;font-family:ui-monospace,monospace;font-size:11px;cursor:pointer}
-</style></head><body>
-<div class="nav"><strong>PILUZERO // SKETCH-TO-CODE</strong><button class="btn">Deploy Layout</button></div>
-<div class="grid">${cardTitles.map((c, idx) => `<div class="card"><div class="tag">BLOK 0${idx+1}</div><h3 style="margin:6px 0 4px 0">${escapeHtml(c)}</h3><p style="margin:0;font-size:12px;color:#5E4E3E">Komponen responsif hasil konversi sketsa whiteboard.</p></div>`).join('')}</div>
-</body></html>`;
-        return {
-          reasoning,
-          content: `Sketsa wireframe kamu sudah diubah menjadi komponen **HTML/CSS responsif** bergaya *Archival Cotton Press*. Klik **Preview Artifact** di kanan atas blok kode untuk melihat & mengedit langsung!\n\n\`\`\`html\n${wireHtml}\n\`\`\``
-        };
-      }
-
-      // Local RAG Knowledge Vault Grounded Answer in Simulator
-      const ragTool = toolResults.find(t => t.tool === 'local_rag_vault');
-      if (ragTool && ragTool.output && ragTool.output.sources && ragTool.output.sources.length) {
-        const cites = ragTool.output.sources.map(s => `> **[${s.doc} · Chunk #${s.chunk}]** (skor ${s.score})\n> ${s.excerpt}`).join('\n\n');
-        return {
-          reasoning,
-          content: `### Jawaban Berbasis Local RAG Knowledge Vault\n\nDitemukan **${ragTool.output.matched_chunks} bagian dokumen relevan** dari Knowledge Vault lokal kamu:\n\n${cites}\n\nRingkasan di atas diambil langsung dari dokumen pribadimu di IndexedDB (100% lokal). Hubungkan ke **WebGPU Local AI** atau API provider untuk sintesis mendalam lintas paragraf.`
-        };
-      }
-
-      // Real Working HTML5 Canvas Mini-Game Artifact
-      if (lower.includes('game') || lower.includes('permainan') || lower.includes('arcade') || lower.includes('snake')) {
-        const gameHtml = `<!DOCTYPE html>
-<html lang="id"><head><meta charset="UTF-8"/><style>
-body{margin:0;background:#14100C;color:#F2E8D8;font-family:ui-monospace,monospace;display:flex;flex-direction:column;align-items:center;padding:14px;gap:10px}
-.top{width:100%;max-width:420px;display:flex;justify-content:space-between;align-items:center;border:1px solid #3F3328;background:#1D1712;padding:8px 12px;font-size:12px}
-canvas{border:2px solid #D49B2A;background:#0B0F0D;max-width:100%}
-button{padding:6px 12px;border:1px solid #F2E8D8;background:#B04125;color:#FAF5EC;font-family:inherit;cursor:pointer;font-size:11px}
-.pad{display:grid;grid-template-columns:repeat(3,48px);gap:6px;margin-top:4px}.pad button{background:#1D1712;border-color:#C4B296;color:#F2E8D8;padding:10px 0}
-</style></head><body>
-<div class="top"><span>ARCHIVAL SNAKE · <strong id="sc" style="color:#D49B2A">0</strong></span><button id="rst">Restart</button></div>
-<canvas id="g" width="360" height="360"></canvas>
-<div class="pad"><div></div><button data-d="0,-1">▲</button><div></div><button data-d="-1,0">◀</button><button data-d="0,1">▼</button><button data-d="1,0">▶</button></div>
-<script>
-const cv=document.getElementById('g'),ctx=cv.getContext('2d'),N=18,S=20;
-let snake,dir,food,score,dead,tm;
-function init(){snake=[{x:9,y:9},{x:8,y:9},{x:7,y:9}];dir={x:1,y:0};score=0;dead=false;spawn();document.getElementById('sc').textContent=0;clearInterval(tm);tm=setInterval(tick,115);}
-function spawn(){food={x:Math.floor(Math.random()*N),y:Math.floor(Math.random()*N)};}
-function tick(){
-  if(dead)return;
-  const h={x:(snake[0].x+dir.x+N)%N,y:(snake[0].y+dir.y+N)%N};
-  if(snake.some(s=>s.x===h.x&&s.y===h.y)){dead=true;draw();return;}
-  snake.unshift(h);
-  if(h.x===food.x&&h.y===food.y){score+=10;document.getElementById('sc').textContent=score;spawn();}else snake.pop();
-  draw();
-}
-function draw(){
-  ctx.fillStyle='#0B0F0D';ctx.fillRect(0,0,360,360);
-  ctx.strokeStyle='rgba(212,155,42,0.08)';for(let i=0;i<=N;i++){ctx.beginPath();ctx.moveTo(i*S,0);ctx.lineTo(i*S,360);ctx.moveTo(0,i*S);ctx.lineTo(360,i*S);ctx.stroke();}
-  ctx.fillStyle='#B04125';ctx.fillRect(food.x*S+2,food.y*S+2,S-4,S-4);
-  snake.forEach((s,i)=>{ctx.fillStyle=i===0?'#39FF14':'#D49B2A';ctx.fillRect(s.x*S+1,s.y*S+1,S-2,S-2);});
-  if(dead){ctx.fillStyle='rgba(20,16,12,0.75)';ctx.fillRect(0,140,360,72);ctx.fillStyle='#FAF5EC';ctx.textAlign='center';ctx.font='700 20px ui-monospace';ctx.fillText('GAME OVER · SKOR '+score,180,183);}
-}
-document.addEventListener('keydown',e=>{const m={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};if(m[e.key]){const [dx,dy]=m[e.key];if(dx!==-dir.x||dy!==-dir.y)dir={x:dx,y:dy};}});
-document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{const [dx,dy]=b.dataset.d.split(',').map(Number);if(dx!==-dir.x||dy!==-dir.y)dir={x:dx,y:dy};});
-document.getElementById('rst').onclick=init;init();
-<\/script></body></html>`;
-        return {
-          reasoning,
-          content: `**Skill Aktif: HTML5 Canvas Mini-Game Builder** — Game **Archival Snake** siap dimainkan langsung (mendukung tombol panah keyboard & pad sentuh). Klik **Preview Artifact** di kanan atas blok kode!
-
-\`\`\`html
-${gameHtml}
-\`\`\``
-        };
-      }
-
-      // Real Working Web Audio Synth & Beat Sequencer Artifact
-      if (lower.includes('beat') || lower.includes('synth') || lower.includes('musik') || lower.includes('lofi') || lower.includes('drum')) {
-        const audioHtml = `<!DOCTYPE html>
-<html lang="id"><head><meta charset="UTF-8"/><style>
-body{margin:0;background:#14100C;color:#F2E8D8;font-family:ui-monospace,monospace;padding:16px}
-.row{display:grid;grid-template-columns:76px repeat(8,1fr);gap:6px;margin-bottom:8px;align-items:center}
-.pad{height:36px;border:1px solid #5E4E3E;background:#1D1712;cursor:pointer}.pad.on{background:#B04125;border-color:#FAF5EC}.pad.now{outline:2px solid #D49B2A}
-button{padding:7px 14px;border:1px solid #F2E8D8;background:#B04125;color:#FAF5EC;font-family:inherit;cursor:pointer}
-</style></head><body>
-<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-  <div><strong style="color:#D49B2A">PILUZERO BEAT SYNTH</strong> · 8-Step Web Audio</div>
-  <div style="display:flex;gap:8px;align-items:center">BPM <input id="bpm" type="range" min="70" max="150" value="105"/><span id="bpmV">105</span><button id="go">Play</button></div>
-</div>
-<div id="grid"></div>
-<script>
-const tracks=['KICK','SNARE','HIHAT','SYNTH'];
-const pat=[[1,0,0,0,1,0,1,0],[0,0,1,0,0,0,1,0],[1,1,1,1,1,1,1,1],[1,0,0,1,0,1,0,0]];
-const grid=document.getElementById('grid');let step=0,timer=null,ac=null;
-function render(){grid.innerHTML=tracks.map((tr,r)=>'<div class="row"><span>'+tr+'</span>'+pat[r].map((v,c)=>'<button class="pad '+(v?'on':'')+' '+(c===step&&timer?'now':'')+'" data-r="'+r+'" data-c="'+c+'"></button>').join('')+'</div>').join('');}
-grid.onclick=e=>{const b=e.target.closest('.pad');if(!b)return;const r=+b.dataset.r,c=+b.dataset.c;pat[r][c]=pat[r][c]?0:1;render();};
-function hit(r){if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();const now=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
-  if(r===0){o.frequency.setValueAtTime(140,now);o.frequency.exponentialRampToValueAtTime(42,now+0.12);g.gain.setValueAtTime(0.5,now);g.gain.exponentialRampToValueAtTime(0.001,now+0.15);}
-  else if(r===1){o.type='triangle';o.frequency.setValueAtTime(220,now);g.gain.setValueAtTime(0.3,now);g.gain.exponentialRampToValueAtTime(0.001,now+0.09);}
-  else if(r===2){o.type='square';o.frequency.setValueAtTime(1400,now);g.gain.setValueAtTime(0.08,now);g.gain.exponentialRampToValueAtTime(0.001,now+0.04);}
-  else{o.type='sawtooth';const notes=[261.6,329.6,392,440];o.frequency.setValueAtTime(notes[step%4],now);g.gain.setValueAtTime(0.14,now);g.gain.exponentialRampToValueAtTime(0.001,now+0.2);}
-  o.connect(g);g.connect(ac.destination);o.start(now);o.stop(now+0.22);}
-document.getElementById('bpm').oninput=e=>{document.getElementById('bpmV').textContent=e.target.value;if(timer){clearInterval(timer);start();}};
-function start(){const ms=60000/Number(document.getElementById('bpm').value)/2;timer=setInterval(()=>{tracks.forEach((_,r)=>{if(pat[r][step])hit(r);});render();step=(step+1)%8;},ms);}
-document.getElementById('go').onclick=()=>{if(timer){clearInterval(timer);timer=null;document.getElementById('go').textContent='Play';render();}else{document.getElementById('go').textContent='Stop';start();}};
-render();
-<\/script></body></html>`;
-        return {
-          reasoning,
-          content: `**Skill Aktif: Web Audio Synth & Beat Sequencer** — Instrumen beat 8-langkah interaktif siap dimainkan langsung di browser. Klik **Preview Artifact** lalu tekan **Play**!
-
-\`\`\`html
-${audioHtml}
-\`\`\``
-        };
-      }
-
-      if (lower.includes('mermaid') || lower.includes('diagram') || lower.includes('flowchart') || lower.includes('arsitektur')) {
-        const mmd = `flowchart TD
-  A[Sensor Panel 3-Fasa ESP32] --> B[9Router / Ollama Local]
-  B --> C[PILUZERO Sang Penjaga]
-  C --> D[Hermes Auto-Learn SKILL.md]
-  C --> E[Telegram & QR Remote Alert]`;
-        return {
-          reasoning,
-          content: `Berikut diagram alur arsitektur dalam format **Mermaid**. Klik **Preview Artifact** di kanan atas blok kode untuk melihat diagram visual dan mengunduhnya sebagai **SVG**.
-
-\`\`\`mermaid
-${mmd}
-\`\`\``
-        };
-      }
-
-      if (lower.includes('html') || lower.includes('komponen') || lower.includes('kartu') || lower.includes('svg')) {
-        const htmlArtifact = `<!DOCTYPE html>
-<html lang="id">
-<head>
-<meta charset="UTF-8" />
-<style>
-  body { margin: 0; padding: 28px; background: #F4ECE0; color: #1B130C; font-family: Georgia, serif; background-image: linear-gradient(to right, rgba(196,178,150,0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(196,178,150,0.35) 1px, transparent 1px); background-size: 32px 32px; }
-  .card { max-width: 440px; margin: 0 auto; background: #FAF5EC; border: 1px solid #1B130C; box-shadow: 4px 4px 0 #1B130C; padding: 24px; }
-  .eyebrow { font-family: monospace; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #B04125; }
-  h1 { font-size: 32px; margin: 8px 0 10px; font-weight: 400; }
-  p { font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.6; color: #5E4E3E; margin: 0 0 18px; }
-  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; border-top: 1px solid #C4B296; padding-top: 14px; font-family: monospace; }
-  .m-label { font-size: 10px; color: #5E4E3E; text-transform: uppercase; }
-  .m-val { font-size: 15px; color: #1B130C; font-weight: 600; margin-top: 2px; }
-  .btn { margin-top: 18px; width: 100%; padding: 10px; background: #B04125; color: #FAF5EC; border: 1px solid #1B130C; box-shadow: 2px 2px 0 #1B130C; font-family: monospace; text-transform: uppercase; letter-spacing: 0.08em; cursor: pointer; }
-</style>
-</head>
-<body>
-  <div class="card">
-    <div class="eyebrow">PILUZERO // RELEASE CANDIDATE</div>
-    <h1>${escapeHtml(model)}</h1>
-    <p>Kartu status model bergaya Archival Cotton Press dengan dukungan 9Router Fallback &amp; Ollama Local.</p>
-    <div class="metrics">
-      <div><div class="m-label">Context</div><div class="m-val">128K</div></div>
-      <div><div class="m-label">Router</div><div class="m-val">9Router</div></div>
-      <div><div class="m-label">Status</div><div class="m-val" style="color:#16803C">ONLINE</div></div>
-    </div>
-    <button class="btn" onclick="this.textContent='ROUTE TERVERIFIKASI'">Uji Status Endpoint</button>
-  </div>
-</body>
-</html>`;
-        return {
-          reasoning,
-          content: `Berikut komponen HTML bergaya **Archival Cotton Press**. Klik **Preview Artifact** di kanan atas blok kode untuk melihat pratinjau langsungnya.\n\n\`\`\`html\n${htmlArtifact}\n\`\`\``
-        };
-      }
-
-      if (lower.includes('javascript') || lower.includes('contoh kode') || lower.includes('snippet js')) {
-        return {
-          reasoning,
-          content: `Berikut contoh snippet JavaScript yang bisa langsung kamu jalankan dengan tombol **Run JS** di kanan atas blok kode:\n\n\`\`\`js\nconst loads = [4.2, 3.8, 5.1];\nconst total = loads.reduce((a, b) => a + b, 0);\nconsole.log("Total Beban (kW):", total.toFixed(2));\nreturn { total_kW: Number(total.toFixed(2)), phases: loads.length };\n\`\`\``
-        };
-      }
-
-      const webTool = toolResults.find(t => t.tool === 'web_reader_bridge');
-      if (webTool) {
-        const o = webTool.output;
-        if (!o.ok) return { reasoning, content: `**Web Reader Bridge** tidak dapat mengakses \`${o.url}\` (${o.error}). Pastikan URL publik \`https://\` aktif.` };
-        return { reasoning, content: `### Ringkasan Web Reader Bridge\n\nBerhasil mengekstrak **${o.chars} karakter** (~${o.tokensEst} token) dari \`${o.url}\`:\n\n> ${o.excerpt.slice(0, 380)}...` };
-      }
-
-      if (files.some(f => f.isImage && f.vision)) {
-        const imgCards = files.filter(f => f.isImage && f.vision).map(f => {
-          const v = f.vision;
-          return `### Hasil Pembacaan Vision Bridge: ${f.name}\n\nModel **${model}** menerima konteks visual terstruktur langsung dari browser:\n\n| Atribut Visual | Hasil Analisis |\n| --- | --- |\n| Resolusi & Rasio | ${v.width}x${v.height} px (${v.aspectRatio}) |\n| Klasifikasi Adegan | ${v.sceneHint} |\n| Pencahayaan & Kontras | ${v.brightnessPct}% · Kontras ${v.contrast} |\n| Warna Dominan | ${v.dominantColors.slice(0, 3).join(', ')} |\n| Fokus Area | Terang: ${v.brightestRegion} · Gelap: ${v.darkestRegion} |`;
-        }).join('\n\n');
-        return { reasoning, content: imgCards };
-      }
-
-      if (files.some(f => f.profile)) {
-        const profCards = files.filter(f => f.profile).map(f => {
-          const pr = f.profile;
-          const rows = Object.entries(pr.numericStats).map(([col, st]) => `| ${col} | ${st.min} | ${st.max} | ${st.mean} | ${st.sum} |`).join('\n');
-          return `### Profil Dataset Otomatis: ${pr.fileName}\n\nTerdeteksi **${pr.totalRows} baris** dan **${pr.columns.length} kolom** (${pr.columns.join(', ')}):\n\n| Kolom | Min | Max | Rata-Rata | Total |\n| --- | --- | --- | --- | --- |\n${rows || '| - | - | - | - | - |'}`;
-        }).join('\n\n');
-        return { reasoning, content: profCards };
-      }
-
-      if (files.length) {
-        const fileList = files.map(f => `- **${f.name}** (${f.content.length} karakter, ~${estimateTokens(f.content)} token)`).join('\n');
-        return { reasoning, content: `### Lampiran Diterima\n\n${fileList}\n\nKonteks berkas sudah masuk. Anda bisa meminta review kode, ekstraksi JSON, atau pembuatan komponen HTML.` };
-      }
-
-      const matchedSkill = state.skills.find(sk => sk.enabled && lower.includes(sk.name.toLowerCase()));
-      if (matchedSkill) {
-        return {
-          reasoning,
-          content: `### Eksekusi Skill Aktif: ${matchedSkill.name} (v${matchedSkill.version || 1})\n\n**Aturan \`SKILL.md\` yang diterapkan ke konteks model:**\n> ${matchedSkill.body}\n\n**Status:** Skill terpasang aktif di **Agent Hub → Skills** dan otomatis diinjeksi ke *System Prompt* baik di Simulator maupun saat terhubung ke provider API (OpenAI, Gemini, Anthropic, 9Router, Ollama).`
-        };
-      }
-
-      if (lower.includes('siapa') || lower.includes('perkenal') || lower.includes('sang penjaga')) {
-        return {
-          reasoning,
-          content: `Saya **Sang Penjaga**, antarmuka agen AI untuk **PILUZERO** (${model}). Saya dilengkapi **Persistent Memory**, **Skills (SKILL.md)**, **JS Code Runner**, **Unit Converter**, **Live Artifact**, serta **Dev Toolkit** yang siap dihubungkan ke **9Router** maupun **Ollama**.`
-        };
-      }
-
-      if (state.tools.rtk) {
-        return {
-          reasoning,
-          content: `**[RTK Compact · ${model}]** Permintaan diterima. Gunakan \`/run\`, \`/convert\`, \`/hash\`, atau tekan **Ctrl+K** untuk akses cepat semua fitur.`
-        };
-      }
-
-      return {
-        reasoning,
-        content: `### Respons ${model}\n\nPermintaan diproses oleh **Sang Penjaga** (${state.config.provider.toUpperCase()}):\n\n> "${prompt.slice(0, 140)}${prompt.length > 140 ? '...' : ''}"\n\n**Pintasan cepat tanpa membuat tampilan penuh:**\n- Ketik \`/\` di kolom chat untuk slash command (\`/run\`, \`/convert\`, \`/hash\`, \`/b64\`, \`/json\`, \`/remember\`, \`/todo\`).\n- Tekan **Ctrl+K** untuk membuka Command Palette (ganti model, fokus mode, navigasi instan).\n- Buka **Dev Toolkit** di sidebar untuk **JS Sandbox**, **Kalkulator 3-Fasa**, **JSON/Regex/Crypto Lab**, dan **Prompt Library**.`
-      };
+      // No keyword templates: anything that is not a local tool result needs a real model.
+      return { reasoning, content: toolResults.length ? '### Hasil alat lokal\n\n```json\n' + JSON.stringify(toolResults.map(t => ({ tool: t.tool, input: t.input, output: t.output })), null, 2).slice(0, 8000) + '\n```' : (window.pzAI ? window.pzAI.notConnectedReply() : 'Belum ada model AI yang terhubung.') };
     }
 
     // ---------- 9ROUTER / OLLAMA / OPENAI-COMPATIBLE CLIENT ----------
@@ -5364,7 +4999,7 @@ ${mmd}
         const aRes = await fetch(url, {
           method: 'POST',
           headers: aHeaders,
-          body: JSON.stringify({ model: modelName, max_tokens: state.config.maxTokens, temperature: state.config.temperature, system: sysMsg || undefined, messages: chatMsgs }),
+          body: JSON.stringify({ model: modelName, max_tokens: Math.max(Number(state.config.maxTokens) || 0, window.pzAgentMinTokens || 0) || state.config.maxTokens, temperature: state.config.temperature, system: sysMsg || undefined, messages: chatMsgs }),
           signal: streamAbortController.signal
         });
         if (!aRes.ok) {
@@ -5389,7 +5024,7 @@ ${mmd}
         messages: messagesPayload,
         temperature: state.config.temperature,
         top_p: state.config.topP,
-        max_tokens: state.config.maxTokens,
+        max_tokens: Math.max(Number(state.config.maxTokens) || 0, window.pzAgentMinTokens || 0) || state.config.maxTokens,
         stream: wantStream
       };
 
@@ -5399,6 +5034,13 @@ ${mmd}
         if (/temperature|top_p|max_tokens|unsupported|not supported/i.test(pzBadTxt)) {
           delete body.temperature; delete body.top_p;
           if (/max_tokens/i.test(pzBadTxt)) { body.max_completion_tokens = body.max_tokens; delete body.max_tokens; }
+          res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });
+        }
+      }
+      if (!res.ok && [400, 413, 415, 422].includes(res.status) && Array.isArray(body.messages) && body.messages.some((pzM) => Array.isArray(pzM.content))) {
+        const pzImgTxt = await res.clone().text().catch(() => '');
+        if (res.status === 413 || /image|vision|multimodal|image_url|content.*(type|array)|too large|payload/i.test(pzImgTxt)) {
+          body.messages = body.messages.map((pzM) => Array.isArray(pzM.content) ? { ...pzM, content: pzM.content.map((pzP) => pzP.type === 'text' ? pzP.text : '[gambar terlampir - model ini tidak menerima input gambar]').join('\n') } : pzM);
           res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });
         }
       }
@@ -5794,7 +5436,7 @@ ${mmd}
               <div class="flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="font-mono text-[11px] font-semibold text-ink truncate">${escapeHtml(ag.name)}</div>
-                  <div class="font-mono text-[9px] uppercase text-rust">${escapeHtml(ag.role)} · ${escapeHtml(ag.model)}</div>
+                  <div class="font-mono text-[9px] uppercase text-rust">${escapeHtml(ag.role)} · ${escapeHtml(ag.model || 'model aktif')}</div>
                 </div>
                 ${isAct ? '<span class="px-1.5 py-0.5 bg-ink text-surface font-mono text-[9px] uppercase">AKTIF</span>' : ''}
               </div>
@@ -6109,11 +5751,11 @@ ${mmd}
           </details>
         ` : '';
 
-        const toolsHtml = (m.tools && m.tools.length) ? m.tools.map(tr => `
+        const toolsHtml = (window.pzRenderTools && m.tools && m.tools.length) ? window.pzRenderTools(m) : (m.tools && m.tools.length) ? m.tools.map(tr => `
           <div class="mb-3 border border-ink bg-paper p-2.5 font-mono text-[11px]">
             <div class="flex items-center justify-between text-[10px] uppercase tracking-widest text-rust mb-1">
               <span>Tool Executed // ${escapeHtml(tr.tool)}</span>
-              <span class="text-inkMuted">OK</span>
+              ${tr.output && tr.output.denied ? '<span class="text-rust">DITOLAK</span>' : (tr.output && (tr.output.ok === false || tr.output.error)) ? '<span class="text-rust">GAGAL</span>' : '<span class="text-inkMuted">OK</span>'}
             </div>
             <pre class="m-0 overflow-x-auto text-[11px] text-ink">${escapeHtml(JSON.stringify(tr.output, null, 2))}</pre>
           </div>
@@ -6240,9 +5882,21 @@ ${mmd}
     async function detectDeviceHardwareSpecs() {
       const hw = localAiState.hw;
       hw.cores = navigator.hardwareConcurrency || 4;
-      if (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory > 0) {
-        hw.ramGb = navigator.deviceMemory;
+      let pzSpec = null;
+      try { pzSpec = window.piluzeroDesktop && window.piluzeroDesktop.systemSpec ? await window.piluzeroDesktop.systemSpec() : null; } catch (_) { pzSpec = null; }
+      if (pzSpec && pzSpec.ramGb) {
+        hw.ramGb = Math.round(pzSpec.ramGb);
+        hw.ramExactGb = pzSpec.ramGb;
         hw.ramExact = true;
+        hw.cores = pzSpec.cpuThreads || hw.cores;
+        hw.cpuModel = pzSpec.cpuShort || pzSpec.cpuModel || '';
+        hw.osGpuName = pzSpec.gpuName || '';
+        hw.vramGb = pzSpec.vramGb || 0;
+        hw.discreteGpu = !!pzSpec.discreteGpu;
+        hw.gpus = pzSpec.gpus || [];
+      } else if (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory > 0) {
+        hw.ramGb = navigator.deviceMemory;
+        hw.ramExact = false;
       } else {
         hw.ramGb = hw.cores >= 12 ? 16 : (hw.cores >= 8 ? 8 : 4);
         hw.ramExact = false;
@@ -6292,9 +5946,10 @@ ${mmd}
         hw.gpuName = glName ? `${glName} (No WebGPU)` : 'WebGPU Tidak Tersedia';
       }
 
-      // Classify Device Tier & Auto-Select Best Model
-      const isDiscrete = /rtx|gtx|radeon rx|apple m[1-4]|arc a|quadro/i.test(hw.gpuName);
-      if (hw.webgpuAvailable && (hw.ramGb >= 16 || (isDiscrete && hw.maxBufferGb >= 1.5))) {
+      if (hw.osGpuName) hw.gpuName = hw.osGpuName + (hw.vramGb ? ` · ${hw.vramGb} GB VRAM` : '') + (hw.webgpuAvailable ? '' : ' (tanpa WebGPU)');
+      // Classify Device Tier & Auto-Select Best Model (real VRAM when the OS reports it)
+      const isDiscrete = hw.discreteGpu === true || /rtx|gtx|radeon rx|apple m[1-4]|arc a|quadro/i.test(hw.gpuName);
+      if (hw.webgpuAvailable && (hw.ramGb >= 16 || (isDiscrete && (hw.vramGb ? hw.vramGb >= 6 : hw.maxBufferGb >= 1.5)))) {
         hw.tier = 'TIER S';
         hw.tierLabel = 'High-End GPU';
         hw.maxRecommendedB = 8.0;
@@ -6345,7 +6000,7 @@ ${mmd}
         wgEl.className = 'font-mono text-[9px] mt-0.5 ' + (hw.webgpuAvailable ? 'text-ink' : 'text-rust');
       }
       const rcEl = document.getElementById('hw-ram-cpu-val');
-      if (rcEl) rcEl.textContent = `${hw.ramExact ? '' : '~'}${hw.ramGb} GB RAM · ${hw.cores} Threads`;
+      if (rcEl) { rcEl.textContent = `${hw.ramExact ? (hw.ramExactGb || hw.ramGb) : '~' + hw.ramGb} GB RAM · ${hw.cores} Threads`; rcEl.title = hw.cpuModel || ''; }
       const stEl = document.getElementById('hw-storage-val');
       if (stEl) stEl.textContent = hw.storageFreeGb > 0 ? `Cache tersedia: ${hw.storageFreeGb.toFixed(1)} GB` : 'Cache browser: siap';
       const tEl = document.getElementById('hw-tier-val');
@@ -6554,7 +6209,7 @@ ${mmd}
               <div class="flex items-center gap-1.5">
                 ${isMlc ? `<button data-load-webgpu="${escapeHtml(mid.split('/').pop())}" class="archival-btn-primary px-2 py-1 font-mono text-[9px] uppercase">Coba WebGPU</button>` : ''}
                 <button data-use-ollama="${escapeHtml(hfTag)}" class="archival-btn-ink px-2 py-1 font-mono text-[9px] uppercase">Ollama hf.co</button>
-                <a href="https://huggingface.co/${encodeURI(mid)}" target="_blank" rel="noopener noreferrer" class="archival-btn px-2 py-1 font-mono text-[9px] uppercase">Detail ↗</a>
+                <a href="https://huggingface.co/${encodeURI(mid)}" target="_blank" rel="noopener noreferrer" class="archival-btn px-2 py-1 font-mono text-[9px] uppercase inline-flex items-center gap-1">Detail <svg class="pz-ic" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:inline-block;vertical-align:-0.125em;flex-shrink:0"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg></a>
               </div>
             </div>
           `;
@@ -6803,18 +6458,9 @@ ${mmd}
           toolResults.push({ tool: 'agent_dispatch', input: { agent: matched.name, model: matched.model }, output: { agent: matched.name, role: matched.role, instructions_applied: matched.instructions, task: taskBody } });
         }
       } else if (txt.startsWith('/delegate ')) {
-        const subtasks = txt.slice(10).split(';').map(x => x.trim()).filter(Boolean);
-        const list = subtasks.length ? subtasks : ['Audit Arsitektur', 'Cek Latensi & Fallback'];
-        const workers = list.map((st, idx) => {
-          const ag = state.agents[idx % state.agents.length];
-          return {
-            subagent: ag ? `${ag.name} (${ag.model})` : ('subagent_' + (idx + 1)),
-            task: st,
-            status: 'COMPLETED',
-            summary: ag ? `[${ag.role}] Menyelesaikan "${st}" mengikuti SOP: ${ag.instructions.slice(0, 75)}` : `Menyelesaikan "${st}" secara paralel.`
-          };
-        });
-        toolResults.push({ tool: 'delegate_task', input: { parallel_workers: workers.length }, output: { workers } });
+        const pzSubtasks = txt.slice(10).split(';').map(x => x.trim()).filter(Boolean);
+        const pzDel = window.pzAI ? await window.pzAI.delegate(pzSubtasks) : { error: 'Modul AI belum siap.', workers: [] };
+        toolResults.push({ tool: 'delegate_task', input: { parallel_workers: pzSubtasks.length, subtasks: pzSubtasks }, output: pzDel });
       } else if (txt.startsWith('/run ')) {
         const code = txt.slice(5).trim();
         const res = executeJsSandbox(code);
@@ -6912,9 +6558,10 @@ ${mmd}
           }
         }
         const useWebGpuLocal = state.config.provider === 'webgpu' && !isDirectSlash;
-        const useLiveApi = state.config.provider !== 'simulator' && state.config.provider !== 'webgpu' && !isDirectSlash;
+        const useLiveApi = !isDirectSlash && (window.pzAI ? window.pzAI.httpReady() : !['simulator', 'none', 'webgpu'].includes(state.config.provider));
         if (useWebGpuLocal) {
           if (!localAiState.engine) {
+            asstMsg.pzLocal = true;
             asstMsg.content = `**WebGPU Local AI** belum dimuat ke GPU browser. Buka **Providers & Deploy -> Local AI Runner**, lalu klik **Auto-Muat Model Terbaik** atau pilih salah satu model berlabel **WebGPU** untuk langsung menjalankannya secara lokal!`;
           } else {
             const payload = [{ role: 'system', content: buildEffectiveSystemPrompt(null, null, userMsg.content) }];
@@ -6953,6 +6600,7 @@ ${mmd}
           if (toolResults.length) {
             payload.push({ role: 'system', content: '[Local Tool Result - Verified]: ' + JSON.stringify(toolResults) });
           }
+          if (window.pzAI) window.pzAI.withImages(payload, currentFiles);
           const liveRes = await (window.pzAgentTools ? (fn) => window.pzAgentTools.call(payload, asstMsg, fn) : (fn) => callLiveHttpsModel(payload, fn))((partial) => {
             if (!ttftMs) {
               ttftMs = Math.round(performance.now() - tStart);
@@ -6966,27 +6614,19 @@ ${mmd}
           if (state.tools.reasoning && liveRes.reasoning) asstMsg.reasoning = liveRes.reasoning;
           asstMsg.content = liveRes.content;
           if (liveRes.usedModel) asstMsg.model = liveRes.usedModel;
+        } else if (!isDirectSlash) {
+          asstMsg.content = window.pzAI ? window.pzAI.notConnectedReply() : 'Belum ada model AI yang terhubung.';
+          asstMsg.pzLocal = true;
+          if (window.pzAI) window.pzAI.showSetup();
         } else {
           const sim = generateSimulatedReply(userMsg.content, currentFiles, toolResults);
           if (state.tools.reasoning) {
             asstMsg.reasoning = sim.reasoning;
             renderChat();
           }
-          await new Promise(r => setTimeout(r, 220));
           ttftMs = Math.round(performance.now() - tStart);
-          setAgentMood('speaking');
-
-          if (state.config.streaming) {
-            const chunks = sim.content.match(/.{1,18}/gs) || [sim.content];
-            for (let i = 0; i < chunks.length; i++) {
-              if (streamCancelFlag) break;
-              asstMsg.content += chunks[i];
-              renderChat();
-              await new Promise(r => setTimeout(r, 16));
-            }
-          } else {
-            asstMsg.content = sim.content;
-          }
+          asstMsg.content = sim.content;
+          asstMsg.pzLocal = true;
         }
       } catch (err) {
         const pzErrMsg = String(err && err.message || '');
@@ -6998,13 +6638,18 @@ ${mmd}
               ? 'Semua provider di combo ini sedang gagal / habis kuota. Coba combo lain (mis. **best-fast**) atau cek status provider di dashboard 9Router, lalu kirim ulang.'
               : 'Cek model / combo, URL endpoint, dan API key di tab **Providers & Deploy**, lalu klik **Test Ping**.';
         asstMsg.content = `Koneksi **${state.config.provider.toUpperCase()}** tertahan:\n\n> ${pzErrMsg}\n\n${pzHint}`;
+        asstMsg.pzLocal = true;
         showToast('Endpoint belum dapat diakses', 'error');
       } finally {
-        const totalSec = Math.max(0.15, (performance.now() - tStart) / 1000);
+        const totalSec = Math.max(0.001, (performance.now() - tStart) / 1000);
         const tokens = estimateTokens(asstMsg.content);
         asstMsg.streaming = false;
-        asstMsg.telemetry = { ttftMs: ttftMs || Math.round(totalSec * 1000), tokens, tps: Math.round(tokens / totalSec) };
-        recordTelemetry('Chat', asstMsg.model || state.config.activeModel, asstMsg.telemetry.ttftMs, tokens, asstMsg.telemetry.tps);
+        if (asstMsg.pzLocal) {
+          asstMsg.telemetry = null; // no model ran: there is no TTFT or tok/s to report
+        } else {
+          asstMsg.telemetry = { ttftMs: ttftMs || Math.round(totalSec * 1000), tokens, tps: Math.round(tokens / totalSec) };
+          recordTelemetry('Chat', asstMsg.model || state.config.activeModel, asstMsg.telemetry.ttftMs, tokens, asstMsg.telemetry.tps);
+        }
         isStreaming = false;
         document.getElementById('stop-stream-btn').classList.add('hidden');
         document.getElementById('send-btn').classList.remove('hidden');
@@ -7210,8 +6855,8 @@ ${mmd}
       document.getElementById('nav-mode-badge').textContent = preset.badge;
       document.getElementById('picker-provider-label').textContent = preset.name.toUpperCase();
       document.getElementById('composer-endpoint-hint').textContent =
-        state.config.provider === 'simulator'
-          ? 'Provider: Built-in Simulator (Siap 9Router / Ollama / HTTPS)'
+        (window.pzAI && !window.pzAI.isConnected())
+          ? 'Provider: belum terhubung - gunakan Deteksi di atas kolom chat'
           : `Provider: ${preset.name} · ${state.config.activeModel}`;
 
       const menu = document.getElementById('model-picker-options');
@@ -7276,7 +6921,7 @@ ${mmd}
       document.getElementById('cfg-ctx-limit').value = state.config.contextLimit || 128000;
       document.getElementById('cfg-release-ver').value = state.config.releaseVersion || 'v1.0.0-rc1';
 
-      document.getElementById('provider-preset-grid').innerHTML = getAllProviders().map(p => {
+      document.getElementById('provider-preset-grid').innerHTML = getAllProviders().filter(p => p.id !== 'none').map(p => {
         const active = p.id === state.config.provider;
         return `
           <button data-select-provider="${p.id}" class="p-2.5 border font-mono text-left transition-all ${
@@ -7337,9 +6982,10 @@ ${mmd}
       const pA = document.getElementById('arena-persona-a');
       const pB = document.getElementById('arena-persona-b');
       if (!mA || !mB) return;
-      const prevA = mA.value || state.models[0].id;
-      const prevB = mB.value || (state.models[1] ? state.models[1].id : state.models[0].id);
-      const modelOpts = state.models.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.id)}</option>`).join('');
+      const pzArenaModels = state.models.length ? state.models : [{ id: state.config.activeModel || '' }];
+      const prevA = mA.value || pzArenaModels[0].id;
+      const prevB = mB.value || (pzArenaModels[1] ? pzArenaModels[1].id : pzArenaModels[0].id);
+      const modelOpts = pzArenaModels.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.id || 'Belum ada model terhubung')}</option>`).join('');
       mA.innerHTML = modelOpts; mA.value = prevA;
       mB.innerHTML = modelOpts; mB.value = prevB;
       if (!pA.options.length) {
@@ -7369,19 +7015,14 @@ ${mmd}
         const calcRes = runCalcTool(prompt);
         const tools = calcRes ? [calcRes] : [];
         let content = '';
-        if (state.config.provider !== 'simulator' && (isRunningLocally() || !isLocalOrPlainHttp(state.config.endpointUrl))) {
-          try {
-            const res = await callLiveHttpsModel([
-              { role: 'system', content: buildEffectiveSystemPrompt(persona.prompt) },
-              { role: 'user', content: prompt }
-            ], null, modelId);
-            content = res.content || '';
-          } catch (e) { content = 'ERROR: ' + e.message; }
-        } else {
-          await new Promise(r => setTimeout(r, 140 + Math.random() * 140));
-          content = generateSimulatedReply(prompt, [], tools, modelId).content;
-        }
-        const ms = Math.max(60, Math.round(performance.now() - t0));
+        try {
+          const res = await window.pzAI.complete([
+            { role: 'system', content: buildEffectiveSystemPrompt(persona.prompt) },
+            { role: 'user', content: prompt }
+          ], { model: modelId });
+          content = res.content || '';
+        } catch (e) { content = 'ERROR: ' + e.message; }
+        const ms = Math.max(1, Math.round(performance.now() - t0));
         const tok = estimateTokens(content);
         const tps = Math.round(tok / (ms / 1000));
         recordTelemetry('Arena', modelId, ms, tok, tps);
@@ -7439,19 +7080,14 @@ ${mmd}
       let out = '';
       const calcRes = runCalcTool(ev.prompt);
       const tools = calcRes ? [calcRes] : [];
-      if (state.config.provider !== 'simulator' && (isRunningLocally() || !isLocalOrPlainHttp(state.config.endpointUrl))) {
-        try {
-          const evalRes = await callLiveHttpsModel([
-            { role: 'system', content: buildEffectiveSystemPrompt() },
-            { role: 'user', content: ev.prompt }
-          ]);
-          out = evalRes.content || '';
-        } catch (e) { out = 'ERROR: ' + e.message; }
-      } else {
-        await new Promise(r => setTimeout(r, 150 + Math.random() * 120));
-        out = generateSimulatedReply(ev.prompt, [], tools).content;
-      }
-      const ms = Math.max(80, Math.round(performance.now() - t0));
+      try {
+        const evalRes = await window.pzAI.complete([
+          { role: 'system', content: buildEffectiveSystemPrompt() },
+          { role: 'user', content: ev.prompt }
+        ]);
+        out = evalRes.content || '';
+      } catch (e) { out = 'ERROR: ' + e.message; }
+      const ms = Math.max(1, Math.round(performance.now() - t0));
       const tok = estimateTokens(out);
       ev.lastOutput = out;
       ev.latencyMs = ms;
@@ -8070,7 +7706,7 @@ ${mmd}
             if (ag) {
               state.activeAgentId = ag.id;
               state.config.activeModel = ag.model || state.config.activeModel;
-              showToast(`Agent "${ag.name}" aktif (${ag.model})`);
+              showToast(`Agent "${ag.name}" aktif (${ag.model || state.config.activeModel || 'model aktif'})`);
             }
           }
           safeSave(state); renderHubDrawer(); renderModelPicker(); setAgentMood('idle'); updateContextMeter();
@@ -8729,6 +8365,7 @@ ${mmd}
         state.config.fallbackChain = p.fallback || p.defaultModel;
         state.config.apiKey = (state.config.providerKeys && state.config.providerKeys[p.id]) || '';
         safeSave(state); renderModelConfigView(); renderModelPicker(); showToast(`Provider diatur ke ${p.name}`);
+        if (window.pzAI) window.pzAI.onProviderSelected(p);
       });
 
       async function probeModelsEndpoint(ep, doSync) {
@@ -8759,13 +8396,11 @@ ${mmd}
           if (!doSync) { showToast(`Koneksi OK (${ms}ms) · ${arr.length} model/combo terdeteksi`); return; }
           if (arr.length) {
             let added = 0;
-            arr.slice(0, 24).forEach(item => {
-              const id = item.id || item.name;
-              if (id && !state.models.some(m => m.id === id)) {
-                state.models.push({ id, label: id, tag: state.config.provider.toUpperCase(), ctx: 128000, desc: 'Tersinkron dari /v1/models' });
-                added++;
-              }
-            });
+            added = window.pzAI ? window.pzAI.mergeModels(arr, state.config.provider) : 0;
+            if (!state.config.activeModel && window.pzAI) {
+              const pzRanked = window.pzAI.rankModels({ id: state.config.provider, models: arr });
+              if (pzRanked[0]) { state.config.activeModel = pzRanked[0]; document.getElementById('cfg-model-id').value = pzRanked[0]; }
+            }
             safeSave(state); renderModelPicker();
             showToast(`Sync OK (${ms}ms): ${arr.length} model ditemukan, ${added} baru ditambahkan`);
           } else {
@@ -8786,7 +8421,7 @@ ${mmd}
       document.getElementById('sync-models-btn').addEventListener('click', () => probeModelsEndpoint(document.getElementById('cfg-endpoint').value.trim(), true));
 
       document.getElementById('save-model-cfg-btn').addEventListener('click', () => {
-        state.config.activeModel = document.getElementById('cfg-model-id').value.trim() || 'pilus-1.5-pro';
+        state.config.activeModel = document.getElementById('cfg-model-id').value.trim() || '';
         const curMod = state.models.find(m => m.id === state.config.activeModel);
         if (curMod && document.getElementById('cfg-model-voice')) curMod.voice = !!document.getElementById('cfg-model-voice').checked;
         state.config.endpointUrl = document.getElementById('cfg-endpoint').value.trim();
@@ -8797,6 +8432,7 @@ ${mmd}
         state.config.releaseVersion = document.getElementById('cfg-release-ver').value.trim() || 'v1.0.0-rc1';
         safeSave(state); renderModelPicker(); renderModelConfigView(); updateContextMeter();
         showToast('Konfigurasi provider tersimpan');
+        if (window.pzAI) window.pzAI.afterSave();
       });
 
       document.getElementById('add-custom-model-btn').addEventListener('click', () => {
@@ -8978,7 +8614,7 @@ ${mmd}
           pushRemoteLog('TG', 'Telegram Listener dihentikan', 'OK');
           showToast('Telegram Listener dihentikan');
         } else {
-          if (!state.remote.tgToken) { showToast('Isi Telegram Bot Token terlebih dahulu (atau gunakan tombol Simulasikan)', 'error'); return; }
+          if (!state.remote.tgToken) { showToast('Isi Telegram Bot Token terlebih dahulu (atau jalankan perintah langsung di aplikasi)', 'error'); return; }
           tgPollingActive = true;
           updateTgStatusUI();
           pushRemoteLog('TG', `Listener aktif setiap ${state.remote.tgPollSec} detik`, 'OK');
@@ -8992,8 +8628,8 @@ ${mmd}
         const inp = document.getElementById('tg-sim-input');
         const cmd = inp.value.trim();
         if (!cmd) return;
-        await handleIncomingRemoteCommand(cmd, 'TG-SIM');
-        showToast('Perintah simulasi Telegram dieksekusi');
+        await handleIncomingRemoteCommand(cmd, 'LOKAL');
+        showToast('Perintah remote dijalankan di aplikasi ini');
       });
 
       document.getElementById('remote-base-url').addEventListener('input', (e) => {
@@ -9003,11 +8639,12 @@ ${mmd}
       });
 
       document.getElementById('qr-regen-token-btn').addEventListener('click', () => {
-        state.remote.pairToken = 'PZ-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+        state.remote.pairToken = ('PZ-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase());
         safeSave(state);
         renderRemoteQR();
-        pushRemoteLog('QR', `Token pairing diperbarui: ${state.remote.pairToken}`, 'OK');
-        showToast(`Token baru: ${state.remote.pairToken}`);
+        if (window.pzRemote) window.pzRemote.tokenChanged();
+        pushRemoteLog('QR', `Token pairing baru (...${state.remote.pairToken.slice(-4)}); HP yang lama harus scan ulang QR`, 'OK');
+        showToast('Token pairing baru dibuat. HP yang sudah terhubung harus scan ulang QR.');
       });
 
       document.getElementById('qr-copy-link-btn').addEventListener('click', () => {
@@ -9261,7 +8898,7 @@ ${mmd}
       const box = document.getElementById('remote-activity-log');
       if (!box) return;
       if (!state.remote.logs.length) {
-        box.innerHTML = '<div class="text-inkMuted text-center py-4">Belum ada aktivitas remote. Uji perintah simulasi atau aktifkan Telegram Listener.</div>';
+        box.innerHTML = '<div class="text-inkMuted text-center py-4">Belum ada aktivitas remote. Jalankan perintah lokal atau aktifkan Telegram Listener.</div>';
         return;
       }
       box.innerHTML = state.remote.logs.map(l => `
@@ -9284,7 +8921,7 @@ ${mmd}
         if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
           base = window.location.origin + window.location.pathname;
         } else {
-          base = 'http://192.168.1.10:3099/';
+          return ''; // desktop: desktop/remote-lan.js builds the real LAN link
         }
       }
       const sep = base.includes('?') ? '&' : '?';
@@ -9317,7 +8954,8 @@ ${mmd}
           return;
         } catch (e) {}
       }
-      // Deterministic offline visual fallback matrix when CDN unavailable
+      box.innerHTML = '<div class="px-3 text-center font-mono text-[10px] uppercase text-inkMuted">Pustaka QR tidak termuat</div>';
+      return;
       let hash = 2166136261;
       for (let i = 0; i < directUrl.length; i++) { hash ^= directUrl.charCodeAt(i); hash = Math.imul(hash, 16777619); }
       const n = 21, cell = 148 / n;
@@ -9442,7 +9080,7 @@ ${mmd}
       if (enabled) {
         switchView('chat');
         closeAllRightDrawers();
-        showToast(`Mode Remote Chat aktif (Pair: ${state.remote.pairToken})`);
+        showToast('Mode Remote Chat aktif');
       } else {
         showToast('Kembali ke PILUZERO Agent Studio');
       }
@@ -9500,7 +9138,7 @@ ${mmd}
       'Langsung tampil di panel Live Preview & bisa di-edit.': ['Opens in Live Preview & editable.', 'ライブプレビューで即時編集可能。', '라이브 미리보기에서 바로 편집.', '直接在实时预览中展示并编辑。', 'Se abre en Vista Previa editable.', 'Aperçu en direct et modifiable.', 'Direkt in Live-Vorschau bearbeitbar.', 'يظهر مباشرة للمعاينة والتعديل.', 'Abre na Prévia ao Vivo editável.', 'Открывается в живом превью.', 'Terus dipapar & boleh disunting.'],
       'Eksekusi Kode JS via /run': ['Run JS Code via /run', '/run でJS実行', '/run JS 코드 실행', '通过 /run 运行 JS', 'Ejecutar JS con /run', 'Exécuter JS via /run', 'JS-Code via /run ausführen', 'تشغيل JS عبر /run', 'Executar JS via /run', 'Запуск JS через /run', 'Jalankan JS via /run'],
       'Menjalankan JavaScript lokal & menangkap output langsung.': ['Runs local JS & captures output.', 'ローカルJSを実行し出力を取得。', '로컬 JS 실행 및 결과 표시.', '本地运行 JS 并捕获输出。', 'Ejecuta JS local con salida.', 'Exécute JS localement.', 'Führt lokales JS direkt aus.', 'يشغل جافاسكربت محلياً.', 'Executa JS local com saída.', 'Локальный запуск JS.', 'Jalankan JS tempatan segera.'],
-      'Konversi 15 kW ke HP Instan': ['Instant 15 kW to HP Conversion', '15 kW を HP に即時変換', '15 kW → HP 즉시 변환', '即时 15 kW 转 HP', 'Convertir 15 kW a HP', 'Convertir 15 kW en HP', '15 kW sofort in PS umrechnen', 'تحويل 15 kW إلى HP فوراً', 'Converter 15 kW para HP', 'Конвертировать 15 кВт в л.с.', 'Tukar 15 kW ke HP Segera'],
+      'Konversi 15 kW ke HP Instan': ['Instant 15 kW to HP Conversion', '15 kW を HP に即時変換', '15 kW를 HP로 즉시 변환', '即时 15 kW 转 HP', 'Convertir 15 kW a HP', 'Convertir 15 kW en HP', '15 kW sofort in PS umrechnen', 'تحويل 15 kW إلى HP فوراً', 'Converter 15 kW para HP', 'Конвертировать 15 кВт в л.с.', 'Tukar 15 kW ke HP Segera'],
       'Mendukung daya, suhu, data, panjang, dan energi.': ['Supports power, temp, data & energy.', '電力・温度・データ・長さ対応。', '전력, 온도, 데이터, 에너지 지원.', '支持功率、温度、数据与能量。', 'Soporta potencia, datos y energía.', 'Puissance, temp, données, énergie.', 'Leistung, Temp, Daten & Energie.', 'يدعم الطاقة والحرارة والبيانات.', 'Suporta potência, dados e energia.', 'Мощность, температура, данные.', 'Menyokong kuasa, suhu & data.'],
       'Hitung SHA-256 via /hash': ['Compute SHA-256 via /hash', '/hash でSHA-256計算', '/hash SHA-256 계산', '通过 /hash 计算 SHA-256', 'Calcular SHA-256 con /hash', 'Calculer SHA-256 via /hash', 'SHA-256 via /hash berechnen', 'حساب SHA-256 عبر /hash', 'Calcular SHA-256 via /hash', 'Вычислить SHA-256 (/hash)', 'Kira SHA-256 via /hash'],
       'Web Crypto digest asli langsung di ruang percakapan.': ['Native Web Crypto digest in chat.', 'チャット内でWeb Crypto計算。', '채팅에서 바로 Web Crypto 해시.', '在对话中原生计算摘要。', 'Hash Web Crypto nativo en chat.', 'Empreinte Web Crypto native.', 'Nativer Web-Crypto-Hash im Chat.', 'تشفير Web Crypto مباشر في الدردشة.', 'Digest Web Crypto nativo no chat.', 'Нативный Web Crypto хэш.', 'Cerna Web Crypto asli di chat.'],
@@ -9531,7 +9169,7 @@ ${mmd}
       'Cari di HuggingFace Hub': ['Search HuggingFace Hub', 'HuggingFace検索', 'HuggingFace 검색', '搜索 HuggingFace', 'Buscar HuggingFace', 'Chercher HF Hub', 'HuggingFace suchen', 'بحث HuggingFace', 'Buscar HuggingFace', 'Поиск HuggingFace', 'Cari di HuggingFace'],
       'Jalankan Misi': ['Run Mission', 'ミッション実行', '미션 실행', '执行任务', 'Ejecutar Misión', 'Lancer Mission', 'Mission starten', 'تشغيل المهمة', 'Executar Missão', 'Запустить', 'Jalankan Misi'],
       'Buat Plan': ['Create Plan', '計画作成', '계획 생성', '生成计划', 'Crear Plan', 'Créer Plan', 'Plan erstellen', 'إنشاء خطة', 'Criar Plano', 'Создать план', 'Bina Pelan'],
-      'Kirim ke Sang Penjaga →': ['Send to Sang Penjaga →', 'Sang Penjagaへ送信 →', 'Sang Penjaga로 전송 →', '发送给 Sang Penjaga →', 'Enviar a Sang Penjaga →', 'Envoyer →', 'An Sang Penjaga →', 'إرسال إلى Sang Penjaga ←', 'Enviar →', 'Отправить →', 'Hantar ke Sang Penjaga →'],
+      'Kirim ke Sang Penjaga': ['Send to Sang Penjaga', 'Sang Penjagaへ送信', 'Sang Penjaga로 전송', '发送给 Sang Penjaga', 'Enviar a Sang Penjaga', 'Envoyer', 'An Sang Penjaga', 'إرسال إلى Sang Penjaga', 'Enviar', 'Отправить', 'Hantar ke Sang Penjaga'],
       'Enter kirim · Shift+Enter baris baru · / slash · Ctrl+K': ['Enter send · Shift+Enter newline · / slash · Ctrl+K', 'Enter 送信 · Shift+Enter 改行 · / コマンド · Ctrl+K', 'Enter 전송 · Shift+Enter 줄바꿈 · / 명령 · Ctrl+K', 'Enter 发送 · Shift+Enter 换行 · / 命令 · Ctrl+K', 'Enter enviar · Shift+Enter salto · / comandos · Ctrl+K', 'Entrée envoyer · Maj+Entrée ligne · / commandes · Ctrl+K', 'Enter senden · Shift+Enter Zeile · / Befehle · Strg+K', 'Enter للإرسال · Shift+Enter سطر جديد · / أوامر · Ctrl+K', 'Enter enviar · Shift+Enter linha · / comandos · Ctrl+K', 'Enter отправка · Shift+Enter перенос · / команды · Ctrl+K', 'Enter hantar · Shift+Enter baris baru · / slash · Ctrl+K']
     };
 
@@ -9797,17 +9435,17 @@ ${mmd}
       if (closeBtn) closeBtn.addEventListener('click', () => { modal.classList.add('hidden'); modal.classList.remove('flex'); });
       modal.addEventListener('click', (e) => { if (e.target === modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); } });
 
-      document.getElementById('sketch-send-btn').addEventListener('click', () => {
+      document.getElementById('sketch-send-btn').addEventListener('click', async () => {
         const mode = document.getElementById('sketch-mode-select').value;
         const note = document.getElementById('sketch-note-input').value.trim();
         const dataUrl = canvas.toDataURL('image/png');
         const fname = `sketch_${mode}_${Date.now().toString().slice(-4)}.png`;
         attachedFiles.push({
           name: fname,
-          content: `[Whiteboard Sketch PNG · mode=${mode} · strokes=${sketchState.shapes.length} · labels=${sketchState.labels.join(', ') || 'none'}]`,
+          content: window.pzAI ? window.pzAI.describeSketch(canvas, mode) : `[Whiteboard Sketch PNG · mode=${mode}]`,
           isImage: true,
           dataUrl,
-          vision: { width: canvas.width, height: canvas.height, sceneHint: `Whiteboard sketch (${mode})`, brightnessPct: 92, contrast: 'High', dominantColors: ['#FAF5EC', sketchState.color], brightestRegion: 'Canvas Paper', darkestRegion: 'Ink Strokes' }
+          vision: await analyzeImageDataUrl(dataUrl, fname)
         });
         renderAttachments();
         modal.classList.add('hidden');
@@ -10068,6 +9706,7 @@ ${mmd}
     }
 
     function selectBestModelForPhase(phaseId, goal) {
+      if (window.pzAI) return window.pzAI.modelForPhase(phaseId, goal);
       const models = (state && Array.isArray(state.models) && state.models.length) ? state.models.map(m => m.id) : [state.config.activeModel];
       const active = (state.config.provider === 'webgpu' && localAiState && localAiState.loadedModelId)
         ? localAiState.loadedModelId
@@ -10102,7 +9741,7 @@ ${mmd}
       wrap.innerHTML = orchState.steps.map((st, idx) => {
         const stCls = st.status === 'VERIFIED'
           ? 'bg-ink text-[#39FF14] border-ink'
-          : (st.status === 'RUNNING' ? 'bg-rust text-surface border-ink' : 'bg-surfaceAlt text-inkMuted border-borderCol');
+          : (st.status === 'RUNNING' ? 'bg-rust text-surface border-ink' : (st.status === 'FAILED' ? 'bg-surface text-rust border-rust' : 'bg-surfaceAlt text-inkMuted border-borderCol'));
         return `
           <div class="p-2.5 border ${st.status === 'RUNNING' ? 'border-ink bg-surfaceAlt shadow-[2px_2px_0_var(--rust)]' : 'border-borderCol bg-paper'} space-y-1">
             <div class="flex items-center justify-between gap-2 font-mono text-[10px]">
@@ -10181,6 +9820,8 @@ ${mmd}
 
       orchState.running = true;
       orchState.cancelled = false;
+      orchState.failed = false;
+      orchState.qaFailed = false;
       document.getElementById('orch-run-btn').classList.add('hidden');
       document.getElementById('orch-stop-btn').classList.remove('hidden');
       document.getElementById('orch-walkthrough-box').classList.add('hidden');
@@ -10199,46 +9840,21 @@ ${mmd}
           document.getElementById('orch-phase-badge').textContent = `PHASE ${i + 1}/4`;
           appendOrchLog(st.agent.toUpperCase(), `Menjalankan tahap 0${i + 1} (Auto-Model: ${st.model}): ${st.title}...`, '#F59E0B');
 
-          let stepOut = '';
-          if (state.config.provider === 'webgpu' && localAiState.engine && i === 2) {
-            const resp = await localAiState.engine.chat.completions.create({
-              messages: [
-                { role: 'system', content: buildEffectiveSystemPrompt(null, null, goal) },
-                { role: 'user', content: `Tahap ${st.title} untuk misi: ${goal}` }
-              ],
-              max_tokens: 700,
-              temperature: state.config.temperature
-            });
-            stepOut = (resp.choices && resp.choices[0] && resp.choices[0].message && resp.choices[0].message.content) || '';
-          } else if (state.config.provider !== 'simulator' && state.config.provider !== 'webgpu' && i === 2) {
-            try {
-              const live = await callLiveHttpsModel([
-                { role: 'system', content: buildEffectiveSystemPrompt(null, null, goal) },
-                { role: 'user', content: `Eksekusi tahap ${st.title} secara ringkas dan lengkap untuk misi: ${goal}` }
-              ], null, st.model);
-              stepOut = live.content || '';
-            } catch (_) {
-              stepOut = generateSimulatedReply(goal, [], [], st.model).content;
-            }
-          } else {
-            await new Promise(r => setTimeout(r, 380));
-            if (i === 0) {
-              const sks = matchRelevantSkillsForPrompt(goal).map(s => s.name);
-              const rags = retrieveRagChunks(goal, 2);
-              stepOut = `Skill terpasang otomatis: ${sks.length ? sks.join(', ') : 'General Architect'}. Referensi RAG Vault: ${rags.length} chunk.`;
-            } else if (i === 1) {
-              stepOut = `Topologi 4-lapisan disusun: Input/Sensor -> Processing/AI Engine -> Verifikasi QA -> Output Artifact.`;
-            } else if (i === 2) {
-              stepOut = generateSimulatedReply(goal, [], [], st.model).content;
-            } else {
-              stepOut = `Verification Gate LULUS: struktur deliverable valid, tidak ada placeholder, siap dibuka di Live Artifact atau diteruskan ke Agent Chat.`;
-            }
+          const pzStep = await window.pzAI.orchestratorStep(i, st, goal, outputs);
+          if (orchState.cancelled) break;
+          const stepOut = pzStep.text || '';
+          if (pzStep.failed) {
+            st.status = 'FAILED';
+            renderOrchSteps();
+            appendOrchLog('GAGAL', pzStep.reason, '#B04125');
+            orchState.failed = true;
+            orchState.cancelled = true;
+            break;
           }
-
           outputs.push({ title: st.title, agent: st.agent, text: stepOut });
-          st.status = 'VERIFIED';
+          st.status = pzStep.verdict === 'fail' ? 'FAILED' : 'VERIFIED';
           renderOrchSteps();
-          appendOrchLog('VERIFIED', `Tahap 0${i + 1} selesai (${((performance.now() - t0) / 1000).toFixed(1)}s).`, '#39FF14');
+          appendOrchLog(pzStep.verdict === 'fail' ? 'QA GAGAL' : 'VERIFIED', `Tahap 0${i + 1} selesai (${((performance.now() - t0) / 1000).toFixed(1)}s).`, '#39FF14');
           const elLbl = document.getElementById('orch-elapsed-label');
           if (elLbl) elLbl.textContent = `${((performance.now() - t0) / 1000).toFixed(1)}s`;
         }
@@ -10256,13 +9872,14 @@ ${mmd}
           registerArtifactsFromContent(buildText, 'Orchestrator: ' + goal.slice(0, 28));
           document.getElementById('orch-open-artifact-btn').classList.remove('hidden');
           document.getElementById('orch-send-chat-btn').classList.remove('hidden');
-          document.getElementById('orch-phase-badge').textContent = 'MISSION COMPLETE';
-          appendOrchLog('DONE', 'Seluruh tahap misi berhasil diverifikasi. Walkthrough & Artifact siap!', '#39FF14');
+          document.getElementById('orch-phase-badge').textContent = orchState.qaFailed ? 'QA: PERLU PERBAIKAN' : 'MISSION COMPLETE';
+          appendOrchLog(orchState.qaFailed ? 'QA' : 'DONE', orchState.qaFailed ? 'Misi selesai, tetapi Verification Gate menemukan masalah - lihat catatan QA di walkthrough.' : 'Seluruh tahap lulus verifikasi. Walkthrough & Artifact siap!', orchState.qaFailed ? '#B04125' : '#39FF14');
           playChime('done');
           setAgentMood('happy', 1800);
         } else {
-          document.getElementById('orch-phase-badge').textContent = 'STOPPED';
-          appendOrchLog('STOPPED', 'Eksekusi misi dihentikan pengguna.', '#B04125');
+          document.getElementById('orch-phase-badge').textContent = orchState.failed ? 'MISSION FAILED' : 'STOPPED';
+          if (!orchState.failed) appendOrchLog('STOPPED', 'Eksekusi misi dihentikan pengguna.', '#B04125');
+          setAgentMood('idle');
         }
       } finally {
         orchState.running = false;
@@ -10484,7 +10101,7 @@ ${mmd}
         });
       };
       bindPerm('perm-fs-toggle', 'fileSystem', 'Akses File & Folder');
-      bindPerm('perm-ext-browser-toggle', 'externalBrowser', 'Browser Eksternal');
+      bindPerm('perm-ext-browser-toggle', 'externalBrowser', 'Browser & Internet');
       bindPerm('perm-device-toggle', 'deviceControl', 'Operasi & Kontrol Device');
 
       // 2. Compact Dropdown Mode Selector (Tanya / Auto / Turbo)
@@ -11127,6 +10744,11 @@ ${mmd}
           pzIntroState.appReady = true;
           pzIntroState.targetProgress = 100;
           pzIntroState.stageText = 'PILUZERO STUDIO SIAP!';
+          const pzReadyAt = Date.now();
+          const pzIntroGuard = setInterval(() => {
+            if (!pzIntroState.active) { clearInterval(pzIntroGuard); return; }
+            if (document.visibilityState === 'hidden' || Date.now() - pzReadyAt > 9000) { clearInterval(pzIntroGuard); finishPzIntro(); }
+          }, 400);
         })();
       } else {
         pzIntroState.targetProgress = 100;
@@ -11371,7 +10993,15 @@ ${mmd}
       if (typeof lucide !== 'undefined') lucide.createIcons();
     });
   </script>
+  <script src="desktop/icons.js"></script>
   <script src="desktop/desktop-ui.js"></script>
   <script src="desktop/agent-tools.js"></script>
+  <script src="desktop/approval-ui.js"></script>
+  <script src="desktop/agent-ui.js"></script>
+  <script src="desktop/real-ai.js"></script>
+  <script src="desktop/remote-lan.js"></script>
+  <script src="desktop/voice.js"></script>
+  <script src="desktop/stream-render.js"></script>
+  <script src="desktop/layout-guard.js"></script>
 </body>
 </html>
