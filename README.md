@@ -44,6 +44,16 @@ untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berb
 Izin ditegakkan di *main process*, bukan hanya di UI. Path relatif mengacu ke `Documents\PILUZERO Workspace`.
 Perintah chat desktop: `/ls <folder>`, `/read <file>`, `/write <file> | <isi>`, `/cmd <perintah>`, `/launch <aplikasi|file|URL>`.
 
+**Agent Desktop (bahasa natural).** Saat memakai provider live (9Router, Ollama, API apa pun yang kompatibel OpenAI), AI bisa langsung melihat folder, membaca/menulis file, menjalankan perintah, dan membuka aplikasi. Contohnya: *"lihat isi folder Downloads-ku"* atau *"cek sisa ruang disk C"*. Hasil setiap alat tampil sebagai kartu di chat. Agent berjalan maksimal 8 langkah per pesan.
+
+Semua akses tetap mengikuti izin di **Params → Izin Akses Komputer** dan mode eksekusi:
+
+| Mode | Menulis file & menjalankan perintah | Membuka aplikasi |
+| --- | --- | --- |
+| **Tanya** | Minta konfirmasi dulu | Minta konfirmasi dulu |
+| **Auto** | Minta konfirmasi dulu | Langsung |
+| **Turbo** | Langsung | Langsung |
+
 ## Instalasi
 
 1. Buka **[GitHub Releases](https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/latest)**.

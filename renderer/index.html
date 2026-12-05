@@ -5393,7 +5393,15 @@ ${mmd}
         stream: wantStream
       };
 
-      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });
+      let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });
+      if (res.status === 400) {
+        const pzBadTxt = await res.clone().text().catch(() => '');
+        if (/temperature|top_p|max_tokens|unsupported|not supported/i.test(pzBadTxt)) {
+          delete body.temperature; delete body.top_p;
+          if (/max_tokens/i.test(pzBadTxt)) { body.max_completion_tokens = body.max_tokens; delete body.max_tokens; }
+          res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });
+        }
+      }
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
         const err = new Error(`HTTP ${res.status}: ${errText.slice(0, 180) || res.statusText}`);
@@ -5408,6 +5416,7 @@ ${mmd}
         let buffer = '';
         let fullContent = '';
         let fullReasoning = '';
+        let pzStreamErr = null;
 
         while (true) {
           const { value, done } = await reader.read();
@@ -5422,15 +5431,22 @@ ${mmd}
             if (payload === '[DONE]') continue;
             try {
               const evt = JSON.parse(payload);
+              if (evt && evt.error && !(evt.choices && evt.choices.length)) pzStreamErr = evt.error;
               const choice = evt.choices && evt.choices[0];
               const delta = choice && (choice.delta || choice.message);
               if (delta) {
                 if (delta.reasoning_content) fullReasoning += delta.reasoning_content;
+                else if (typeof delta.reasoning === 'string') fullReasoning += delta.reasoning;
                 if (delta.content) fullContent += delta.content;
                 onDelta({ content: fullContent, reasoning: fullReasoning });
               }
             } catch (e) {}
           }
+        }
+        if (pzStreamErr && !fullContent) {
+          const pzE = new Error('Stream error: ' + (typeof pzStreamErr === 'string' ? pzStreamErr : (pzStreamErr.message || JSON.stringify(pzStreamErr))).slice(0, 220));
+          pzE.status = Number(pzStreamErr.code || pzStreamErr.status) || 502;
+          throw pzE;
         }
         const parsed = parseThinkBlocks(fullContent);
         return { content: parsed.content || fullContent, reasoning: fullReasoning || parsed.reasoning, usedModel: modelName };
@@ -5439,7 +5455,12 @@ ${mmd}
       const data = await res.json();
       const msgObj = data.choices && data.choices[0] && data.choices[0].message;
       const rawContent = msgObj ? (msgObj.content || '') : (data.response || data.content || JSON.stringify(data, null, 2));
-      const rawReasoning = (msgObj && msgObj.reasoning_content) || '';
+      if (!msgObj && data && data.error) {
+        const pzE = new Error('API error: ' + (typeof data.error === 'string' ? data.error : (data.error.message || JSON.stringify(data.error))).slice(0, 220));
+        pzE.status = Number(data.error.code || data.error.status) || 502;
+        throw pzE;
+      }
+      const rawReasoning = (msgObj && (msgObj.reasoning_content || (typeof msgObj.reasoning === 'string' ? msgObj.reasoning : ''))) || '';
       const parsed = parseThinkBlocks(rawContent);
       const finalOut = { content: parsed.content || rawContent, reasoning: rawReasoning || parsed.reasoning, usedModel: (data.model || modelName) };
       if (typeof onDelta === 'function') onDelta(finalOut);
@@ -6910,7 +6931,7 @@ ${mmd}
           if (toolResults.length) {
             payload.push({ role: 'system', content: '[Local Tool Result - Verified]: ' + JSON.stringify(toolResults) });
           }
-          const liveRes = await callLiveHttpsModel(payload, (partial) => {
+          const liveRes = await (window.pzAgentTools ? (fn) => window.pzAgentTools.call(payload, asstMsg, fn) : (fn) => callLiveHttpsModel(payload, fn))((partial) => {
             if (!ttftMs) {
               ttftMs = Math.round(performance.now() - tStart);
               setAgentMood('speaking');
@@ -6951,7 +6972,9 @@ ${mmd}
           ? 'Server menolak autentikasi — isi **API Key / Token** provider ini di tab **Providers & Deploy** (untuk 9Router: buat key di dashboard 9Router), lalu klik **Simpan Konfigurasi**.'
           : /failed to fetch|ECONNREFUSED|ERR_CONNECTION|NetworkError|net::/i.test(pzErrMsg)
             ? 'Server tidak bisa dihubungi — pastikan 9Router / Ollama sedang berjalan dan URL + port di **Providers & Deploy** benar (9Router: `http://localhost:20128/v1`, Ollama: `http://localhost:11434/v1`), lalu klik **Test Ping**.'
-            : 'Cek model / combo, URL endpoint, dan API key di tab **Providers & Deploy**, lalu klik **Test Ping**.';
+            : /kosong|empty|stream error|api error|\b(429|5\d\d)\b|quota|rate.?limit|all (providers|models)|combo/i.test(pzErrMsg)
+              ? 'Semua provider di combo ini sedang gagal / habis kuota. Coba combo lain (mis. **best-fast**) atau cek status provider di dashboard 9Router, lalu kirim ulang.'
+              : 'Cek model / combo, URL endpoint, dan API key di tab **Providers & Deploy**, lalu klik **Test Ping**.';
         asstMsg.content = `Koneksi **${state.config.provider.toUpperCase()}** tertahan:\n\n> ${pzErrMsg}\n\n${pzHint}`;
         showToast('Endpoint belum dapat diakses', 'error');
       } finally {
@@ -11327,5 +11350,6 @@ ${mmd}
     });
   </script>
   <script src="desktop/desktop-ui.js"></script>
+  <script src="desktop/agent-tools.js"></script>
 </body>
 </html>

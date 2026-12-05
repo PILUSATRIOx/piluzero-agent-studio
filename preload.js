@@ -19,7 +19,7 @@ contextBridge.exposeInMainWorld('piluzeroDesktop', {
   // File system (requires PILUZERO_PERMISSIONS.fileSystem)
   listDir: (dirPath) => ipcRenderer.invoke('fs:listDir', dirPath),
   readFile: (filePath) => ipcRenderer.invoke('fs:readFile', filePath),
-  writeFile: (filePath, content) => ipcRenderer.invoke('fs:writeFile', filePath, content),
+  writeFile: (filePath, content, opts) => ipcRenderer.invoke('fs:writeFile', filePath, content, opts || null),
 
   // External browser (requires PILUZERO_PERMISSIONS.externalBrowser)
   openExternal: (url) => ipcRenderer.invoke('os:openExternal', url),

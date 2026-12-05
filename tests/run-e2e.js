@@ -36,7 +36,49 @@ function startMockRuntime() {
           return;
         }
         let wantStream = false;
-        try { wantStream = !!JSON.parse(body || '{}').stream; } catch (_) {}
+        let reqJson = {};
+        try { reqJson = JSON.parse(body || '{}'); wantStream = !!reqJson.stream; } catch (_) {}
+        const sse = (deltas, tail) => {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+          for (const d of deltas) res.write('data: ' + JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: reqJson.model, choices: [{ index: 0, delta: d }] }) + '\n\n');
+          if (tail) res.write('data: ' + JSON.stringify(tail) + '\n\n');
+          res.end('data: [DONE]\n\n');
+        };
+        const msgs = Array.isArray(reqJson.messages) ? reqJson.messages : [];
+        const allText = msgs.map((m) => String(m.content || '')).join('\n');
+        // Agent model: asks for real computer tools, then answers from their results.
+        if (reqJson.model === 'mock-agent') {
+          const rounds = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || ''))).length;
+          const dir = (allText.match(/PROBE_DIR=(\S+)/) || [])[1] || '.';
+          const hasTools = /\[PILUZERO DESKTOP AGENT/.test(String((msgs[0] || {}).content || ''));
+          let out;
+          if (!hasTools) out = 'Maaf, saya tidak punya akses ke komputer Anda.';
+          else if (rounds === 0) out = `Saya cek foldernya dulu.\n<pz_ls path="${dir}"/>\n<pz_read path="${dir}\\probe.txt"/>`;
+          else if (rounds === 1) out = '<pz_cmd>echo PZ_AGENT_CMD_OK</pz_cmd>';
+          else {
+            const lastTool = msgs.filter((m) => m.role === 'user').map((m) => String(m.content)).join('\n');
+            const sawFile = /probe\.txt/.test(lastTool) && /ISI-RAHASIA-PROBE/.test(lastTool);
+            const sawCmd = /PZ_AGENT_CMD_OK/.test(lastTool);
+            out = `AGENT-FINAL file=${sawFile} cmd=${sawCmd}`;
+          }
+          if (wantStream) return sse(out.match(/[\s\S]{1,7}/g).map((c) => ({ content: c })));
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: out } }] }));
+          return;
+        }
+        // Reasoning model like best-reasoning: rejects sampling params, streams reasoning first.
+        if (reqJson.model === 'mock-reasoning') {
+          if (reqJson.temperature !== undefined || reqJson.top_p !== undefined) {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: { message: "Unsupported parameter: 'temperature' is not supported with this model.", type: 'invalid_request_error' } }));
+            return;
+          }
+          return sse([{ reasoning: 'Menimbang ' }, { reasoning: 'pertanyaan.' }, { content: 'REASONING-OK ' }, { content: 'jawaban akhir' }]);
+        }
+        // Combo whose providers all fail mid-stream.
+        if (reqJson.model === 'mock-comboerr') {
+          return sse([], { error: { message: 'All providers in combo failed', code: 503 } });
+        }
         if (wantStream) {
           res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
           for (const piece of ['MOCK-OK ', 'dari ', 'runtime lokal']) {
@@ -329,6 +371,55 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await ev((keep) => { state.config = keep; safeSave(state); renderModelPicker(); }, prev);
     assert(/MOCK-OK dari runtime lokal/.test(r), 'reply: ' + String(r).slice(0, 200));
     return 'balasan streaming dari runtime lokal diterima';
+  });
+  const withProvider = async (model, fn) => {
+    const prev = await ev(([port, m]) => {
+      const keep = JSON.parse(JSON.stringify(state.config));
+      state.config.provider = '9router';
+      state.config.endpointUrl = `http://localhost:${port}/v1`;
+      state.config.activeModel = m;
+      state.config.fallbackChain = '';
+      state.config.streaming = true;
+      safeSave(state);
+      switchView('chat');
+      return keep;
+    }, [mockPort, model]);
+    try { return await fn(); } finally { await ev((keep) => { state.config = keep; safeSave(state); renderModelPicker(); }, prev); }
+  };
+  const chatOnce = async (text, timeout) => {
+    const before = await ev(() => getActiveThread().messages.length);
+    await ev((t) => sendPrompt(t), text);
+    await win.waitForFunction((n) => getActiveThread().messages.length >= n + 2 && !isStreaming, before, { timeout: timeout || 30000 });
+    return ev(() => { const m = getActiveThread().messages.slice(-1)[0]; return { content: m.content, reasoning: m.reasoning, tools: (m.tools || []).map(t => t.tool) }; });
+  };
+  await check('04 Agent Desktop: AI mengakses folder, file & perintah komputer (bahasa natural)', async () => {
+    const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-agent-probe-'));
+    fs.writeFileSync(path.join(probeDir, 'probe.txt'), 'ISI-RAHASIA-PROBE');
+    await win.click('#exec-mode-btn'); await win.click('[data-exec-opt="turbo"]');
+    try {
+      const r = await withProvider('mock-agent', () => chatOnce(`tolong lihat isi folder ini di komputerku PROBE_DIR=${probeDir}`));
+      await shot('04-agent-desktop-tools');
+      assert(/AGENT-FINAL file=true cmd=true/.test(r.content), 'reply: ' + String(r.content).slice(0, 300));
+      assert(!/<pz_/.test(r.content), 'raw tool tags leaked into reply');
+      assert(['pc_list_folder', 'pc_read_file', 'pc_run_command'].every(t => r.tools.includes(t)), 'tools: ' + r.tools.join(','));
+      return 'ls + read + cmd dijalankan otomatis dari chat · ' + r.tools.join(', ');
+    } finally {
+      await win.click('#exec-mode-btn'); await win.click('[data-exec-opt="auto"]');
+      fs.rmSync(probeDir, { recursive: true, force: true });
+    }
+  });
+  await check('04 Model reasoning (best-reasoning): tolak temperature -> retry, jejak penalaran + jawaban', async () => {
+    const mark = consoleErrors.length;
+    const r = await withProvider('mock-reasoning', () => chatOnce('uji model reasoning'));
+    // The first, deliberately rejected request (HTTP 400) is logged by Chromium itself — expected here.
+    for (let i = consoleErrors.length - 1; i >= mark; i--) if (/status of 400/.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+    assert(/REASONING-OK jawaban akhir/.test(r.content), 'reply: ' + String(r.content).slice(0, 300));
+    return 'HTTP 400 temperature -> retry tanpa sampling params · konten diterima';
+  });
+  await check('04 Combo gagal di tengah stream -> pesan error jelas (bukan balasan kosong)', async () => {
+    const r = await withProvider('mock-comboerr', () => chatOnce('uji combo gagal'));
+    assert(/All providers in combo failed/.test(r.content) && /combo lain/.test(r.content), 'reply: ' + String(r.content).slice(0, 300));
+    return 'error stream ditampilkan + saran ganti combo';
   });
   await check('04 API Key terenkripsi (safeStorage/DPAPI) di disk lokal', async () => {
     const r = await ev(() => {

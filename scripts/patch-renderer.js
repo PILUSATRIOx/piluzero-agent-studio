@@ -384,8 +384,66 @@ patch('provider error hint',
   "          ? 'Server menolak autentikasi — isi **API Key / Token** provider ini di tab **Providers & Deploy** (untuk 9Router: buat key di dashboard 9Router), lalu klik **Simpan Konfigurasi**.'",
   '          : /failed to fetch|ECONNREFUSED|ERR_CONNECTION|NetworkError|net::/i.test(pzErrMsg)',
   "            ? 'Server tidak bisa dihubungi — pastikan 9Router / Ollama sedang berjalan dan URL + port di **Providers & Deploy** benar (9Router: `http://localhost:20128/v1`, Ollama: `http://localhost:11434/v1`), lalu klik **Test Ping**.'",
-  "            : 'Cek model / combo, URL endpoint, dan API key di tab **Providers & Deploy**, lalu klik **Test Ping**.';",
+  "            : /kosong|empty|stream error|api error|\\b(429|5\\d\\d)\\b|quota|rate.?limit|all (providers|models)|combo/i.test(pzErrMsg)",
+  "              ? 'Semua provider di combo ini sedang gagal / habis kuota. Coba combo lain (mis. **best-fast**) atau cek status provider di dashboard 9Router, lalu kirim ulang.'",
+  "              : 'Cek model / combo, URL endpoint, dan API key di tab **Providers & Deploy**, lalu klik **Test Ping**.';",
   '        asstMsg.content = `Koneksi **${state.config.provider.toUpperCase()}** tertahan:\\n\\n> ${pzErrMsg}\\n\\n${pzHint}`;'
+].join('\n'));
+
+// ---------------------------------------------------------------------------
+// 6b. Desktop Agent Tools: the live model gets real computer access (agent loop in
+//     desktop/agent-tools.js) + sturdier OpenAI-compatible parsing for reasoning combos.
+// ---------------------------------------------------------------------------
+patch('chat live call -> desktop agent loop',
+"          const liveRes = await callLiveHttpsModel(payload, (partial) => {",
+"          const liveRes = await (window.pzAgentTools ? (fn) => window.pzAgentTools.call(payload, asstMsg, fn) : (fn) => callLiveHttpsModel(payload, fn))((partial) => {");
+
+patch('retry without sampling params when a reasoning model rejects them',
+"      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });",
+[
+  "      let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });",
+  "      if (res.status === 400) {",
+  "        const pzBadTxt = await res.clone().text().catch(() => '');",
+  "        if (/temperature|top_p|max_tokens|unsupported|not supported/i.test(pzBadTxt)) {",
+  "          delete body.temperature; delete body.top_p;",
+  "          if (/max_tokens/i.test(pzBadTxt)) { body.max_completion_tokens = body.max_tokens; delete body.max_tokens; }",
+  "          res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });",
+  "        }",
+  "      }"
+].join('\n'));
+
+patch('SSE: track stream error events',
+"        let fullReasoning = '';",
+"        let fullReasoning = '';\n        let pzStreamErr = null;");
+
+patch('SSE: capture error payloads',
+"              const evt = JSON.parse(payload);",
+"              const evt = JSON.parse(payload);\n              if (evt && evt.error && !(evt.choices && evt.choices.length)) pzStreamErr = evt.error;");
+
+patch('SSE: accept delta.reasoning (OpenRouter / 9Router style)',
+"                if (delta.reasoning_content) fullReasoning += delta.reasoning_content;",
+"                if (delta.reasoning_content) fullReasoning += delta.reasoning_content;\n                else if (typeof delta.reasoning === 'string') fullReasoning += delta.reasoning;");
+
+patch('SSE: surface stream errors instead of an empty reply',
+"        const parsed = parseThinkBlocks(fullContent);",
+[
+  "        if (pzStreamErr && !fullContent) {",
+  "          const pzE = new Error('Stream error: ' + (typeof pzStreamErr === 'string' ? pzStreamErr : (pzStreamErr.message || JSON.stringify(pzStreamErr))).slice(0, 220));",
+  "          pzE.status = Number(pzStreamErr.code || pzStreamErr.status) || 502;",
+  "          throw pzE;",
+  "        }",
+  "        const parsed = parseThinkBlocks(fullContent);"
+].join('\n'));
+
+patch('non-stream: accept message.reasoning + error bodies',
+"      const rawReasoning = (msgObj && msgObj.reasoning_content) || '';",
+[
+  "      if (!msgObj && data && data.error) {",
+  "        const pzE = new Error('API error: ' + (typeof data.error === 'string' ? data.error : (data.error.message || JSON.stringify(data.error))).slice(0, 220));",
+  "        pzE.status = Number(data.error.code || data.error.status) || 502;",
+  "        throw pzE;",
+  "      }",
+  "      const rawReasoning = (msgObj && (msgObj.reasoning_content || (typeof msgObj.reasoning === 'string' ? msgObj.reasoning : ''))) || '';"
 ].join('\n'));
 
 // ---------------------------------------------------------------------------
@@ -393,6 +451,7 @@ patch('provider error hint',
 // ---------------------------------------------------------------------------
 patchEdge('desktop scripts before </body>', '</body>',
 `  <script src="desktop/desktop-ui.js"></script>
+  <script src="desktop/agent-tools.js"></script>
 </body>`, 'last');
 
 fs.writeFileSync(out, html);

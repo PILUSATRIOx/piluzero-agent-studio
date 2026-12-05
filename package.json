@@ -1,7 +1,7 @@
 {
   "name": "piluzero-agent-studio",
   "productName": "PILUZERO",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "PILUZERO — Sang Penjaga Agent Studio (Powered by Pilusatrio)",
   "main": "main.js",
   "author": "Pilusatrio",

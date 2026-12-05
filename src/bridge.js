@@ -33,6 +33,24 @@ function resolveUserPath(p) {
   return path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(workspaceDir(), raw);
 }
 
+function userPaths() {
+  const out = { workspace: workspaceDir() };
+  for (const k of ['home', 'desktop', 'documents', 'downloads', 'pictures', 'music', 'videos']) {
+    try { out[k] = app.getPath(k); } catch (_) {}
+  }
+  return out;
+}
+
+function listDrives() {
+  if (process.platform !== 'win32') return ['/'];
+  const out = [];
+  for (let c = 67; c <= 90; c++) { // C: .. Z:
+    const d = String.fromCharCode(c) + ':' + path.sep;
+    try { if (fs.existsSync(d)) out.push(d); } catch (_) {}
+  }
+  return out;
+}
+
 function requirePermission(key, label) {
   if (!policy.permissions[key]) {
     throw new Error(`Izin ${label} dinonaktifkan di Params -> Izin Akses Komputer.`);
@@ -90,7 +108,10 @@ function registerBridge(getWindow) {
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     packaged: app.isPackaged,
-    workspace: workspaceDir()
+    workspace: workspaceDir(),
+    user: require('os').userInfo().username,
+    paths: userPaths(),
+    drives: listDrives()
   }));
 
   // ---------------- File system ----------------
@@ -118,9 +139,15 @@ function registerBridge(getWindow) {
     return fsp.readFile(target, 'utf8');
   });
 
-  handle('fs:writeFile', async (filePath, content) => {
+  handle('fs:writeFile', async (filePath, content, opts) => {
     requirePermission('fileSystem', 'Akses File & Folder');
     const target = resolveUserPath(filePath);
+    if (opts && opts.confirm) {
+      const bytes = Buffer.byteLength(String(content == null ? '' : content));
+      const exists = fs.existsSync(target);
+      const ok = await confirmDevice('Sang Penjaga ingin menulis file:', `${target}\n${bytes} byte${exists ? ' — MENIMPA file yang sudah ada' : ' — file baru'}`, true);
+      if (!ok) return { ok: false, denied: true, path: target, error: 'Penulisan file ditolak oleh pengguna.' };
+    }
     await fsp.mkdir(path.dirname(target), { recursive: true });
     await fsp.writeFile(target, String(content == null ? '' : content), 'utf8');
     return { ok: true, path: target, bytes: Buffer.byteLength(String(content == null ? '' : content)) };
