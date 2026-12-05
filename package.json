@@ -1,0 +1,104 @@
+{
+  "name": "piluzero-agent-studio",
+  "productName": "PILUZERO",
+  "version": "1.0.0",
+  "description": "PILUZERO — Sang Penjaga Agent Studio (Powered by Pilusatrio)",
+  "main": "main.js",
+  "author": "Pilusatrio",
+  "license": "MIT",
+  "homepage": "https://pilusprofile.web.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PILUSATRIOx/piluzero-agent-studio.git"
+  },
+  "scripts": {
+    "start": "node node_modules/electron/cli.js .",
+    "sync:renderer": "node scripts/patch-renderer.js",
+    "build:vendor": "node scripts/copy-vendor.js",
+    "build:css": "node node_modules/tailwindcss/lib/cli.js -c tailwind.config.js -i renderer/assets/tailwind.src.css -o renderer/assets/tailwind.css --minify",
+    "build:icons": "node node_modules/electron/cli.js scripts/render-assets.js",
+    "prepare:assets": "npm run build:vendor && npm run build:css",
+    "dist": "npm run prepare:assets && node node_modules/electron-builder/cli.js --win --x64 --publish never",
+    "release": "npm run prepare:assets && node node_modules/electron-builder/cli.js --win --x64 --publish always",
+    "test": "node tests/run-e2e.js"
+  },
+  "dependencies": {
+    "electron-log": "^5.4.4",
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@fontsource/instrument-serif": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/jost": "^5.3.0",
+    "electron": "^39.8.10",
+    "electron-builder": "^26.18.0",
+    "lucide": "^0.460.0",
+    "mermaid": "^10.9.1",
+    "playwright-core": "^1.65.2",
+    "qrcode-generator": "^1.4.4",
+    "tailwindcss": "^3.4.17"
+  },
+  "allowScripts": {
+    "electron@39.8.10": true
+  },
+  "build": {
+    "appId": "com.pilusatrio.piluzero",
+    "productName": "PILUZERO",
+    "copyright": "Copyright © 2026 Pilusatrio",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "!renderer/assets/tailwind.src.css",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "executableName": "PILUZERO",
+      "artifactName": "PILUZERO-Setup-${version}.${ext}",
+      "legalTrademarks": "PILUZERO · Powered by Pilusatrio"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PILUZERO",
+      "uninstallDisplayName": "PILUZERO — Sang Penjaga Agent Studio",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "PILUZERO-Setup-${version}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "PILUSATRIOx",
+        "repo": "piluzero-agent-studio",
+        "releaseType": "release"
+      }
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+provider: github
+owner: PILUSATRIOx
+repo: piluzero-agent-studio
+updaterCacheDirName: piluzero-agent-studio-updater

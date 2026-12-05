@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+.env
+.env.*
+*.log
+npm-debug.log*
+test-results/
+tests/artifacts/
+build/preview-*.png
+.DS_Store
+Thumbs.db

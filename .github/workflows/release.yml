@@ -1,0 +1,56 @@
+name: Release (Windows installer + auto-update feed)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # If the release for this tag already ships an installer (e.g. it was uploaded from a
+      # verified local build), do not rebuild/overwrite it.
+      - name: Check existing release assets
+        id: existing
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -q '^latest.yml$'; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG already has latest.yml — skipping build."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.existing.outputs.skip != 'true'
+        run: npm ci
+
+      - name: Build installer and publish to GitHub Releases
+        if: steps.existing.outputs.skip != 'true'
+        run: npm run release
+
+      - name: Upload build artifacts
+        if: steps.existing.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: piluzero-windows
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
+          if-no-files-found: error

@@ -1,0 +1,44 @@
+/* PILUZERO Desktop add-on styles — Archival Cotton Press */
+@keyframes pz-update-blink {
+  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(57, 255, 20, 0.0); }
+  50% { opacity: 0.35; transform: scale(0.82); box-shadow: 0 0 0 4px rgba(57, 255, 20, 0.25); }
+}
+.pz-update-dot { animation: pz-update-blink 1.1s ease-in-out infinite; }
+.pz-update-dot.is-ready { background: #39FF14 !important; }
+
+#pz-update-modal { animation: pz-fade-in 0.18s ease-out; }
+#pz-update-modal .pz-update-card { animation: pz-rise-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes pz-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pz-rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+.pz-update-track {
+  height: 14px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  position: relative;
+  overflow: hidden;
+}
+.pz-update-fill {
+  height: 100%;
+  width: 0%;
+  background-color: var(--rust);
+  background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,0.16) 0 6px, transparent 6px 12px);
+  background-size: 17px 17px;
+  animation: pz-stripes 0.9s linear infinite;
+  transition: width 0.25s ease-out;
+}
+.pz-update-fill.is-done { background-color: var(--gold); animation: none; }
+@keyframes pz-stripes { from { background-position: 0 0; } to { background-position: 17px 0; } }
+
+.pz-update-notes {
+  max-height: 168px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pz-spin { animation: pz-spin 0.9s linear infinite; }
+@keyframes pz-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pz-update-dot, .pz-update-fill, .pz-spin { animation: none; }
+}
