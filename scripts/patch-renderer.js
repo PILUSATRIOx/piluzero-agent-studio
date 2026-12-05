@@ -351,6 +351,43 @@ patch('sketch canvas willReadFrequently',
 `      if (!modal || !canvas) return;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });`);
 
+// The desktop app is served from app://piluzero (not file:/localhost). It talks to 9Router / Ollama /
+// any http://localhost endpoint directly (the main process removes CORS), so treat it as local.
+patch('desktop counts as local runtime (ping / sync / chat to 9Router & Ollama)',
+`    function isRunningLocally() {
+      const p = window.location.protocol;
+      const h = window.location.hostname;
+      return p === 'file:' || h === 'localhost' || h === '127.0.0.1' || h === '0.0.0.0';
+    }`,
+`    function isRunningLocally() {
+      if (window.piluzeroDesktop && window.piluzeroDesktop.isDesktop) return true;
+      const p = window.location.protocol;
+      const h = window.location.hostname;
+      return p === 'file:' || h === 'localhost' || h === '127.0.0.1' || h === '0.0.0.0';
+    }`);
+
+patch('provider help text (desktop: no CORS, no Local Bridge needed)',
+`                Endpoint <code class="font-mono">https://</code> publik langsung jalan di sini. Untuk <strong>9Router / Ollama lokal</strong> bebas CORS, unduh <strong>Local Bridge (.mjs)</strong> lalu jalankan <code class="font-mono">node run-piluzero.mjs</code>.`,
+`                Software desktop PILUZERO terhubung langsung ke endpoint <code class="font-mono">https://</code> maupun <strong>9Router / Ollama lokal</strong> (<code class="font-mono">http://localhost</code>) tanpa blokir CORS — Local Bridge (.mjs) tidak diperlukan.`);
+
+patch('connection diagnosis tip (desktop)',
+`                  2) Jika diblokir CORS browser, klik <strong>Local Bridge (.mjs)</strong> di kanan atas, taruh sefolder dengan HTML ini, lalu jalankan <code>node run-piluzero.mjs</code> dan buka <code>http://localhost:3099</code>.`,
+`                  2) Cek port &amp; path: 9Router <code>http://localhost:20128/v1</code>, Ollama <code>http://localhost:11434/v1</code>. Untuk Ollama, pastikan model sudah di-pull (<code>ollama pull qwen3:4b</code>).<br/>
+                  3) Versi desktop tidak terkena CORS, jadi Local Bridge (.mjs) tidak diperlukan.`);
+
+// Actionable hint on provider errors (401 = missing/wrong API key, network = server not running).
+patch('provider error hint',
+'        asstMsg.content = `Koneksi **${state.config.provider.toUpperCase()}** tertahan:\\n\\n> ${err.message}\\n\\nGunakan mode **Built-in Simulator** di tab **Providers & Deploy** untuk pengujian langsung di sini, atau masukkan endpoint publik \\`https://\\`.`;',
+[
+  "        const pzErrMsg = String(err && err.message || '');",
+  '        const pzHint = /\\b(401|403)\\b|api key|unauthori[sz]ed|invalid_api_key/i.test(pzErrMsg)',
+  "          ? 'Server menolak autentikasi — isi **API Key / Token** provider ini di tab **Providers & Deploy** (untuk 9Router: buat key di dashboard 9Router), lalu klik **Simpan Konfigurasi**.'",
+  '          : /failed to fetch|ECONNREFUSED|ERR_CONNECTION|NetworkError|net::/i.test(pzErrMsg)',
+  "            ? 'Server tidak bisa dihubungi — pastikan 9Router / Ollama sedang berjalan dan URL + port di **Providers & Deploy** benar (9Router: `http://localhost:20128/v1`, Ollama: `http://localhost:11434/v1`), lalu klik **Test Ping**.'",
+  "            : 'Cek model / combo, URL endpoint, dan API key di tab **Providers & Deploy**, lalu klik **Test Ping**.';",
+  '        asstMsg.content = `Koneksi **${state.config.provider.toUpperCase()}** tertahan:\\n\\n> ${pzErrMsg}\\n\\n${pzHint}`;'
+].join('\n'));
+
 // ---------------------------------------------------------------------------
 // 7. Desktop add-on scripts (auto-update modal + policy bootstrap).
 // ---------------------------------------------------------------------------

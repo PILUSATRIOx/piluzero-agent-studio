@@ -35,11 +35,21 @@ function startMockRuntime() {
           res.end(JSON.stringify({ data: [{ id: 'mock-llama' }], models: [{ name: 'mock-llama' }] }));
           return;
         }
+        let wantStream = false;
+        try { wantStream = !!JSON.parse(body || '{}').stream; } catch (_) {}
+        if (wantStream) {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+          for (const piece of ['MOCK-OK ', 'dari ', 'runtime lokal']) {
+            res.write('data: ' + JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: 'mock-llama', choices: [{ index: 0, delta: { content: piece } }] }) + '\n\n');
+          }
+          res.end('data: [DONE]\n\n');
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ id: 'x', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: 'MOCK-OK dari runtime lokal' }, finish_reason: 'stop' }] }));
+        res.end(JSON.stringify({ id: 'x', object: 'chat.completion', model: 'mock-llama', choices: [{ index: 0, message: { role: 'assistant', content: 'MOCK-OK dari runtime lokal' }, finish_reason: 'stop' }] }));
       });
     });
-    srv.listen(0, '127.0.0.1', () => resolve(srv));
+    srv.listen(0, () => resolve(srv));
   });
 }
 
@@ -279,6 +289,46 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     }, mockPort);
     assert(r.status === 200 && r.text.includes('MOCK-OK'), JSON.stringify(r));
     return `HTTP ${r.status} · "${r.text}"`;
+  });
+  await check('04 UI Providers: Test Ping + Sync /v1/models ke 9Router/Ollama lokal (http://localhost)', async () => {
+    await ev(() => switchView('model'));
+    await win.waitForSelector('#cfg-endpoint', { state: 'visible', timeout: 5000 });
+    const filled = await ev(() => ({ model: document.getElementById('cfg-model-id').value, rel: document.getElementById('cfg-release-ver').value }));
+    await win.fill('#cfg-endpoint', `http://localhost:${mockPort}/v1`);
+    const toastsBefore = await ev(() => document.querySelectorAll('#toast-container > *').length);
+    await win.click('#test-conn-btn');
+    await win.waitForFunction((n) => [...document.querySelectorAll('#toast-container > *')].slice(n).some(t => /Koneksi OK|Gagal|Buka file HTML/.test(t.textContent)), toastsBefore, { timeout: 15000 });
+    const ping = await ev((n) => [...document.querySelectorAll('#toast-container > *')].slice(n).map(t => t.textContent).join(' | '), toastsBefore);
+    assert(/Koneksi OK/.test(ping), 'Test Ping: ' + ping);
+    const t2 = await ev(() => document.querySelectorAll('#toast-container > *').length);
+    await win.click('#sync-models-btn');
+    await win.waitForFunction((n) => [...document.querySelectorAll('#toast-container > *')].slice(n).some(t => /Sync OK|Gagal|Buka file HTML/.test(t.textContent)), t2, { timeout: 15000 });
+    const sync = await ev((n) => [...document.querySelectorAll('#toast-container > *')].slice(n).map(t => t.textContent).join(' | '), t2);
+    const hasModel = await ev(() => state.models.some(m => m.id === 'mock-llama'));
+    await shot('04-providers-ping-sync');
+    assert(/Sync OK/.test(sync) && hasModel, 'Sync: ' + sync);
+    return `field model="${filled.model}" · ${ping.trim()} · ${sync.trim()}`;
+  });
+  await check('04 Chat streaming via provider 9Router -> http://localhost (bukan simulator)', async () => {
+    const prev = await ev((port) => {
+      const keep = JSON.parse(JSON.stringify(state.config));
+      state.config.provider = '9router';
+      state.config.endpointUrl = `http://localhost:${port}/v1`;
+      state.config.activeModel = 'mock-llama';
+      state.config.fallbackChain = '';
+      state.config.streaming = true;
+      safeSave(state);
+      switchView('chat');
+      return keep;
+    }, mockPort);
+    const before = await ev(() => getActiveThread().messages.length);
+    await ev(() => sendPrompt('halo runtime lokal'));
+    await win.waitForFunction((n) => getActiveThread().messages.length >= n + 2 && !isStreaming, before, { timeout: 30000 });
+    const r = await ev(() => getActiveThread().messages.slice(-1)[0].content);
+    await shot('04-chat-local-runtime');
+    await ev((keep) => { state.config = keep; safeSave(state); renderModelPicker(); }, prev);
+    assert(/MOCK-OK dari runtime lokal/.test(r), 'reply: ' + String(r).slice(0, 200));
+    return 'balasan streaming dari runtime lokal diterima';
   });
   await check('04 API Key terenkripsi (safeStorage/DPAPI) di disk lokal', async () => {
     const r = await ev(() => {
