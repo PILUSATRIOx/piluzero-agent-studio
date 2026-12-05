@@ -22,6 +22,7 @@ const consoleErrors = [];
 const consoleWarnings = [];
 
 // --- Mock OpenAI-compatible runtime that behaves like Ollama on CORS (rejects foreign Origin, no CORS headers) ---
+const mockLog = { lastSystem: '' };
 function startMockRuntime() {
   return new Promise((resolve) => {
     const srv = http.createServer((req, res) => {
@@ -46,10 +47,19 @@ function startMockRuntime() {
         };
         const msgs = Array.isArray(reqJson.messages) ? reqJson.messages : [];
         const allText = msgs.map((m) => String(m.content || '')).join('\n');
+        // Scripted agent: prompt carries SCRIPT=<base64 JSON array of replies>; after the script
+        // runs out it echoes every tool result it received (concrete data for assertions).
+        if (reqJson.model === 'mock-script') {
+          mockLog.lastSystem = String((msgs[0] || {}).content || '');
+          const rounds = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || ''))).length;
+          const script = JSON.parse(Buffer.from(([...allText.matchAll(/SCRIPT=([A-Za-z0-9+/=]+)/g)].pop() || [])[1] || 'W10=', 'base64').toString('utf8'));
+          const out = rounds < script.length ? script[rounds] : 'FINAL\n' + msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || ''))).map((m) => m.content).join('\n#####\n');
+          return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+        }
         // Agent model: asks for real computer tools, then answers from their results.
         if (reqJson.model === 'mock-agent') {
           const rounds = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || ''))).length;
-          const dir = (allText.match(/PROBE_DIR=(\S+)/) || [])[1] || '.';
+          const dir = ([...allText.matchAll(/PROBE_DIR=(\S+)/g)].pop() || [])[1] || '.';
           const hasTools = /\[PILUZERO DESKTOP AGENT/.test(String((msgs[0] || {}).content || ''));
           let out;
           if (!hasTools) out = 'Maaf, saya tidak punya akses ke komputer Anda.';
@@ -407,6 +417,87 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       await win.click('#exec-mode-btn'); await win.click('[data-exec-opt="auto"]');
       fs.rmSync(probeDir, { recursive: true, force: true });
     }
+  });
+  const b64 = (arr) => Buffer.from(JSON.stringify(arr), 'utf8').toString('base64');
+  const setMode = async (m) => { await win.click('#exec-mode-btn'); await win.click(`[data-exec-opt="${m}"]`); };
+  // Native confirm dialog stub: answers in order (0 = Izinkan, 1 = Tolak), records what was asked.
+  const stubDialog = (answers) => app.evaluate(({ dialog }, ans) => {
+    if (!global.__pzOrigSMB) global.__pzOrigSMB = dialog.showMessageBox;
+    global.__pzDialogCalls = [];
+    const queue = ans.slice();
+    dialog.showMessageBox = async (_w, o) => { global.__pzDialogCalls.push(`${o.message} | ${o.detail}`); return { response: queue.length ? queue.shift() : 1 }; };
+  }, answers);
+  const dialogCalls = () => app.evaluate(() => global.__pzDialogCalls || []);
+  const unstubDialog = () => app.evaluate(({ dialog }) => { if (global.__pzOrigSMB) dialog.showMessageBox = global.__pzOrigSMB; });
+
+  await check('04 Agent mode AUTO: baca folder tanpa dialog, perintah minta konfirmasi (Tolak lalu Izinkan)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-auto-'));
+    fs.writeFileSync(path.join(dir, 'data-auto.csv'), 'a,b\n1,2\n');
+    fs.mkdirSync(path.join(dir, 'subfolder'));
+    await setMode('auto');
+    await stubDialog([1, 0]);
+    try {
+      const script = [`<pz_ls path="${dir}"/>`, '<pz_cmd>echo PZ_DENY_TEST</pz_cmd>', '<pz_cmd>echo PZ_ALLOW_TEST</pz_cmd>'];
+      const r = await withProvider('mock-script', () => chatOnce('uji mode auto SCRIPT=' + b64(script)));
+      const calls = await dialogCalls();
+      assert(/\[DIR\] subfolder/.test(r.content) && /data-auto\.csv\s+\(8 B\)/.test(r.content), 'listing salah: ' + r.content.slice(0, 400));
+      assert(calls.length === 2 && calls.every(c => /menjalankan perintah OS/.test(c)), 'dialog: ' + JSON.stringify(calls));
+      assert(/PZ_DENY_TEST -> DITOLAK pengguna/.test(r.content), 'deny tidak dihormati: ' + r.content.slice(0, 600));
+      assert(/echo PZ_ALLOW_TEST -> exit 0[\s\S]*PZ_ALLOW_TEST/.test(r.content), 'allow tidak jalan: ' + r.content.slice(0, 600));
+      return 'ls tanpa dialog (subfolder + data-auto.csv 8 B) · dialog #1 Tolak -> DITOLAK · dialog #2 Izinkan -> exit 0';
+    } finally { await unstubDialog(); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+  await check('04 Agent tulis file nyata (Auto + konfirmasi) -> isi file di disk persis', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-write-'));
+    const target = path.join(dir, 'laporan', 'hasil.md');
+    const body = '# Laporan PILUZERO\nbaris kedua: 123\nakhir';
+    await setMode('auto');
+    await stubDialog([0]);
+    try {
+      const r = await withProvider('mock-script', () => chatOnce('uji tulis SCRIPT=' + b64([`<pz_write path="${target}">\n${body}\n</pz_write>`])));
+      const calls = await dialogCalls();
+      const disk = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
+      assert(disk === body, 'isi disk: ' + JSON.stringify(disk));
+      assert(calls.length === 1 && /menulis file/.test(calls[0]) && /file baru/.test(calls[0]), 'dialog: ' + JSON.stringify(calls));
+      assert(new RegExp(`OK, ${Buffer.byteLength(body)} byte`).test(r.content), r.content.slice(0, 300));
+      return `${target.replace(os.tmpdir(), '%TEMP%')} · ${Buffer.byteLength(body)} byte persis · folder dibuat otomatis`;
+    } finally { await unstubDialog(); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+  await check('04 Agent mode TANYA: buka aplikasi ditolak -> tidak ada yang dibuka', async () => {
+    await setMode('ask');
+    await stubDialog([1]);
+    try {
+      const r = await withProvider('mock-script', () => chatOnce('uji tanya SCRIPT=' + b64(['<pz_launch target="notepad"/>'])));
+      const calls = await dialogCalls();
+      assert(calls.length === 1 && /membuka aplikasi/.test(calls[0]), 'dialog: ' + JSON.stringify(calls));
+      assert(/pz_launch notepad -> GAGAL: Dibatalkan oleh pengguna/.test(r.content), r.content.slice(0, 300));
+      return 'dialog konfirmasi muncul · Tolak -> notepad tidak dibuka';
+    } finally { await unstubDialog(); await setMode('auto'); }
+  });
+  await check('04 Agent patuh izin: Akses File OFF -> alat ditolak + AI diberi tahu', async () => {
+    const dir = os.tmpdir();
+    await ev(() => { const t = document.getElementById('perm-fs-toggle'); t.checked = false; t.dispatchEvent(new Event('change')); });
+    try {
+      const r = await withProvider('mock-script', () => chatOnce('uji izin SCRIPT=' + b64([`<pz_ls path="${dir}"/>`])));
+      assert(/Akses File & Folder DINONAKTIFKAN/.test(mockLog.lastSystem), 'system prompt tidak memberi tahu izin OFF');
+      assert(!/<pz_ls/.test(mockLog.lastSystem), 'alat file masih ditawarkan saat izin OFF');
+      assert(/ERROR: Izin Akses File & Folder dinonaktifkan/.test(r.content), r.content.slice(0, 300));
+      return 'pz_ls -> ERROR izin dinonaktifkan · alat file tidak ditawarkan ke AI';
+    } finally {
+      await ev(() => { const t = document.getElementById('perm-fs-toggle'); t.checked = true; t.dispatchEvent(new Event('change')); });
+    }
+  });
+  await check('04 Agent tahu folder nyata pengguna (Desktop/Downloads/drive) + tag dalam code block tetap jalan', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-fence-'));
+    fs.writeFileSync(path.join(dir, 'fence.txt'), 'x');
+    try {
+      const r = await withProvider('mock-script', () => chatOnce('uji fence SCRIPT=' + b64(["Baik.\n```xml\n<pz_ls path='" + dir + "'></pz_ls>\n```"])));
+      const sys = mockLog.lastSystem;
+      const real = await app.evaluate(({ app: a }) => ({ downloads: a.getPath('downloads'), desktop: a.getPath('desktop') }));
+      assert(sys.includes('Downloads: ' + real.downloads) && sys.includes('Desktop: ' + real.desktop) && /Drive: C:\\/.test(sys), 'paths tidak ada di prompt');
+      assert(/fence\.txt/.test(r.content) && !/```xml\s*```/.test(r.content), r.content.slice(0, 300));
+      return `Downloads=${real.downloads} · Desktop=${real.desktop} · tag dalam \`\`\`xml dieksekusi`;
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
   await check('04 Model reasoning (best-reasoning): tolak temperature -> retry, jejak penalaran + jawaban', async () => {
     const mark = consoleErrors.length;

@@ -1,7 +1,10 @@
 /**
  * Manual check against a REAL 9Router on this machine (not part of CI).
- *   node tests/real-9router.js [--packaged] [model]
+ *   node tests/real-9router.js [--packaged] [--agent] [model]
  * Uses the Providers UI (Test Ping + Sync) and sends one short chat through 9Router.
+ * Set NINEROUTER_KEY in the environment to authenticate (never stored outside the temp profile).
+ * --agent: asks the real model to inspect the Downloads folder with the desktop agent tools and
+ *          compares its answer with the real folder contents.
  */
 const { _electron: electron } = require('playwright-core');
 const path = require('path');
@@ -40,18 +43,33 @@ const os = require('os');
   console.log('SYNC      :', await toastAfter(n, 'Sync OK|Koneksi OK|Gagal|Buka file HTML', 60000));
   await win.screenshot({ path: path.join(root, 'tests', 'artifacts', 'real-9router-providers.png') });
 
-  await win.evaluate(([ep, m]) => {
+  await win.evaluate(([ep, m, key]) => {
     state.config.provider = '9router';
     state.config.endpointUrl = ep;
     state.config.activeModel = m;
     state.config.fallbackChain = '';
+    if (key) state.config.apiKey = key;
+    state.config.maxTokens = Math.max(state.config.maxTokens || 0, 8192);
     safeSave(state); renderModelPicker(); switchView('chat');
-  }, [endpoint, model]);
+  }, [endpoint, model, process.env.NINEROUTER_KEY || '']);
+  const agent = process.argv.includes('--agent');
+  const prompt = agent
+    ? 'Lihat isi folder Downloads di komputerku. Sebutkan jumlah total item di dalamnya dan 3 nama item pertama sesuai urutan daftar.'
+    : 'Balas singkat satu kalimat: koneksi PILUZERO ke 9Router berhasil?';
   const before = await win.evaluate(() => getActiveThread().messages.length);
-  await win.evaluate(() => sendPrompt('Balas singkat satu kalimat: koneksi PILUZERO ke 9Router berhasil?'));
-  await win.waitForFunction((k) => getActiveThread().messages.length >= k + 2 && !isStreaming, before, { timeout: 120000 });
-  const reply = await win.evaluate(() => { const m = getActiveThread().messages.slice(-1)[0]; return { text: (m.content || '').slice(0, 300), model: m.model || m.usedModel || '' }; });
+  await win.evaluate((t) => sendPrompt(t), prompt);
+  await win.waitForFunction((k) => getActiveThread().messages.length >= k + 2 && !isStreaming, before, { timeout: 300000 });
+  const reply = await win.evaluate(() => { const m = getActiveThread().messages.slice(-1)[0]; return { text: (m.content || '').slice(0, 700), model: m.model || m.usedModel || '', tools: (m.tools || []).map(t => t.tool + (t.output && t.output.total != null ? `(total=${t.output.total})` : '') + (t.output && t.output.error ? `(error=${t.output.error})` : '')) }; });
   console.log('CHAT      :', JSON.stringify(reply));
+  if (agent) {
+    const dl = path.join(os.homedir(), 'Downloads');
+    const real = fs.readdirSync(dl, { withFileTypes: true });
+    const sorted = real.sort((a, b) => (a.isDirectory() === b.isDirectory() ? a.name.localeCompare(b.name) : a.isDirectory() ? -1 : 1)).map(e => e.name);
+    console.log('REAL      :', JSON.stringify({ folder: dl, total: real.length, first3: sorted.slice(0, 3) }));
+    const usedLs = reply.tools.some(t => t.startsWith('pc_list_folder'));
+    const saysTotal = new RegExp('\\b' + real.length + '\\b').test(reply.text);
+    console.log('AGENT     :', usedLs && saysTotal ? 'PASS (pakai pc_list_folder, jumlah cocok)' : `CHECK (ls=${usedLs}, total cocok=${saysTotal})`);
+  }
   await win.screenshot({ path: path.join(root, 'tests', 'artifacts', 'real-9router-chat.png') });
   console.log('ERRORS    :', errors.length, errors.slice(0, 3));
   await app.close();
