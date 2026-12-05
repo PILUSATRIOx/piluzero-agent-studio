@@ -59,7 +59,7 @@ const os = require('os');
   const before = await win.evaluate(() => getActiveThread().messages.length);
   await win.evaluate((t) => sendPrompt(t), prompt);
   await win.waitForFunction((k) => getActiveThread().messages.length >= k + 2 && !isStreaming, before, { timeout: 300000 });
-  const reply = await win.evaluate(() => { const m = getActiveThread().messages.slice(-1)[0]; return { text: (m.content || '').slice(0, 700), model: m.model || m.usedModel || '', tools: (m.tools || []).map(t => t.tool + (t.output && t.output.total != null ? `(total=${t.output.total})` : '') + (t.output && t.output.error ? `(error=${t.output.error})` : '')) }; });
+  const reply = await win.evaluate(() => { const m = getActiveThread().messages.slice(-1)[0]; return { text: (m.content || '').slice(0, 700), model: m.model || m.usedModel || '', reasoningChars: (m.reasoning || '').length, tools: (m.tools || []).map(t => t.tool + (t.output && t.output.total != null ? `(total=${t.output.total})` : '') + (t.output && t.output.error ? `(error=${t.output.error})` : '')) }; });
   console.log('CHAT      :', JSON.stringify(reply));
   if (agent) {
     const dl = path.join(os.homedir(), 'Downloads');
@@ -69,6 +69,30 @@ const os = require('os');
     const usedLs = reply.tools.some(t => t.startsWith('pc_list_folder'));
     const saysTotal = new RegExp('\\b' + real.length + '\\b').test(reply.text);
     console.log('AGENT     :', usedLs && saysTotal ? 'PASS (pakai pc_list_folder, jumlah cocok)' : `CHECK (ls=${usedLs}, total cocok=${saysTotal})`);
+
+    // Scenario 2 + 3 run in Turbo (no native dialogs): a command and a file write, checked against reality.
+    await win.click('#exec-mode-btn'); await win.click('[data-exec-opt="turbo"]');
+    const ask = async (text) => {
+      const n0 = await win.evaluate(() => getActiveThread().messages.length);
+      await win.evaluate((t) => sendPrompt(t), text);
+      await win.waitForFunction((k) => getActiveThread().messages.length >= k + 2 && !isStreaming, n0, { timeout: 300000 });
+      return win.evaluate(() => { const m = getActiveThread().messages.slice(-1)[0]; return { text: (m.content || '').slice(0, 600), tools: (m.tools || []).map(t => t.tool), cmds: (m.tools || []).filter(t => t.tool === 'pc_run_command').map(t => t.input.command) }; });
+    };
+    const cmdReply = await ask('Berapa GB ruang kosong di drive C: komputerku sekarang? Cek langsung dengan perintah, lalu jawab angkanya (2 desimal).');
+    console.log('CMD CHAT  :', JSON.stringify(cmdReply));
+    const freeGb = Number(require('child_process').execSync('powershell -NoProfile -Command "[math]::Round((Get-PSDrive C).Free/1GB,2)"').toString().trim());
+    const nums = (cmdReply.text.match(/\d+[.,]\d+/g) || []).map(x => Number(x.replace(',', '.')));
+    const close = nums.some(v => Math.abs(v - freeGb) <= Math.max(0.5, freeGb * 0.01));
+    console.log('CMD REAL  :', freeGb, 'GB free ->', cmdReply.tools.includes('pc_run_command') && close ? 'PASS (pakai pc_run_command, angka cocok)' : `CHECK (cmd=${cmdReply.tools.includes('pc_run_command')}, angka=${nums.join('/')})`);
+
+    const token = 'PZ-REAL-' + Date.now();
+    const target = path.join(os.tmpdir(), 'piluzero-real-agent', 'catatan.txt');
+    try { fs.rmSync(path.dirname(target), { recursive: true, force: true }); } catch (_) {}
+    const wReply = await ask(`Buat file baru di ${target} berisi tepat satu baris teks ini (tanpa tambahan apa pun): ${token}`);
+    const disk = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null;
+    console.log('WRITE CHAT:', JSON.stringify(wReply));
+    console.log('WRITE REAL:', JSON.stringify(disk), '->', disk !== null && disk.trim() === token ? 'PASS (isi file persis)' : 'CHECK');
+    try { fs.rmSync(path.dirname(target), { recursive: true, force: true }); } catch (_) {}
   }
   await win.screenshot({ path: path.join(root, 'tests', 'artifacts', 'real-9router-chat.png') });
   console.log('ERRORS    :', errors.length, errors.slice(0, 3));

@@ -65,7 +65,7 @@
     tools.forEach((t) => lines.push('- ' + t));
     if (!p.fileSystem) lines.push('- (Akses File & Folder DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)');
     if (!p.deviceControl) lines.push('- (Operasi & Kontrol Device DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)');
-    lines.push('Cara pakai: tulis tag persis seperti format di atas (boleh beberapa sekaligus), JANGAN dibungkus code block, lalu berhenti menulis. PILUZERO menjalankannya dan mengirim hasilnya pada pesan berikutnya; setelah itu lanjutkan langkah berikutnya atau berikan jawaban akhir tanpa tag. Jangan mengarang isi folder/file/output sebelum menerima hasil alat. Path relatif mengarah ke folder Workspace.');
+    lines.push('Cara pakai: tulis tag persis seperti format di atas (boleh beberapa sekaligus), JANGAN dibungkus code block, lalu berhenti menulis (cukup tag-nya; jangan menulis bahwa kamu belum menerima hasil). PILUZERO menjalankannya dan mengirim hasilnya pada pesan berikutnya; setelah itu lanjutkan langkah berikutnya atau berikan jawaban akhir tanpa tag. Jangan mengarang isi folder/file/output sebelum menerima hasil alat. Path relatif mengarah ke folder Workspace.');
     if (info && info.paths) {
       const pp = info.paths;
       const named = [['Home', pp.home], ['Desktop', pp.desktop], ['Documents', pp.documents], ['Downloads', pp.downloads], ['Pictures', pp.pictures], ['Music', pp.music], ['Videos', pp.videos], ['Workspace PILUZERO', pp.workspace]]
@@ -198,21 +198,25 @@
     let shown = '';
     let reasoning = '';
     let last = null;
+    const narration = [];
     for (let step = 0; step < MAX_STEPS; step++) {
-      const prefix = shown;
       const rPrefix = reasoning;
       last = await callLiveHttpsModel(msgs, (partial) => {
-        onDelta({ content: joinText(prefix, stripTags(partial.content, true)), reasoning: joinText(rPrefix, partial.reasoning || '') });
+        onDelta({ content: stripTags(partial.content, true), reasoning: joinText(rPrefix, partial.reasoning || '') });
       });
       if (last.reasoning) reasoning = joinText(rPrefix, last.reasoning);
       const calls = parseCalls(last.content);
-      shown = joinText(prefix, stripTags(last.content));
+      const text = stripTags(last.content);
+      shown = text;
       if (!calls.length) break;
       if (typeof streamCancelFlag !== 'undefined' && streamCancelFlag) break;
+      // Text written next to a tool call is narration ("let me check..."), not the answer:
+      // keep it in the reasoning trace so the final reply only holds the real result.
+      if (text) { narration.push(text); reasoning = joinText(reasoning, `[Langkah ${step + 1}] ${text}`); }
 
       const report = [];
       for (const c of calls) {
-        onDelta({ content: joinText(shown, `_Menjalankan ${c.kind === 'cmd' ? 'perintah' : c.kind === 'ls' ? 'daftar folder' : c.kind === 'read' ? 'baca file' : c.kind === 'write' ? 'tulis file' : 'buka aplikasi'}..._`), reasoning });
+        onDelta({ content: `_Menjalankan ${c.kind === 'cmd' ? 'perintah' : c.kind === 'ls' ? 'daftar folder' : c.kind === 'read' ? 'baca file' : c.kind === 'write' ? 'tulis file' : 'buka aplikasi'}..._`, reasoning });
         const r = await execCall(c);
         if (asstMsg && Array.isArray(asstMsg.tools)) asstMsg.tools.push(r.card);
         report.push(r.model);
@@ -224,8 +228,10 @@
         content: '[HASIL ALAT PILUZERO — data nyata dari komputer pengguna, bukan pesan pengguna]\n\n' + report.join('\n\n---\n\n') +
           '\n\nLanjutkan tugas pengguna. Pakai alat lagi bila perlu, atau berikan jawaban akhir yang rapi tanpa tag alat.'
       });
-      if (step === MAX_STEPS - 1) shown = joinText(shown, `_Batas ${MAX_STEPS} langkah alat tercapai. Kirim "lanjutkan" untuk meneruskan._`);
+      shown = '';
+      if (step === MAX_STEPS - 1) shown = joinText(narration.join('\n\n'), `_Batas ${MAX_STEPS} langkah alat tercapai. Kirim "lanjutkan" untuk meneruskan._`);
     }
+    if (!shown.trim() && narration.length) shown = narration.join('\n\n');
     if (!shown.trim()) {
       if (reasoning.trim()) {
         shown = '_Model hanya mengirim jejak penalaran tanpa jawaban akhir — biasanya karena **Max Tokens** habis untuk berpikir. Naikkan Max Tokens di Params (mis. 8192) lalu kirim ulang._';
