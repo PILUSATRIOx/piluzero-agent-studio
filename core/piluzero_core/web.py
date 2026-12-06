@@ -148,16 +148,36 @@ def web_fetch(url: str) -> dict:
             'text': js_slice(text, 0, 80000), 'links': links}
 
 
+def relevant_results(query: str, results: list):
+    """A result list in which nothing mentions the query is not an answer (a search engine that throttles automated
+    use serves random pages; measured 2026-12-06 on Bing over plain HTTP: 0–1 of 10 related): None. When most
+    results are unrelated, only the related ones are kept. Same rule as the desktop bridge."""
+    words = []
+    for w in re.split('[\\W_]+', str(query).lower()):
+        if len(w) >= 3 and w not in words:
+            words.append(w)
+    if not words:
+        return results
+    hit = [r for r in results if any(w in f"{r['title']} {r['snippet']} {r['url']}".lower() for w in words)]
+    if not hit:
+        return None
+    return hit if len(hit) * 2 < len(results) else results
+
+
 def web_search(query: str) -> dict:
     q = js_trim(str(query or ''))
     if not q:
         raise OSError('Kata kunci pencarian kosong.')
-    base = os.environ.get('PILUZERO_SEARCH_URL') or 'https://www.bing.com/search?setlang=id&count=10&q='
+    base = os.environ.get('PILUZERO_SEARCH_URL') or 'https://www.bing.com/search?setlang=id&q='
     url = base + quote(q, safe="-_.!~*'()")
     status, final, _ct, body, _n = fetch_text(url, 20.0)
     if not 200 <= status < 300:
         raise OSError(f'Mesin pencari membalas HTTP {status}.')
-    results = parse_search_results(body, final or url)[:8]
-    if not results:
+    found = parse_search_results(body, final or url)
+    if not found:
         raise OSError('Tidak ada hasil (mesin pencari mungkin memblokir sementara). Coba kata kunci lain atau pz_fetch langsung ke situs yang relevan.')
-    return {'ok': True, 'query': q, 'engine': 'bing' if re.search('bing\\.com', url, re.I) else 'custom', 'results': results}
+    related = relevant_results(q, found)
+    if related is None:
+        raise OSError(f'Tidak ada hasil yang cocok dengan "{q}" (mesin pencari sedang membatasi akses otomatis dan memberi hasil acak). '
+                      'Coba kata kunci lain atau pz_fetch langsung ke situs resmi yang relevan.')
+    return {'ok': True, 'query': q, 'engine': 'bing' if re.search('bing\\.com', url, re.I) else 'custom', 'results': related[:8]}

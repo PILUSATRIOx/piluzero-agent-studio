@@ -161,6 +161,90 @@ class AgentTest(unittest.TestCase):
         a.run(ask('ringkas ini\n\n[File: laporan.txt]\nfolder disk ram cpu'))
         self.assertEqual(len(m.calls), 1)
 
+    BUG_TASK = ('Perbaiki bug di proyek ini: node test.js gagal. Cari penyebabnya di kode sumber lalu perbaiki '
+                '(jangan ubah test.js) sampai node test.js menampilkan SEMUA TES PASS.')
+
+    def test_intent_guard_makes_the_agent_act(self):
+        # Seen with a real 9Router model on a task without "computer" words: it only announced its plan, 0 tools.
+        from piluzero_core.agent import INTENT_NUDGE
+        m = FakeModel('Saya akan memeriksa kode sumber untuk menemukan penyebabnya.', '<pz_read path="src\\ongkir.js"/>',
+                      'Penyebabnya Math.floor; sudah kuganti Math.ceil.')
+        host = Host()
+        a, ev = make(m, host)
+        out = a.run(ask(self.BUG_TASK))
+        self.assertEqual(out['content'], 'Penyebabnya Math.floor; sudah kuganti Math.ceil.')
+        self.assertEqual(out['steps'], 1)
+        self.assertEqual(host.batches, [([('read', {'path': 'src\\ongkir.js'})], False)])
+        self.assertEqual(m.calls[1]['msgs'][-1]['content'], NUDGE_MARK + INTENT_NUDGE)
+        self.assertEqual(m.calls[1]['msgs'][-2], {'role': 'assistant', 'content': 'Saya akan memeriksa kode sumber untuk menemukan penyebabnya.'})
+        self.assertIn('Agen baru menyebutkan rencananya — memintanya langsung mengerjakan…', ev['delta'])
+        self.assertIn('[Agen baru menyebutkan rencananya tanpa mengerjakan — diminta langsung mengerjakan] Saya akan memeriksa', out['reasoning'])
+
+    def test_intent_guard_mid_run(self):
+        # After some work the model stops at "next I will…": asked again, it really runs the test.
+        m = FakeModel('<pz_edit path="src\\ongkir.js">x</pz_edit>', 'Bug sudah kuubah. Selanjutnya saya akan menjalankan node test.js.',
+                      '<pz_cmd>node test.js</pz_cmd>', 'SEMUA TES PASS.')
+        host = Host()
+        a, _ = make(m, host)
+        out = a.run(ask(self.BUG_TASK))
+        self.assertEqual(out['content'], 'SEMUA TES PASS.')
+        self.assertEqual([b[0][0][0] for b in host.batches], ['edit', 'cmd'])
+        self.assertEqual(len(m.calls), 4)
+
+    def test_intent_guard_accepts_no_tool(self):
+        m = FakeModel('Oke, saya akan buatkan contohnya: `print(1)` mencetak angka 1.', NO_TOOL)
+        a, _ = make(m)
+        out = a.run(ask('beri contoh print di python'))
+        self.assertEqual(out['content'], 'Oke, saya akan buatkan contohnya: `print(1)` mencetak angka 1.')
+        self.assertEqual(len(m.calls), 2)
+
+    def test_intent_guard_asks_at_most_twice(self):
+        m = FakeModel('Saya akan memeriksa file.', 'Saya akan memeriksa file.', 'Saya akan memeriksa filenya sekarang.', 'tidak dipanggil')
+        a, _ = make(m)
+        out = a.run(ask(self.BUG_TASK))
+        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(out['content'], 'Saya akan memeriksa filenya sekarang.')
+
+    def test_intent_guard_off_without_permissions(self):
+        m = FakeModel('Saya akan memeriksa kode sumbernya.')
+        a, _ = make(m, perms={'fileSystem': False, 'externalBrowser': True, 'deviceControl': False})
+        out = a.run(ask(self.BUG_TASK))
+        self.assertEqual(len(m.calls), 1)
+        self.assertEqual(out['content'], 'Saya akan memeriksa kode sumbernya.')
+
+    def test_intent_guard_ignores_answers_offers_and_questions(self):
+        for reply in ('Jika Anda mau, saya akan membuatkan tes tambahan.', 'Saya akan memperbaiki src/ongkir.js. Boleh saya lanjutkan?',
+                      'Saya memperbaiki fungsi ongkir dengan Math.ceil dan SEMUA TES PASS.', 'Let me know if you need anything else.',
+                      'Fungsi ini akan membulatkan berat ke atas.', 'Saya tidak akan mengubah test.js.', 'Halo! Ada yang bisa saya bantu?'):
+            m = FakeModel(reply)
+            a, _ = make(m)
+            self.assertEqual(a.run(ask(self.BUG_TASK))['content'], reply, reply)
+            self.assertEqual(len(m.calls), 1, reply)
+
+    def test_intent_after_guess_guard_then_no_tool(self):
+        # Computer question: the anti-guess guard asks first; an announcement after it is pushed too; PZ_NO_TOOL keeps
+        # the answer given right before it.
+        m = FakeModel('Sisa disk sekitar 100 GB.', 'Baik, saya akan cek disk C: dulu.', NO_TOOL)
+        a, _ = make(m)
+        out = a.run(ask('berapa ruang kosong di disk C:'))
+        self.assertEqual(len(m.calls), 3)
+        self.assertIn('Jika memang tidak membutuhkan alat', m.calls[1]['msgs'][-1]['content'])
+        self.assertIn('hanya menyebutkan apa yang AKAN kamu kerjakan', m.calls[2]['msgs'][-1]['content'])
+        self.assertEqual(out['content'], 'Baik, saya akan cek disk C: dulu.')
+
+    def test_announces_intent_cases(self):
+        from piluzero_core.agent import announces_intent
+        for t in ('Saya akan memeriksa kode sumber untuk menemukan penyebabnya.', 'Baik, saya akan mulai dengan membaca test.js.',
+                  'Untuk menemukan penyebabnya, saya akan memeriksa src/ongkir.js terlebih dahulu.', 'Oke bro, aku cek dulu ya.',
+                  'Biar saya periksa.', 'Mari kita lihat struktur proyeknya.', 'Let me check the project structure first.',
+                  "I'll start by reading test.js.", 'Got it, I’m going to inspect the code.', 'Akan saya perbaiki sekarang.',
+                  '1. Saya akan membaca file', 'Pertama, saya akan membaca test.js:'):
+            self.assertTrue(announces_intent(t), t)
+        for t in ('', NO_TOOL, 'Kalau perlu, saya akan menjalankan ulang tesnya.', 'Jika test.js gagal, saya akan memperbaikinya.',
+                  'I will be happy to help.', 'Saya akan cek?', 'xsaya akan cek', 'x.saya akan cek', 'ſaya akan cek',
+                  'x' * 82 + ', saya akan cek', 'Selesai. Bug sudah diperbaiki.'):
+            self.assertFalse(announces_intent(t), t)
+
     def test_plan_guard(self):
         m = FakeModel('<pz_todo>\n- [x] satu\n- [ ] dua\n</pz_todo>', 'Sudah selesai.', '<pz_todo>\n- [x] satu\n- [x] dua\n</pz_todo>', 'Tuntas.')
         a, ev = make(m)
@@ -306,6 +390,35 @@ class AgentTest(unittest.TestCase):
         self.assertIn('terpotong', m.calls[1]['msgs'][-1]['content'])
         self.assertFalse(ev['cards'][0][0]['output']['ok'])
         self.assertEqual(out['content'], 'Saya pecah jadi kecil.')
+
+    def test_tags_with_a_space_after_the_bracket_still_run(self):
+        # Seen from a real 9Router combo (run-all, 2026-12-06): `< pz_edit …>` was taken as the final answer and the
+        # bug stayed. A space after "<" or "</" is still a tool call.
+        edit = ('< pz_edit path="src\\diskon.js">\n<<<<<<< SEARCH\n  return harga - harga * persen;\n=======\n'
+                '  return harga - harga * (persen / 100);\n>>>>>>> REPLACE\n</ pz_edit>')
+        m = FakeModel('< pz_ls path="."/>', edit, 'Bug diperbaiki di src\\diskon.js.')
+        host = Host()
+        a, ev = make(m, host)
+        out = a.run(ask('perbaiki bug diskon'))
+        self.assertEqual(host.batches, [([('ls', {'path': '.'})], False), ([('edit', {'path': 'src\\diskon.js'})], False)])
+        self.assertEqual(out['content'], 'Bug diperbaiki di src\\diskon.js.')
+        self.assertEqual(out['steps'], 2)
+        self.assertEqual(len(ev['cards']), 2)
+        self.assertIn('pz_edit src\\diskon.js -> OK', m.calls[2]['msgs'][-1]['content'])
+
+    def test_spaced_tag_parsing(self):
+        from piluzero_core.protocol import find_truncated, parse_calls, strip_tags
+        calls = parse_calls('<\n\tpz_todo>\n- [ ] a\n</ pz_todo> lalu <  PZ_READ path="a.txt" />')
+        self.assertEqual([(c['kind'], c['attrs']) for c in calls], [('todo', {}), ('read', {'path': 'a.txt'})])
+        self.assertEqual(calls[0]['body'], '\n- [ ] a\n')
+        self.assertEqual(strip_tags('Mulai. < pz_ls path="x"/>'), 'Mulai.')
+        self.assertEqual(strip_tags('Mulai. < pz_ls path="x', True), 'Mulai.')
+        self.assertEqual(find_truncated('< pz_write path="a.txt">isi tanpa penutup')['kind'], 'write')
+        self.assertTrue(find_truncated('< pz_cmd shell="powershell>dir</ pz_cmd>')['malformed'])
+        # Not tags: an unknown kind, a comparison in prose, a tag only mentioned in inline code.
+        for text in ('< pz_lsx path="x"/>', '1 < 2 dan pz_ls bukan tag', 'teks `< pz_cmd>` di prosa'):
+            self.assertEqual(parse_calls(text), [], text)
+            self.assertIsNone(find_truncated(text), text)
 
     def test_malformed_tag(self):
         m = FakeModel('<pz_cmd shell="powershell>dir</pz_cmd>', 'ok')

@@ -5,7 +5,7 @@
  * syncs from Params -> "Izin Akses Komputer" (fileSystem / externalBrowser / deviceControl)
  * and the Tanya / Auto / Turbo execution mode. The renderer cannot bypass it.
  */
-const { app, ipcMain, shell, dialog, safeStorage, net } = require('electron');
+const { app, ipcMain, shell, dialog, safeStorage, net, BrowserWindow, session } = require('electron');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
@@ -122,6 +122,66 @@ function parseSearchResults(html, base) {
     });
   }
   return out;
+}
+// A result list in which nothing mentions the query is not an answer (a search engine that throttles automated use
+// serves random pages): it never reaches the agent. When most results are unrelated, only the related ones are kept.
+function relevantResults(query, results) {
+  const words = [...new Set(String(query).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3))];
+  if (!words.length) return results;
+  const hit = results.filter((r) => { const t = `${r.title} ${r.snippet} ${r.url}`.toLowerCase(); return words.some((w) => t.includes(w)); });
+  if (!hit.length) return null;
+  return hit.length * 2 < results.length ? hit : results;
+}
+// Bing answers plain HTTP clients with random, unrelated results (measured 2026-12-06: 0–1 of 10 related to the
+// query, some of them spam), while a real Chromium page gets the real ones (10 of 10). The results page is therefore
+// loaded in a hidden, locked-down window: its own session, sandboxed, no Node / preload, muted, no popups,
+// permissions or downloads, destroyed right after. Only the page's HTML is read, with the same parser as before.
+// Searches run one at a time (the agent may send several in parallel). Do not add `count=10` to the URL: with it,
+// Bing gives random results even to a real browser window (measured: 0 of 10 related, without it 10 of 10).
+let searchSes = null;
+function searchSession() {
+  if (!searchSes) {
+    searchSes = session.fromPartition('persist:pz-search');
+    searchSes.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    searchSes.setPermissionCheckHandler(() => false);
+    searchSes.on('will-download', (e) => e.preventDefault());
+    searchSes.setUserAgent(searchSes.getUserAgent().replace(/\sElectron\/\S+/, '').replace(/\sPILUZERO\/\S+/, ''));
+  }
+  return searchSes;
+}
+async function loadSearchPage(url, timeoutMs) {
+  const win = new BrowserWindow({
+    show: false, width: 960, height: 720, skipTaskbar: true, focusable: false,
+    webPreferences: { session: searchSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, spellcheck: false, backgroundThrottling: false }
+  });
+  const wc = win.webContents;
+  wc.setAudioMuted(true);
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  let status = 0;
+  wc.on('did-navigate', (_e, _url, code) => { status = code || status; });
+  let timer;
+  try {
+    const loading = wc.loadURL(url);
+    loading.catch(() => {}); // settled below or abandoned on timeout (the window is destroyed)
+    await Promise.race([loading, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Timeout membuka ${url}`)), timeoutMs); })])
+      .catch((e) => { throw new Error(/^Timeout/.test(e.message) ? e.message : `Gagal membuka ${url}: ${e.message}`); });
+    if (status >= 400) throw new Error(`Mesin pencari membalas HTTP ${status}.`);
+    // The results are rendered by the server; give a late script a moment if the list is not there yet.
+    for (let i = 0; i < 10; i++) {
+      if (await wc.executeJavaScript("document.querySelectorAll('.b_algo').length", true).catch(() => 0)) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return { url: wc.getURL() || url, html: await wc.executeJavaScript('document.documentElement.outerHTML', true) };
+  } finally {
+    clearTimeout(timer);
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+let searchChain = Promise.resolve();
+function searchPage(url) {
+  const run = searchChain.then(() => loadSearchPage(url, 25000));
+  searchChain = run.catch(() => {});
+  return run;
 }
 // ---------------------------------------------------------------- checkpoints (undo agent file changes)
 function checkpointRoot() { return path.join(app.getPath('userData'), 'checkpoints'); }
@@ -496,13 +556,14 @@ function registerBridge(getWindow) {
     requirePermission('externalBrowser', 'Browser & Internet');
     const q = String(query || '').trim();
     if (!q) throw new Error('Kata kunci pencarian kosong.');
-    const base = process.env.PILUZERO_SEARCH_URL || 'https://www.bing.com/search?setlang=id&count=10&q=';
+    const base = process.env.PILUZERO_SEARCH_URL || 'https://www.bing.com/search?setlang=id&q=';
     const url = base + encodeURIComponent(q);
-    const { res, body } = await fetchText(url, 20000);
-    if (!res.ok) throw new Error(`Mesin pencari membalas HTTP ${res.status}.`);
-    const results = parseSearchResults(body, res.url || url).slice(0, 8);
-    if (!results.length) throw new Error('Tidak ada hasil (mesin pencari mungkin memblokir sementara). Coba kata kunci lain atau pz_fetch langsung ke situs yang relevan.');
-    return { ok: true, query: q, engine: /bing\.com/i.test(url) ? 'bing' : 'custom', results };
+    const page = await searchPage(url);
+    const found = parseSearchResults(page.html, page.url);
+    if (!found.length) throw new Error('Tidak ada hasil (mesin pencari mungkin memblokir sementara). Coba kata kunci lain atau pz_fetch langsung ke situs yang relevan.');
+    const related = relevantResults(q, found);
+    if (!related) throw new Error(`Tidak ada hasil yang cocok dengan "${q}" (mesin pencari sedang membatasi akses otomatis dan memberi hasil acak). Coba kata kunci lain atau pz_fetch langsung ke situs resmi yang relevan.`);
+    return { ok: true, query: q, engine: /bing\.com/i.test(url) ? 'bing' : 'custom', results: related.slice(0, 8) };
   });
 
   // ---------------- Agent runs: checkpoints + undo ----------------

@@ -27,7 +27,7 @@ class CliTest(unittest.TestCase):
         self.ws = os.path.join(self.tmp, 'proyek')
         os.makedirs(self.ws)
         self.env = dict(os.environ, APPDATA=os.path.join(self.tmp, 'appdata'), PILUZERO_ENDPOINT=self.mock.url.replace('/chat/completions', ''),
-                        PILUZERO_MODEL='cli', PYTHONIOENCODING='utf-8')
+                        PILUZERO_MODEL='cli', PYTHONIOENCODING='utf-8', PILUZERO_LANG='id')
         self.env.pop('PILUZERO_API_KEY', None)
         self.env.pop('PILUZERO_MODE', None)
 
@@ -55,11 +55,27 @@ class CliTest(unittest.TestCase):
         self.env['PILUZERO_MODEL'] = 'json'
         r = self.cli('doctor', '--ping')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn('konfigurasi CLI: endpoint ' + self.env['PILUZERO_ENDPOINT'], r.stdout)
-        self.assertIn('uji model json: OK', r.stdout)
+        self.assertIn('Konfigurasi CLI', r.stdout)
+        self.assertIn('endpoint  ' + self.env['PILUZERO_ENDPOINT'], r.stdout)
+        self.assertIn('√ json menjawab dalam ', r.stdout)
         self.assertIn('9Router', r.stdout)
         self.assertNotIn('\x1b[', r.stdout)
         self.assertEqual(r.stderr, '')
+
+    def test_screen_in_english(self):
+        self.env['PILUZERO_MODEL'] = 'json'
+        self.env['PILUZERO_LANG'] = 'en'
+        r = self.cli('doctor', '--ping')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('CLI configuration', r.stdout)
+        self.assertIn('√ json answered in ', r.stdout)
+        self.assertNotIn('Konfigurasi', r.stdout)
+        r = self.cli('--help')
+        self.assertIn('usage: piluzero [command] [options]', r.stdout)
+        self.assertIn('show this help and exit', r.stdout)
+        r = self.cli('config', 'set', 'language', 'fr')
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('language must be auto, id or en', r.stderr)
 
     def doctor_in_process(self, model, **patches):
         import argparse
@@ -77,14 +93,14 @@ class CliTest(unittest.TestCase):
         code, text = self.doctor_in_process('mute', no_response_ms=500)
         self.assertEqual(code, 0, text)
         self.assertIn('mute belum mulai menjawab dalam 1 detik, dikirim ulang', text)
-        self.assertIn('uji model mute: OK', text)
+        self.assertIn('√ mute menjawab dalam ', text)
         self.assertIn('dijawab ulang', text)
 
     def test_doctor_ping_never_hangs(self):
         t0 = time.monotonic()
         code, text = self.doctor_in_process('deaf', limit=1)
         self.assertEqual(code, 1, text)
-        self.assertIn('uji model deaf: GAGAL -> model tidak menjawab dalam 1 detik', text)
+        self.assertIn('× deaf tidak menjawab dalam 1 detik', text)
         self.assertLess(time.monotonic() - t0, 30)  # detect() probes the real local ports first
 
     def test_run_writes_a_real_file_and_undo_restores(self):

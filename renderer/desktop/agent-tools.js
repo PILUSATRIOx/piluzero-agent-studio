@@ -26,8 +26,9 @@
   const CONTEXT_BUDGET = 150000; // chars of conversation before old tool results get compacted
   const KINDS = 'ls|read|write|edit|find|grep|trash|cmd|proc|launch|fetch|search|todo|remember';
   const ATTR_VAL = '(?:"[^"]*"|\'[^\']*\'|[^\\s"\'<>]+?(?=\\s|\\/?>))';
-  const TAG_RE = new RegExp('<pz_(' + KINDS + ')\\b((?:\\s+[a-z_-]+\\s*=\\s*' + ATTR_VAL + ')*)\\s*(?:\\/>|>([\\s\\S]*?)<\\/pz_\\1\\s*>)', 'gi');
-  const OPEN_TAG_RE = new RegExp('<pz_(' + KINDS + ')\\b[^>]*>', 'i');
+  // Some models write the tags with a space after "<" or "</" (`< pz_edit path="…">` … `</ pz_edit>`): still a call.
+  const TAG_RE = new RegExp('<\\s*pz_(' + KINDS + ')\\b((?:\\s+[a-z_-]+\\s*=\\s*' + ATTR_VAL + ')*)\\s*(?:\\/>|>([\\s\\S]*?)<\\/\\s*pz_\\1\\s*>)', 'gi');
+  const OPEN_TAG_RE = new RegExp('<\\s*pz_(' + KINDS + ')\\b[^>]*>', 'i');
   const ATTR_RE = /([a-z_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+?)(?=\s|\/?>|$))/gi;
   const EDIT_BLOCK_RE = /<{5,}[ \t]*(?:SEARCH|CARI)[ \t]*\r?\n([\s\S]*?)\r?\n={5,}[ \t]*\r?\n([\s\S]*?)\r?\n?>{5,}[ \t]*(?:REPLACE|GANTI)/g;
 
@@ -130,12 +131,12 @@
     const m = rest.match(OPEN_TAG_RE);
     if (!m || /\/>$/.test(m[0])) return null;
     const kind = m[1].toLowerCase();
-    return { kind, malformed: new RegExp('<\\/pz_' + kind + '\\s*>', 'i').test(rest.slice(m.index)), tag: m[0].slice(0, 160) };
+    return { kind, malformed: new RegExp('<\\/\\s*pz_' + kind + '\\s*>', 'i').test(rest.slice(m.index)), tag: m[0].slice(0, 160) };
   }
   function stripTags(text, streaming) {
     let s = String(text || '').replace(TAG_RE, '');
-    if (streaming) s = s.replace(/<pz_[\s\S]*$/i, ''); // hide a tag that is still being streamed
-    else s = s.replace(new RegExp('<pz_(' + KINDS + ')\\b[\\s\\S]*$', 'i'), ''); // drop a truncated tag
+    if (streaming) s = s.replace(/<\s*pz_[\s\S]*$/i, ''); // hide a tag that is still being streamed
+    else s = s.replace(new RegExp('<\\s*pz_(' + KINDS + ')\\b[\\s\\S]*$', 'i'), ''); // drop a truncated tag
     s = s.replace(/```[a-z]*\s*```/gi, ''); // code fences left empty after removing tags
     return s.replace(/\n{3,}/g, '\n\n').trim();
   }
@@ -392,6 +393,47 @@
   // A success claim ("berhasil", "semua tes lulus", "fixed"); group 1 is a negation right before it ("belum berhasil").
   const CLAIM_RE = /((\b(belum|tidak|tak|not|never)|n't)\s+(lagi\s+|sepenuhnya\s+|sempat\s+|pernah\s+|yet\s+|been\s+)?)?\b(berhasil|sukses|lulus|beres|tuntas|selesai|(sudah|telah|kini|sekarang)\s+(di)?(perbaiki|betulkan|benar|jalan|berjalan|berfungsi|bekerja|normal|teratasi|selesai|bisa)|pass(es|ed|ing)?|fixed|resolved|succeeded|successful(ly)?|works)\b/i;
   const CLAIM_ALL = new RegExp(CLAIM_RE.source, 'gi');
+  // A reply that only announces what the agent is about to do ("Saya akan memeriksa kode sumber…", "Let me check…")
+  // and calls no tool: nothing was done. It counts when a sentence starts with the announcement; an offer after a
+  // condition ("Jika Anda mau, saya akan…") does not, nor does a reply ending with a question to the user.
+  // Emoji / surrogates are kept out of the length-limited parts so both engines count the same.
+  const INTENT_VERB_ID = '(cek|mengecek|ngecek|periksa|memeriksa|lihat|melihat|liat|baca|membaca|buka|membuka|cari|mencari|nyari|jalankan|menjalankan|jalanin|' +
+    'perbaiki|memperbaiki|betulkan|membetulkan|benahi|membenahi|benerin|betulin|buat|membuat|bikin|buatin|bikinin|tulis|menulis|edit|mengedit|ngedit|' +
+    'ubah|mengubah|ganti|mengganti|analisis|menganalisis|analisa|menganalisa|telusuri|menelusuri|selidiki|menyelidiki|uji|menguji|' +
+    'tes|test|ngetes|mengetes|instal|install|menginstal|menginstall|pasang|memasang|hapus|menghapus|salin|menyalin|pindahkan|memindahkan|' +
+    'unduh|mengunduh|download|siapkan|menyiapkan|kerjakan|mengerjakan|kerjain|ngerjain|lanjutkan|melanjutkan|mulai|memulai|pindai|memindai|scan|' +
+    'ambil|mengambil|eksekusi|mengeksekusi|verifikasi|memverifikasi|pastikan|memastikan|tambahkan|menambahkan|perbarui|memperbarui|update|' +
+    'tampilkan|menampilkan|kumpulkan|mengumpulkan|identifikasi|mengidentifikasi|selesaikan|menyelesaikan|tangani|menangani|debug|' +
+    'terapkan|menerapkan|susun|menyusun|rapikan|merapikan|bersihkan|membersihkan|mencoba|beresin)(nya|kan|in|lah)?\\b';
+  const INTENT_VERB_EN = '(check|look|read|open|search|find|run|execute|fix|repair|create|write|edit|update|modify|change|analy[sz]e|inspect|examine|' +
+    'investigate|install|delete|remove|copy|move|download|start|begin|continue|proceed|test|verify|explore|scan|list|build|implement|' +
+    'debug|review|try|use|call|fetch|gather|identify|locate|view|see|take|make|add|apply|patch|refactor|set\\s+up|setup|work|dig|' +
+    'trace|grep|compile|go|dive)\\b';
+  const INTENT_SUBJ = '(saya|aku|kami|gue|gua|gw)';
+  const INTENT_RE = new RegExp(
+    '(^|[.!:;]\\s|\\n)[\\s\\-*•>#_]*' +
+    '((baik|baiklah|oke|okay|ok|siap|sip|tentu|nah|sekarang|selanjutnya|lalu|kemudian|pertama|pertama-tama|berikutnya|jadi|bro|bos|kak|' +
+    'gan|sob|alright|sure|now|first|next|then|great|so|got|understood)\\b[\\s,:!]*){0,2}' +
+    '((?!(jika|jikalau|kalau|kalo|klo|bila|apabila|bilamana|seandainya|andai|andaikan|misal|misalnya|asal|asalkan|selama|setelah|' +
+    'sesudah|begitu|ketika|saat|sewaktu|nanti|kapan|if|when|whenever|once|after|should|unless)\\b)' +
+    '[^\\s.!?,\\ud800-\\udfff][^.!?\\n,\\ud800-\\udfff]{0,80},\\s*)?' +
+    '(' + INTENT_SUBJ + '\\s+(akan|mau|hendak|segera|bakal|bakalan)(\\s+(coba|mulai|langsung|segera|lanjut|dulu|sekarang|kemudian|' +
+    'lalu|juga|terlebih\\s+dahulu)){0,2}\\s+(dengan\\s+)?' + INTENT_VERB_ID +
+    '|' + INTENT_SUBJ + '\\s+(coba\\s+)?' + INTENT_VERB_ID + '[^\\n!?\\ud800-\\udfff]{0,60}?\\b(dulu|duluan|terlebih\\s+dahulu)\\b' +
+    '|(akan|biar|biarkan|coba|mari|ayo|yuk|izinkan)\\s+(saya|aku|kami|kita|gue|gw)\\s+((coba|mulai|langsung|segera)\\s+)?' +
+    '(dengan\\s+)?' + INTENT_VERB_ID +
+    "|(i['’]ll|i\\s+will|i['’]m\\s+(going\\s+to|gonna)|i\\s+am\\s+going\\s+to|let\\s+me|" +
+    "let['’]s|let\\s+us|we['’]ll|we\\s+will|i\\s+need\\s+to|i\\s+shall)\\s+((first|now|then|quickly|also|next|" +
+    'just|go\\s+ahead\\s+and|try\\s+to)\\s+){0,2}' + INTENT_VERB_EN + ')', 'i');
+  const INTENT_MAX = 2;
+  const INTENT_NUDGE = ' Balasanmu hanya menyebutkan apa yang AKAN kamu kerjakan, tetapi tidak memanggil alat apa pun, jadi belum ada ' +
+    'yang dikerjakan. Kerjakan SEKARANG: panggil alat yang sesuai (hanya tag) dan lanjutkan sampai permintaan pengguna ' +
+    'tuntas, jangan berhenti hanya untuk mengumumkan rencana. Jika permintaan ini memang tidak membutuhkan alat, atau ' +
+    'kamu perlu jawaban dari pengguna dulu, balas persis: ' + NO_TOOL;
+  function announcesIntent(text) {
+    const t = String(text || '').trim();
+    return !!t && !t.endsWith('?') && INTENT_RE.test(t);
+  }
   function claimsSuccess(text) {
     for (const m of String(text || '').matchAll(CLAIM_ALL)) if (!m[1]) return true;
     return false;
@@ -512,6 +554,7 @@
     const askedAboutComputer = canUseTools && COMPUTER_RE.test(typedText(lastUserText(msgs)));
     const askedToRemember = REMEMBER_RE.test(typedText(lastUserText(msgs)));
     let nudged = false;
+    let intentNudges = 0;
     let planNudged = false;
     let memNudged = false;
     let leakNudged = false;
@@ -522,6 +565,7 @@
     let cmdFails = [];
     let otherFails = [];
     let firstAnswer = '';
+    let intentAnswer = '';
     let memAnswer = '';
     let claimAnswer = '';
     let lastSig = '';
@@ -577,6 +621,18 @@
             msgs.push({ role: 'user', content: NUDGE_MARK + ' Kamu menjawab tanpa memakai alat. Jika permintaan pengguna membutuhkan data atau aksi nyata di komputer ini, panggil alat yang sesuai SEKARANG (hanya tag, tanpa menebak). Jika memang tidak membutuhkan alat sama sekali, balas persis: ' + NO_TOOL });
             continue;
           }
+          // Guard: the reply only announces what the agent will do and calls no tool, so nothing was done —
+          // ask it to do it now (at most INTENT_MAX times per run).
+          if (canUseTools && intentNudges < INTENT_MAX && step < MAX_STEPS - 1 && !(last.content || '').includes(NO_TOOL) &&
+              announcesIntent(text)) {
+            intentNudges++;
+            intentAnswer = text;
+            reasoning = joinText(reasoning, '[Agen baru menyebutkan rencananya tanpa mengerjakan — diminta langsung mengerjakan] ' + text);
+            onDelta({ content: 'Agen baru menyebutkan rencananya — memintanya langsung mengerjakan…', reasoning });
+            msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
+            msgs.push({ role: 'user', content: NUDGE_MARK + INTENT_NUDGE });
+            continue;
+          }
           // Guard: the model stopped while its own plan still has open steps — push it to finish once.
           const open = ctx.plan ? ctx.plan.filter((t) => !t.done) : [];
           if (open.length && !planNudged && step < MAX_STEPS - 1) {
@@ -588,17 +644,20 @@
             continue;
           }
           const noTool = (last.content || '').includes(NO_TOOL);
+          // PZ_NO_TOOL answers the latest verification request: the answer given before it is kept.
+          const verified = nudged || intentNudges > 0;
+          const prior = intentNudges ? intentAnswer : firstAnswer;
           // Guard: the user asked to be remembered but the model only said so — have it really save it, once.
           if (askedToRemember && !remembered && !memNudged && step < MAX_STEPS - 1) {
             memNudged = true;
-            memAnswer = nudged && noTool ? firstAnswer : text;
+            memAnswer = verified && noTool ? prior : text;
             if (text) reasoning = joinText(reasoning, '[Jawaban sebelum memori disimpan] ' + text);
             onDelta({ content: 'Menyimpan ke memori jangka panjang…', reasoning });
             msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
             msgs.push({ role: 'user', content: NUDGE_MARK + ' Pengguna memintamu mengingat sesuatu untuk percakapan berikutnya, tetapi belum ada pz_remember yang dijalankan — tanpa itu semuanya hilang saat percakapan ini selesai. Simpan SEKARANG dengan <pz_remember>fakta/preferensi pengguna, singkat dan jelas</pz_remember> (hanya tag), lalu berikan jawaban akhir. Jika pengguna sebenarnya tidak meminta apa pun untuk diingat, balas persis: ' + NO_TOOL });
             continue;
           }
-          const answer = noTool && memNudged ? memAnswer : noTool && nudged ? firstAnswer : text;
+          const answer = noTool && memNudged ? memAnswer : noTool && verified ? prior : text;
           // Guard: the answer claims success while a tool result still says it failed — fix and verify, or report honestly, once.
           const failing = [...new Set(cmdFails.map((f) => f[1]).concat(otherFails))].slice(-6);
           if (failing.length && !claimNudged && step < MAX_STEPS - 1 && claimsSuccess(answer)) {
@@ -701,6 +760,6 @@
   window.pzAgentTools = {
     systemBlock, parseCalls, parseEditBlocks, parseTodo, findTruncated, stripTags, execCall, call, compactContext, notifyDone,
     ready: infoReady, MAX_STEPS, AGENT_MIN_TOKENS,
-    internals: { COMPUTER_RE, REMEMBER_RE, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
+    internals: { COMPUTER_RE, REMEMBER_RE, INTENT_RE, INTENT_NUDGE, INTENT_MAX, announcesIntent, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
   };
 })();

@@ -18,14 +18,15 @@ KINDS = 'ls|read|write|edit|find|grep|trash|cmd|proc|launch|fetch|search|todo|re
 _F = re.I | re.A  # JS /i without the u flag: ASCII word boundaries, ASCII case folding
 
 ATTR_VAL = '(?:"[^"]*"|\'[^\']*\'|[^' + WS + '"\'<>]+?(?=' + S + '|/?>))'
-TAG_RE = re.compile('<pz_(' + KINDS + ')\\b((?:' + S + '+[a-z_-]+' + S + '*=' + S + '*' + ATTR_VAL + ')*)'
-                    + S + '*(?:/>|>([\\s\\S]*?)</pz_\\1' + S + '*>)', _F)
-OPEN_TAG_RE = re.compile('<pz_(' + KINDS + ')\\b[^>]*>', _F)
+# Some models write the tags with a space after "<" or "</" (`< pz_edit path="…">` … `</ pz_edit>`): still a call.
+TAG_RE = re.compile('<' + S + '*pz_(' + KINDS + ')\\b((?:' + S + '+[a-z_-]+' + S + '*=' + S + '*' + ATTR_VAL + ')*)'
+                    + S + '*(?:/>|>([\\s\\S]*?)</' + S + '*pz_\\1' + S + '*>)', _F)
+OPEN_TAG_RE = re.compile('<' + S + '*pz_(' + KINDS + ')\\b[^>]*>', _F)
 ATTR_RE = re.compile('([a-z_-]+)' + S + '*=' + S + '*(?:"([^"]*)"|\'([^\']*)\'|([^' + WS + '"\'<>]+?)(?=' + S + '|/?>|\\Z))', _F)
 EDIT_BLOCK_RE = re.compile('<{5,}[ \\t]*(?:SEARCH|CARI)[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n={5,}[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n?>{5,}[ \\t]*(?:REPLACE|GANTI)')
 _INLINE_CODE_RE = re.compile('`[^`\\n]*`')
-_STREAM_TAIL_RE = re.compile('<pz_[\\s\\S]*\\Z', _F)
-_TRUNC_TAIL_RE = re.compile('<pz_(' + KINDS + ')\\b[\\s\\S]*\\Z', _F)
+_STREAM_TAIL_RE = re.compile('<' + S + '*pz_[\\s\\S]*\\Z', _F)
+_TRUNC_TAIL_RE = re.compile('<' + S + '*pz_(' + KINDS + ')\\b[\\s\\S]*\\Z', _F)
 _EMPTY_FENCE_RE = re.compile('```[a-z]*' + S + '*```', _F)
 _TODO_RE = re.compile('^(?:[-*]|[0-9]+[.)])?' + S + '*\\[([ xX✓✔~-])\\]' + S + '*(' + DOT + '+)\\Z')
 _TODO_BULLET_RE = re.compile('^(?:[-*]|[0-9]+[.)])' + S + '*')
@@ -91,7 +92,7 @@ def find_truncated(text):
     if not m or m.group(0).endswith('/>'):
         return None
     kind = m.group(1).lower()
-    closer = re.compile('</pz_' + kind + S + '*>', _F)
+    closer = re.compile('</' + S + '*pz_' + kind + S + '*>', _F)
     return {'kind': kind, 'malformed': closer.search(rest[m.start():]) is not None, 'tag': js_slice(m.group(0), 0, 160)}
 
 

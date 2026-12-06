@@ -68,14 +68,33 @@ const hand = [
   '<pz_trash path="C:\\x"/>tail <pz_',
   '<pz_launch target=notepad/>',
   '<pz_launch target=notepad />',
-  '<pz_ls path=C:\\a\\b/>'
+  '<pz_ls path=C:\\a\\b/>',
+  // Tags written with a space after "<" / "</" (seen from a real 9Router combo) are still calls.
+  '< pz_edit path="f.js">\n<<<<<<< SEARCH\nlama\n=======\nbaru\n>>>>>>> REPLACE\n</pz_edit>',
+  '< pz_ls path="x"/>',
+  '<  pz_read path="a.txt" />',
+  '<\n\tpz_todo>\n- [ ] a\n</ pz_todo>',
+  '<pz_cmd>echo 1</  pz_cmd >',
+  '< PZ_CMD>dir</ PZ_CMD>',
+  '<\u00a0pz_ls path="x"/>',
+  '<\u2028pz_read path="a"/>',
+  '< pz_write path="a.txt">isi tanpa penutup',
+  '< pz_cmd shell="powershell>dir</ pz_cmd>',
+  'teks lalu < pz_',
+  'teks lalu < pz_ls path="x',
+  '< pz_lsx path="x"/>',
+  '1 < 2 dan pz_ls bukan tag',
+  'teks `< pz_cmd>` di prosa',
+  '<< pz_ls path="x"/>',
+  '< pz_remember>suka kopi</pz_remember> lalu <pz_remember>suka teh</ pz_remember>'
 ];
 
 let seed = 20261206;
 const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 const frags = ['<pz_ls path="C:\\x"/>', '<pz_cmd>', '</pz_cmd>', '<pz_write path=a.txt>', '</pz_write>', 'halo ', '\n', '\r\n', '`<pz_cmd>`', '`', '<<<<<<< SEARCH\n', '=======\n', '>>>>>>> REPLACE',
   " attr='v'", ' shell=powershell', '<PZ_READ PATH="x"/>', '\u00a0', '\u2028', '🙂', 'é', '&amp;', '&quot;', '&lt;', '<', '>', '/>', '"', "'", '<pz_todo>', '</pz_todo>', '- [ ] a', '- [x] b', '<pz_edit path="e">', '</pz_edit>',
-  '<pz_proc id=2/>', '<pz_fetch url=https://x.y/>', '<think>', '</think>', ' ', '\t', '```', '<pz_', 'pz_ls', 'C:\\', 'folder', 'ruang kosong', 'ram', 'Downloads', 'D: ', '503', 'rate limit', 'kosong', '[File: a.txt]', '\n\n[File: ', '\u200b', '\ufeff'];
+  '<pz_proc id=2/>', '<pz_fetch url=https://x.y/>', '<think>', '</think>', ' ', '\t', '```', '<pz_', 'pz_ls', 'C:\\', 'folder', 'ruang kosong', 'ram', 'Downloads', 'D: ', '503', 'rate limit', 'kosong', '[File: a.txt]', '\n\n[File: ', '\u200b', '\ufeff',
+  '< pz_ls path="y"/>', '< pz_cmd>', '</ pz_cmd>', '< pz_edit path="e">', '</ pz_edit>', '< pz_', '<\tpz_todo>', '</\npz_todo>'];
 const fuzz = [];
 for (let i = 0; i < 2500; i++) {
   const n = 1 + Math.floor(rnd() * 12);
@@ -145,6 +164,45 @@ for (let i = 0; i < 2000; i++) {
   for (let j = 0; j < n; j++) s += claimFrags[Math.floor(rnd2() * claimFrags.length)];
   claimHand.push(s);
 }
+// Replies that only announce what the agent will do (intent guard): hand-written replies + a fuzz of their pieces.
+const intentHand = [
+  'Saya akan memeriksa kode sumber untuk menemukan penyebabnya.', 'Baik, saya akan mulai dengan membaca test.js.',
+  'Untuk menemukan penyebabnya, saya akan memeriksa src/ongkir.js terlebih dahulu.', 'Oke bro, aku cek dulu ya.', 'Saya cek file-nya dulu.',
+  'Biar saya periksa.', 'Mari kita lihat struktur proyeknya.', 'Let me check the project structure first.', "I'll start by reading test.js.",
+  'I will fix the bug now.', 'Bug ditemukan. Selanjutnya saya akan memperbaikinya.', '1. Saya akan membaca file', '- saya akan cek', '**Saya akan** cek',
+  'Akan saya perbaiki sekarang.', 'Saya akan langsung memperbaiki fungsi ongkir.', 'Saya akan coba jalankan node test.js.', 'Got it, I’m going to inspect the code.',
+  'Pertama, saya akan membaca test.js:', 'Jika Anda mau, saya akan membuatkan tes tambahan.', 'Saya akan memperbaiki file ini. Boleh saya lanjutkan?',
+  'Saya memperbaiki fungsi ongkir dengan Math.ceil.', 'Let me know if you need anything else.', 'Selesai. Bug sudah diperbaiki dan SEMUA TES PASS.',
+  'Halo! Ada yang bisa saya bantu?', 'Fungsi ini akan membulatkan ke atas.', 'Saya tidak akan mengubah test.js.', 'Kalau perlu, saya akan menjalankan ulang tesnya.',
+  'Jika test.js gagal, saya akan memperbaikinya.', 'I will be happy to help.', 'Saya akan cek?', 'Saya akan cek? ', ' saya akan cek ', 'saya akan cekx', 'saya  akan cek',
+  'saya akan cek', 'Saya akan cek ', 'ok,saya akan cek', 'ok.saya akan cek', 'x. saya akan cek', 'x. saya akan cek', 'x;\nsaya akan cek', 'xsaya akan cek',
+  '🙂, saya akan cek', 'a🙂, saya akan cek', '🙂 saya akan cek', 'Kalau begitu, saya akan cek.', 'Untuk itu, saya akan cek.', 'Setelah itu, saya akan cek.',
+  'x'.repeat(80) + ', saya akan cek', 'x'.repeat(81) + ', saya akan cek', 'saya cek ' + 'x'.repeat(59) + ' dulu', 'saya cek ' + 'x'.repeat(61) + ' dulu',
+  'saya cek ' + '🙂'.repeat(5) + ' dulu', 'let’s go', "LET'S GO", 'I’LL CHECK', 'iſ ok', 'ſaya akan cek', 'saya aKan cek', 'saya akan Kek', 'İ will check',
+  'Saya akan terlebih dahulu memeriksa test.js.', 'Saya akan terlebih  dahulu memeriksa', 'kami bakal bikinin', 'gw mau ngedit', 'yuk kita mulai', 'izinkan saya menganalisa',
+  'we’ll set  up the project', 'I need to look at the code', 'I shall proceed', 'Let us go ahead and fix it', 'Now let me first try to run it', 'PZ_NO_TOOL', ''
+];
+const intentFrags = ['saya', 'aku', 'kami', 'kita', 'gw', 'I', 'i', 'Let', 'let', 'me', "'ll", '’s', ' will', ' akan', ' mau', ' akan', ' coba', ' dulu', ' terlebih dahulu',
+  ' cek', ' memeriksa', ' membaca', 'nya', 'kan', ' check', ' fix', ' first', ' now', ' set', ' up', 'Jika', 'Kalau', 'if', 'Untuk itu', ',', '.', '!', '?', ':', ';', ' ', '  ',
+  '\n', ' ', ' ', '- ', '* ', '•', '#', '1.', 'x'.repeat(30), 'Oke', 'baik', 'bro', 'dengan', 'mari', 'biar', 'izinkan', 'test.js', '🙂', 'ſ', 'K', 'K', 'İ'];
+for (let i = 0; i < 2500; i++) {
+  const n = 1 + Math.floor(rnd2() * 10);
+  let s = '';
+  for (let j = 0; j < n; j++) s += intentFrags[Math.floor(rnd2() * intentFrags.length)];
+  intentHand.push(s);
+}
+// Sentences assembled from the guard's own parts (with near-misses), so both outcomes are well covered.
+const pick = (a) => a[Math.floor(rnd2() * a.length)];
+const iParts = [
+  ['', '', 'Hasil awal. ', 'x.', 'x. ', 'x.\n', '\n- ', '1. ', '**', '🙂 ', 'Bug ditemukan! ', 'a: ', 'test.js '],
+  ['', '', 'Oke ', 'Baik, ', 'Sekarang ', 'Pertama-tama ', 'bro ', 'Now ', 'So, ', 'nah nah nah '],
+  ['', '', 'Untuk itu, ', 'Jika Anda mau, ', 'Kalau perlu, ', 'x'.repeat(79) + ', ', 'x'.repeat(82) + ', ', 'a🙂b, ', 'Setelah itu, ', 'Got it, ', 'if needed, '],
+  ['saya ', 'Saya ', 'aku ', 'gw ', 'kita ', 'Anda ', "I'll ", 'I will ', 'Let me ', 'let’s ', 'We will ', 'He will ', 'Biar saya ', 'Mari kita ', 'Akan saya ', 'ſaya '],
+  ['', 'akan ', 'akan coba ', 'mau ', 'tidak akan ', 'sudah ', 'akan terlebih dahulu ', 'first ', 'now ', 'go ahead and ', 'bakal ', 'akan  '],
+  ['memeriksa', 'cek', 'membaca', 'memperbaiki', 'perbaikinya', 'menjelaskan', 'check', 'fix', 'know', 'be', 'set up', 'membantu', 'mulai', 'ceknya', 'checks', 'bikinin'],
+  ['', '.', ' dulu.', ' file-nya dulu', ' test.js.', '?', ' sekarang?', ' x' + 'y'.repeat(70) + ' dulu', ' 🙂 dulu', '!', ' kodenya.\nSelesai.']
+];
+for (let i = 0; i < 3000; i++) intentHand.push(iParts.map(pick).join(''));
 // Tool results and command calls for the failure tracking behind the claim guard.
 const failResults = [
   { card: { tool: 'pc_run_command', output: { ok: false, exitCode: 1 } }, model: 'pz_cmd node test.js -> exit 1\n[stdout]\nTES GAGAL' },
@@ -185,6 +243,7 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
     add('remember', [t], I.REMEMBER_RE.test(I.typedText(t)));
     add('leak', [t], I.LEAK_RE.test(t));
     add('claim', [t], I.claimsSuccess(t));
+    add('intent', [t], I.announcesIntent(t));
     add('transient', [t], I.TRANSIENT_RE.test(t));
     add('decodeEntities', [t], I.decodeEntities(t));
     add('thinkBlocks', [t], parseThinkBlocks(t));
@@ -195,6 +254,7 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
   for (const t of rememberHand) add('remember', [t], I.REMEMBER_RE.test(I.typedText(t)));
   for (const t of leakHand) add('leak', [t], I.LEAK_RE.test(t));
   for (const t of claimHand) add('claim', [t], I.claimsSuccess(t));
+  for (const t of intentHand) add('intent', [t], I.announcesIntent(t));
   for (const r of failResults) add('failedLine', [r], I.failedLine(r));
   for (const c of failCalls) add('cmdKey', [c], I.cmdKey(c));
   // Failure tracking over random runs: commands failing / succeeding again, other tools failing, in any order.
@@ -217,7 +277,7 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
   }
   // Guard messages sent to the model: the same text in both engines.
   const nudgeLines = ['pz_cmd node test.js -> exit 1', 'pz_edit src\diskon.js -> GAGAL: teks SEARCH tidak ditemukan'];
-  add('constants', [nudgeLines], { NUDGE_MARK: I.NUDGE_MARK, RESULT_MARK: I.RESULT_MARK, NO_TOOL: I.NO_TOOL, LEAK_NUDGE: I.LEAK_NUDGE, LEAK_SHOWN: I.LEAK_SHOWN, CLAIM_NUDGE: I.claimNudge(nudgeLines), EMPTY_NUDGE: I.EMPTY_NUDGE, REASONING_ONLY: I.REASONING_ONLY });
+  add('constants', [nudgeLines], { NUDGE_MARK: I.NUDGE_MARK, RESULT_MARK: I.RESULT_MARK, NO_TOOL: I.NO_TOOL, LEAK_NUDGE: I.LEAK_NUDGE, LEAK_SHOWN: I.LEAK_SHOWN, CLAIM_NUDGE: I.claimNudge(nudgeLines), EMPTY_NUDGE: I.EMPTY_NUDGE, REASONING_ONLY: I.REASONING_ONLY, INTENT_NUDGE: I.INTENT_NUDGE, INTENT_MAX: I.INTENT_MAX });
   for (const v of ['1', 'true', 'TRUE', 'ya', 'Yes', 'yes ', ' yes', 'no', '', 'yeſ', 'truе']) add('isTrue', [v], I.isTrue(v));
 
   // Context compaction on long runs.

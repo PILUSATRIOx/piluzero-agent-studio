@@ -283,7 +283,14 @@ Show-Cmd 'node test.js'
 node test.js
 Write-Host ''
 Save-Shot 'cli-run'
+Clear-Host
+Show-Cmd 'piluzero'
+Get-Content ${q(path.join(work, 'chat.txt'))} | & node ${q(path.join(root, 'installer', 'bin', 'piluzero.js'))}
+Write-Host ''
+Save-Shot 'cli-chat'
 `, 'utf8');
+  // The chat lines come from a file; the CLI shows each line it reads after its prompt, as if typed.
+  fs.writeFileSync(path.join(work, 'chat.txt'), '/bantuan\nhalo, siapa kamu? jawab satu kalimat\n/keluar\n');
   // A script that does not parse would never run, and the console would just close: check it first.
   const parse = spawnSync('powershell.exe', ['-NoProfile', '-Command', `$e = $null; $t = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${ps1}', [ref]$t, [ref]$e); $e | ForEach-Object { 'L' + $_.Extent.StartLineNumber + ': ' + $_.Message }`], { encoding: 'utf8' });
   if ((parse.stdout || '').trim()) throw new Error('skrip console tidak valid: ' + parse.stdout.trim().split('\n').slice(0, 3).join(' | '));
@@ -303,13 +310,15 @@ Save-Shot 'cli-run'
       log(`CLI run: ${ok ? 'tes nyata PASS' : 'tes nyata GAGAL'} · ${fs.existsSync(path.join(work, 'run-exit.txt')) ? fs.readFileSync(path.join(work, 'run-exit.txt'), 'utf8').trim() : 'run tidak selesai'}`);
       const errs = path.join(work, 'errors.txt');
       if (fs.existsSync(errs)) log('  error di console: ' + fs.readFileSync(errs, 'utf8').replace(/\s+/g, ' ').slice(0, 800));
-      for (const name of ['cli-doctor', 'cli-run']) {
+      for (const name of ['cli-doctor', 'cli-run', 'cli-chat']) {
         const png = path.join(work, name + '.png');
         const txt = path.join(work, name + '.txt');
         if (!fs.existsSync(png) || !fs.existsSync(txt)) { log(`  ${name}: tidak ada tangkapan`); continue; }
-        const bad = privacyProblems(fs.readFileSync(txt, 'utf8'));
+        const text = fs.readFileSync(txt, 'utf8');
+        const bad = privacyProblems(text);
         if (bad.length) { log(`  ${name}: terlihat ${bad.join(', ')} — gambar tidak disimpan`); continue; }
         if (name === 'cli-run' && !ok) { log('  cli-run: agen tidak benar-benar memperbaiki bug — gambar tidak disimpan'); continue; }
+        if (name === 'cli-chat' && !text.includes('● Sang Penjaga')) { log('  cli-chat: model tidak menjawab — gambar tidak disimpan'); continue; }
         fs.copyFileSync(png, path.join(outDir, name + '.png'));
         log(`  simpan docs/screenshots/${name}.png (${fs.statSync(png).size} byte)`);
       }

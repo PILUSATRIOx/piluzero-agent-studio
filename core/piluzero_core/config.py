@@ -24,8 +24,10 @@ DEFAULTS = {
     'fileSystem': True,
     'externalBrowser': True,
     'deviceControl': True,
+    'language': 'auto',  # CLI screen language: auto (from Windows) | id | en
 }
-ENV = {'endpoint': 'PILUZERO_ENDPOINT', 'model': 'PILUZERO_MODEL', 'fallbackChain': 'PILUZERO_FALLBACK', 'mode': 'PILUZERO_MODE'}
+ENV = {'endpoint': 'PILUZERO_ENDPOINT', 'model': 'PILUZERO_MODEL', 'fallbackChain': 'PILUZERO_FALLBACK', 'mode': 'PILUZERO_MODE',
+       'language': 'PILUZERO_LANG'}
 
 
 def config_path() -> str:
@@ -64,6 +66,8 @@ def coerce(key: str, value: str):
         return float(value)
     if key == 'mode' and value not in ('ask', 'auto', 'turbo'):
         raise ValueError('mode harus ask, auto, atau turbo')
+    if key == 'language' and value not in ('auto', 'id', 'en'):
+        raise ValueError('language harus auto, id, atau en (language must be auto, id or en)')
     if key == 'protocol' and value not in ('openai', 'anthropic'):
         raise ValueError('protocol harus openai atau anthropic')
     return value

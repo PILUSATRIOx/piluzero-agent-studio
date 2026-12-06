@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">PILUZERO — Sang Penjaga Agent Studio</h1>
-<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.1.1</p>
+<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.1.2</p>
 
 <p align="center">
   <a href="#pasang-cepat"><b>Pasang cepat</b></a> ·
@@ -90,12 +90,14 @@ setelah agen selesai, bukan dari klaim agen.
 - **Otak agen = `core/piluzero_core` (Python).** Semua panggilan model (chat, Orchestrator, `/delegate`,
   Eval/Arena, Cron) dan seluruh loop agen berjalan di core: fallback chain, streaming + jejak penalaran,
   retry untuk provider yang sedang gagal, request yang tidak mulai dijawab dalam 90 detik (router macet di satu
-  provider) dibatalkan lalu dikirim ulang sekali secara otomatis, guard anti-menebak, guard rencana, guard
-  pengulangan, guard memori
+  provider) dibatalkan lalu dikirim ulang sekali secara otomatis, guard anti-menebak, guard niat (balasan yang
+  hanya mengumumkan "Saya akan memeriksa…" tanpa memanggil alat diminta langsung mengerjakannya), guard rencana,
+  guard pengulangan, guard memori
   ("tolong ingat ..." benar-benar disimpan lewat `pz_remember`, bukan hanya diiyakan), guard klaim (jawaban
   "berhasil" padahal perintah terakhir masih GAGAL dikembalikan ke agen untuk diperbaiki dan diverifikasi, atau
   dilaporkan apa adanya), balasan kosong (hanya penalaran) diminta sekali lagi jawaban akhirnya, pemulihan tag
-  terpotong dan pemanggilan alat yang ditulis model dalam format internalnya sendiri (token `<|...|>`),
+  terpotong, tag yang ditulis dengan spasi (`< pz_edit …>`) tetap dijalankan, dan pemanggilan alat yang ditulis
+  model dalam format internalnya sendiri (token `<|...|>`),
   pemadatan konteks untuk tugas panjang, dan tombol **Stop** yang memutus request model seketika.
 - **Electron = antarmuka + jembatan OS.** Setiap alat yang diminta core (`pz_ls`, `pz_write`, `pz_cmd`, ...)
   dijalankan di jendela lewat bridge OS, dengan kartu persetujuan Tanya / Auto / Turbo dan checkpoint (undo)
@@ -103,8 +105,8 @@ setelah agen selesai, bukan dari klaim agen.
 - **Runtime Python ikut di installer** (`resources/core`, CPython resmi, terisolasi: tidak memakai atau mengubah
   Python yang mungkin terpasang di komputer). Bila core tidak bisa berjalan, studio otomatis memakai mesin
   cadangan JavaScript dan memberi tahu sekali.
-- **Paritas teruji:** parser, guard, dan system prompt core identik dengan versi JavaScript pada 44.000+ kasus
-  (`tests/core-parity.js`), plus 109 unit test Python (`core/tests`).
+- **Paritas teruji:** parser, guard, dan system prompt core identik dengan versi JavaScript pada 52.000+ kasus
+  (`tests/core-parity.js`), plus 136 unit test Python (`core/tests`).
 
 ### CLI `piluzero` — agen yang sama di terminal
 
@@ -126,6 +128,13 @@ di lokasi mana pun.
 
 Mode izin sama seperti di aplikasi (`--mode ask|auto|turbo`, `--yes`); API key hanya dibaca dari
 `PILUZERO_API_KEY` atau disimpan terenkripsi untuk user Windows ini, tidak pernah sebagai teks biasa.
+
+Tampilannya mengikuti gaya studio (karat → emas): logo dan panel info di awal, setiap langkah agen sebagai
+`▸ Langkah N` dengan alat yang dipakai (`┊ √ edit file  src\ongkir.js  1 perubahan`, `┊ × jalankan  node test.js
+exit 1`), baris status yang menunjukkan apa yang sedang dikerjakan dan sudah berapa detik, lalu jawaban akhir
+dalam panel beserta ringkasan waktu, jumlah langkah, file yang berubah, dan perintah undo. Bahasa tampilan
+mengikuti Windows (Indonesia atau Inggris); ganti dengan `piluzero config set language id|en`, `/bahasa` di
+chat, atau env `PILUZERO_LANG`. Keluaran ke pipe / file dan `--json` tetap polos tanpa kode warna.
 
 ### Model AI asli — tanpa simulator
 
@@ -153,7 +162,7 @@ Perintah chat desktop: `/ls <folder>`, `/read <file>`, `/write <file> | <isi>`, 
 | --- | --- |
 | File | lihat folder, baca file (bisa per rentang baris), cari file (glob, rekursif), cari isi teks (grep/regex), tulis file, edit presisi (blok SEARCH/REPLACE), hapus aman ke Recycle Bin |
 | Sistem | perintah cmd / PowerShell (cwd, timeout), proses latar belakang (server dev, dsb.: mulai, lihat output, hentikan), buka aplikasi / file / URL |
-| Internet | web search, baca halaman web / API sebagai teks + daftar link |
+| Internet | web search (halaman hasil dibuka di jendela Chromium tersembunyi yang dikunci — mesin pencari memberi hasil acak ke klien HTTP biasa; hasil yang tidak berhubungan dengan kata kunci tidak pernah diteruskan ke agen), baca halaman web / API sebagai teks + daftar link |
 | Agen | rencana kerja (todo) dengan penjaga "rencana belum tuntas", memori jangka panjang lintas percakapan dengan penjaga "minta diingat = benar-benar disimpan" |
 
 Tampilan tetap rapi saat agen bekerja panjang: semua alat dalam satu balasan dikumpulkan di panel **Aktivitas agen** (satu baris per alat dengan status, rencana kerja di atasnya, bisa dibuka untuk melihat input/output lengkap). Setiap file yang ditulis, diedit, atau dihapus agen disimpan sebagai **checkpoint** — tombol **↶ Batalkan perubahan file** mengembalikan semuanya ke kondisi sebelum balasan itu. Jika tugas selesai saat Anda sedang di aplikasi lain, PILUZERO mengirim **notifikasi Windows**.

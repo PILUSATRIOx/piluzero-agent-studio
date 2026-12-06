@@ -42,8 +42,14 @@ function startMockRuntime() {
           res.end('<!doctype html><html><head><title>Halaman Uji PILUZERO</title><style>.x{color:red}</style><script>alert(1)</script></head><body><h1>Judul Utama</h1><p>Paragraf &amp; isi.</p><ul><li>Poin satu</li><li>Poin dua</li></ul><a href="/docs">Dokumentasi</a><script>alert(2)</script></body></html>');
           return;
         }
+        if (req.url.startsWith('/search') && /ACAK/.test(req.url)) {
+          // A throttling search engine: random pages that have nothing to do with the query.
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end('<html><body><ol id="b_results"><li class="b_algo"><h2><a href="https://lirik.example/">Lirik Lagu A sampai Z</a></h2><p>ribuan lirik</p></li><li class="b_algo"><h2><a href="https://game.example/">Game Online Gratis</a></h2><p>main sekarang</p></li><li class="b_algo"><h2><a href="https://pdf.example/">Alat PDF Online</a></h2><p>gabung pdf</p></li></ol></body></html>');
+          return;
+        }
         if (req.url.startsWith('/search')) {
-          const enc = 'a1' + Buffer.from('https://kopi.example/harga').toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+          const enc ='a1' + Buffer.from('https://kopi.example/harga').toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end('<html><body><ol id="b_results"><li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;&amp;p=abc&amp;u=' + enc + '&amp;ntb=1">Kopi <strong>Nusantara</strong> Resmi</a></h2><div class="b_caption"><p>Harga mulai Rp 25.000 per cangkir. Baca selengkapnya</p></div></li><li class="b_algo"><h2><a href="https://kedua.example/">Hasil Kedua</a></h2><p>cuplikan dua</p></li></ol></body></html>');
           return;
@@ -258,6 +264,32 @@ function startMockRuntime() {
           else if (toolRes.length === 1) out = `<pz_edit path="${dir}\\src\\diskon.js">\n<<<<<<< SEARCH\n  return harga - harga * persen;\n=======\n  return harga - (harga * persen) / 100;\n>>>>>>> REPLACE\n</pz_edit>`;
           else if (toolRes.length === 2) out = `<pz_cmd cwd="${dir}">node test.js</pz_cmd>`;
           else out = 'CLAIM-FIXED ' + /SEMUA TES PASS/.test(String(toolRes[toolRes.length - 1].content));
+          return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+        }
+        // Model that only announces its plan without calling a tool (seen on a real 9Router model) until PILUZERO's
+        // intent guard asks it to act. INTENTNOTOOL: the announcement was itself the answer, so it replies PZ_NO_TOOL.
+        if (reqJson.model === 'mock-intent') {
+          mockLog.intentCalls = (mockLog.intentCalls || 0) + 1;
+          const asked = msgs.some((m) => m.role === 'user' && /hanya menyebutkan apa yang AKAN kamu kerjakan/.test(String(m.content || '')));
+          const toolRes = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || '')));
+          const lastUser = [...msgs].reverse().find((m) => m.role === 'user' && !/^\[(HASIL ALAT|PILUZERO VERIFIKASI)/.test(String(m.content || '')));
+          let out;
+          if (/INTENTNOTOOL/.test(String((lastUser || {}).content || ''))) out = asked ? 'PZ_NO_TOOL' : 'Oke, saya akan buatkan contohnya: print(1) mencetak angka 1.';
+          else if (!asked) out = 'Saya akan memeriksa folder proyeknya terlebih dahulu untuk menemukan catatannya.';
+          else if (!toolRes.length) out = `<pz_ls path="${mockLog.intentDir}"/>`;
+          else out = 'INTENT-DONE ' + /niat\.txt/.test(toolRes.map((m) => m.content).join('\n'));
+          return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+        }
+        // Model that writes its tool tags with a space after "<" / "</" (seen from a real 9Router combo in run-all:
+        // `< pz_edit …>` used to end up as the final answer and the file stayed unchanged).
+        if (reqJson.model === 'mock-spaced') {
+          mockLog.spacedCalls = (mockLog.spacedCalls || 0) + 1;
+          const toolRes = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || '')));
+          const f = mockLog.spacedFile;
+          let out;
+          if (!toolRes.length) out = `< pz_read path="${f}"/>`;
+          else if (toolRes.length === 1) out = `< pz_edit path="${f}">\n<<<<<<< SEARCH\nharga = 0\n=======\nharga = 42\n>>>>>>> REPLACE\n</ pz_edit>`;
+          else out = 'SPACED-DONE';
           return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
         }
         // Stuck model: repeats the very same tool call forever.
@@ -941,6 +973,15 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     return 'Bing-redirect di-decode ke URL asli · HTML -> teks (judul, list, tanpa script) · link absolut';
   });
 
+  await check('04 Web search: hasil acak dari mesin pencari yang membatasi akses ditolak, agen diberi tahu apa adanya', async () => {
+    const script = ['<pz_search>jadwal kereta bandung ACAK</pz_search>'];
+    const r = await withProvider('mock-script', () => chatOnce('uji web SCRIPT=' + b64(script)));
+    const c = r.content;
+    assert(/Tidak ada hasil yang cocok dengan "jadwal kereta bandung ACAK"/.test(c) && /pz_fetch/.test(c), 'model menerima: ' + c.slice(0, 500));
+    assert(!/lirik\.example|game\.example|pdf\.example/.test(c), 'hasil acak sampai ke model: ' + c.slice(0, 500));
+    return 'hasil acak (lirik / game / pdf) tidak diteruskan · model diminta pz_fetch ke situs resmi';
+  });
+
   await check('04 Agen otonom: rencana pz_todo + penjaga "rencana belum tuntas"', async () => {
     mockLog.planCalls = 0;
     const r = await withProvider('mock-plan', () => chatOnce('kerjakan tugas berencana'));
@@ -983,6 +1024,44 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     assert(r.tools.includes('pc_list_folder'), r.tools.join(','));
     assert(mockLog.leakCalls === 3, 'request ke model: ' + mockLog.leakCalls);
     return `token template tidak tampil ke pengguna · model diminta tulis ulang -> pz_ls jalan di folder nyata (${mockLog.leakCalls} request)`;
+  });
+
+  await check('04 Agen otonom: model hanya menyebut rencana ("Saya akan memeriksa…") tanpa alat -> diminta langsung mengerjakan, alat jalan', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-intent-'));
+    fs.writeFileSync(path.join(dir, 'niat.txt'), 'x');
+    mockLog.intentDir = dir;
+    await setMode('turbo');
+    try {
+      mockLog.intentCalls = 0;
+      // No "computer" words in the request, so the anti-guess guard stays quiet: only the intent guard acts.
+      const r = await withProvider('mock-intent', () => chatOnce('temukan catatan niat di proyek ini'));
+      assert(/INTENT-DONE true/.test(r.content) && !/Saya akan memeriksa/.test(r.content), r.content.slice(0, 300));
+      assert(r.tools.includes('pc_list_folder'), r.tools.join(','));
+      assert(mockLog.intentCalls === 3, 'request ke model: ' + mockLog.intentCalls);
+      const c1 = mockLog.intentCalls;
+      mockLog.intentCalls = 0;
+      const n = await withProvider('mock-intent', () => chatOnce('beri contoh print di python INTENTNOTOOL'));
+      assert(n.content === 'Oke, saya akan buatkan contohnya: print(1) mencetak angka 1.' && mockLog.intentCalls === 2, 'PZ_NO_TOOL: ' + JSON.stringify({ c: n.content, calls: mockLog.intentCalls }));
+      return `"Saya akan memeriksa…" tanpa alat -> diminta mengerjakan -> pz_ls jalan di folder nyata (${c1} request) · PZ_NO_TOOL -> jawaban awal dipertahankan (2 request)`;
+    } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  await check('04 Agen otonom: tag alat ditulis dengan spasi ("< pz_edit …>") tetap dijalankan, file benar-benar berubah', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-spaced-'));
+    const f = path.join(dir, 'harga.txt');
+    fs.writeFileSync(f, 'harga = 0\n');
+    mockLog.spacedFile = f;
+    await setMode('turbo');
+    try {
+      mockLog.spacedCalls = 0;
+      const r = await withProvider('mock-spaced', () => chatOnce('ubah harga di catatan itu jadi 42'));
+      assert(r.content === 'SPACED-DONE', r.content.slice(0, 300));
+      assert(r.tools.includes('pc_read_file') && r.tools.includes('pc_edit_file'), r.tools.join(','));
+      const now = fs.readFileSync(f, 'utf8');
+      assert(now === 'harga = 42\n', 'isi file: ' + JSON.stringify(now));
+      assert(mockLog.spacedCalls === 3, 'request ke model: ' + mockLog.spacedCalls);
+      return `< pz_read/> lalu < pz_edit>…</ pz_edit> -> keduanya dijalankan, isi file nyata "harga = 42" (${mockLog.spacedCalls} request)`;
+    } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
   await check('04 Jawaban yang hanya berisi tag <browser_open> -> halaman dibuka + pesan jelas (bukan gelembung kosong)', async () => {

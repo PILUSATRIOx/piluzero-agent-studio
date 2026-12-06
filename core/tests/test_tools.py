@@ -203,5 +203,42 @@ class ToolsTest(unittest.TestCase):
             store.undo(rid)
 
 
+class WebSearchTest(unittest.TestCase):
+    """Random results from a throttling search engine never reach the agent (seen on Bing, 2026-12-06)."""
+
+    @staticmethod
+    def page(*items):
+        return '<ol>' + ''.join(f'<li class="b_algo"><h2><a href="{u}">{t}</a></h2><p>{s}</p></li>' for t, u, s in items) + '</ol>'
+
+    def search(self, query, html):
+        from unittest import mock
+        from piluzero_core import web
+        with mock.patch.object(web, 'fetch_text', lambda url, timeout: (200, url, 'text/html', html, len(html))):
+            return web.web_search(query)
+
+    def test_random_results_are_refused(self):
+        junk = self.page(('AZLyrics - Song Lyrics', 'https://www.azlyrics.com/', 'lirik lagu'),
+                         ('iLovePDF', 'https://www.ilovepdf.com/', 'Online PDF tools'), ('Poki', 'https://poki.com/', 'Free online games'))
+        with self.assertRaises(OSError) as e:
+            self.search('electron shell trashItem', junk)
+        self.assertIn('Tidak ada hasil yang cocok dengan "electron shell trashItem"', str(e.exception))
+        self.assertIn('pz_fetch', str(e.exception))
+
+    def test_mostly_random_keeps_only_related(self):
+        html = self.page(('shell | Electron', 'https://www.electronjs.org/docs/latest/api/shell', 'shell.trashItem(path)'),
+                         ('AZLyrics', 'https://www.azlyrics.com/', 'lirik'), ('iLovePDF', 'https://www.ilovepdf.com/', 'pdf'))
+        r = self.search('electron shell trashItem', html)
+        self.assertEqual([x['url'] for x in r['results']], ['https://www.electronjs.org/docs/latest/api/shell'])
+
+    def test_normal_results_are_kept_whole(self):
+        from piluzero_core.web import relevant_results
+        res = [{'title': 'Kopi Nusantara', 'url': 'https://kopi.example/', 'snippet': 'Harga mulai Rp 25.000'},
+               {'title': 'Hasil Kedua', 'url': 'https://kedua.example/', 'snippet': 'cuplikan dua'}]
+        self.assertEqual(relevant_results('harga kopi PILUZERO', res), res)
+        self.assertEqual(relevant_results('AI', res), res)  # no word of 3+ letters: nothing to compare
+        self.assertEqual(relevant_results('KOPI', res[1:] + res[:1]), res[1:] + res[:1])
+        self.assertIsNone(relevant_results('emas antam', res))
+
+
 if __name__ == '__main__':
     unittest.main()

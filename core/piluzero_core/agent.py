@@ -13,7 +13,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .jsutil import S, js_len, js_or_num, js_round, js_slice, js_trim
+from .jsutil import S, WS, js_len, js_or_num, js_round, js_slice, js_trim
 from .llm import LLMError, status_of
 from .net import Cancelled, CancelToken
 from .prompt import perms_of, system_block
@@ -60,6 +60,46 @@ CLAIM_RE = re.compile(
     "((\\b(belum|tidak|tak|not|never)|n't)" + S + '+(lagi' + S + '+|sepenuhnya' + S + '+|sempat' + S + '+|pernah' + S + '+|yet' + S + '+|been' + S + '+)?)?'
     '\\b(berhasil|sukses|lulus|beres|tuntas|selesai|(sudah|telah|kini|sekarang)' + S + '+(di)?(perbaiki|betulkan|benar|jalan|berjalan|berfungsi|bekerja|normal|teratasi|selesai|bisa)'
     '|pass(es|ed|ing)?|fixed|resolved|succeeded|successful(ly)?|works)\\b', _A)
+# A reply that only announces what the agent is about to do ("Saya akan memeriksa kode sumber…", "Let me check…")
+# and calls no tool: nothing was done. It counts when a sentence starts with the announcement; an offer after a
+# condition ("Jika Anda mau, saya akan…") does not, nor does a reply ending with a question to the user.
+# Emoji / surrogates are kept out of the length-limited parts so both engines count the same.
+_NO_ASTRAL = '\U00010000-\U0010ffff\ud800-\udfff'
+_INTENT_VERB_ID = (
+    '(cek|mengecek|ngecek|periksa|memeriksa|lihat|melihat|liat|baca|membaca|buka|membuka|cari|mencari|nyari|jalankan|menjalankan|jalanin|'
+    'perbaiki|memperbaiki|betulkan|membetulkan|benahi|membenahi|benerin|betulin|buat|membuat|bikin|buatin|bikinin|tulis|menulis|edit|mengedit|ngedit|'
+    'ubah|mengubah|ganti|mengganti|analisis|menganalisis|analisa|menganalisa|telusuri|menelusuri|selidiki|menyelidiki|uji|menguji|'
+    'tes|test|ngetes|mengetes|instal|install|menginstal|menginstall|pasang|memasang|hapus|menghapus|salin|menyalin|pindahkan|memindahkan|'
+    'unduh|mengunduh|download|siapkan|menyiapkan|kerjakan|mengerjakan|kerjain|ngerjain|lanjutkan|melanjutkan|mulai|memulai|pindai|memindai|scan|'
+    'ambil|mengambil|eksekusi|mengeksekusi|verifikasi|memverifikasi|pastikan|memastikan|tambahkan|menambahkan|perbarui|memperbarui|update|'
+    'tampilkan|menampilkan|kumpulkan|mengumpulkan|identifikasi|mengidentifikasi|selesaikan|menyelesaikan|tangani|menangani|debug|'
+    'terapkan|menerapkan|susun|menyusun|rapikan|merapikan|bersihkan|membersihkan|mencoba|beresin)(nya|kan|in|lah)?\\b')
+_INTENT_VERB_EN = (
+    '(check|look|read|open|search|find|run|execute|fix|repair|create|write|edit|update|modify|change|analy[sz]e|inspect|examine|'
+    'investigate|install|delete|remove|copy|move|download|start|begin|continue|proceed|test|verify|explore|scan|list|build|implement|'
+    'debug|review|try|use|call|fetch|gather|identify|locate|view|see|take|make|add|apply|patch|refactor|set' + S + '+up|setup|work|dig|'
+    'trace|grep|compile|go|dive)\\b')
+_INTENT_SUBJ = '(saya|aku|kami|gue|gua|gw)'
+INTENT_RE = re.compile(
+    '(^|[.!:;]' + S + '|\\n)[' + WS + '\\-*\u2022>#_]*'
+    '((baik|baiklah|oke|okay|ok|siap|sip|tentu|nah|sekarang|selanjutnya|lalu|kemudian|pertama|pertama-tama|berikutnya|jadi|bro|bos|kak|'
+    'gan|sob|alright|sure|now|first|next|then|great|so|got|understood)\\b[' + WS + ',:!]*){0,2}'
+    '((?!(jika|jikalau|kalau|kalo|klo|bila|apabila|bilamana|seandainya|andai|andaikan|misal|misalnya|asal|asalkan|selama|setelah|'
+    'sesudah|begitu|ketika|saat|sewaktu|nanti|kapan|if|when|whenever|once|after|should|unless)\\b)'
+    '[^' + WS + '.!?,' + _NO_ASTRAL + '][^.!?\\n,' + _NO_ASTRAL + ']{0,80},' + S + '*)?'
+    '(' + _INTENT_SUBJ + S + '+(akan|mau|hendak|segera|bakal|bakalan)(' + S + '+(coba|mulai|langsung|segera|lanjut|dulu|sekarang|kemudian|'
+    'lalu|juga|terlebih' + S + '+dahulu)){0,2}' + S + '+(dengan' + S + '+)?' + _INTENT_VERB_ID
+    + '|' + _INTENT_SUBJ + S + '+(coba' + S + '+)?' + _INTENT_VERB_ID + '[^\\n!?' + _NO_ASTRAL + ']{0,60}?\\b(dulu|duluan|terlebih' + S + '+dahulu)\\b'
+    '|(akan|biar|biarkan|coba|mari|ayo|yuk|izinkan)' + S + '+(saya|aku|kami|kita|gue|gw)' + S + '+((coba|mulai|langsung|segera)' + S + '+)?'
+    '(dengan' + S + '+)?' + _INTENT_VERB_ID
+    + "|(i['\u2019]ll|i" + S + "+will|i['\u2019]m" + S + '+(going' + S + '+to|gonna)|i' + S + '+am' + S + '+going' + S + '+to|let' + S + '+me|'
+    "let['\u2019]s|let" + S + "+us|we['\u2019]ll|we" + S + '+will|i' + S + '+need' + S + '+to|i' + S + '+shall)' + S + '+((first|now|then|quickly|also|next|'
+    'just|go' + S + '+ahead' + S + '+and|try' + S + '+to)' + S + '+){0,2}' + _INTENT_VERB_EN + ')', _A)
+INTENT_MAX = 2
+INTENT_NUDGE = (' Balasanmu hanya menyebutkan apa yang AKAN kamu kerjakan, tetapi tidak memanggil alat apa pun, jadi belum ada '
+                'yang dikerjakan. Kerjakan SEKARANG: panggil alat yang sesuai (hanya tag) dan lanjutkan sampai permintaan pengguna '
+                'tuntas, jangan berhenti hanya untuk mengumumkan rencana. Jika permintaan ini memang tidak membutuhkan alat, atau '
+                'kamu perlu jawaban dari pengguna dulu, balas persis: ' + NO_TOOL)
 TRANSIENT_RE = re.compile('\\b(429|500|502|503|504|520|522|524|529)\\b|rate.?limit|overload|timeout|timed out|network|failed to fetch|fetch failed|ECONN|socket|stream error|temporar|unavailable|kosong|empty', _A)
 _AUTH_RE = re.compile('\\b(401|403)\\b|unauthor|invalid[^\\n\\r\\u2028\\u2029]*key', _A)
 
@@ -93,6 +133,11 @@ def asked_about_computer(text: str) -> bool:
 
 def asked_to_remember(text: str) -> bool:
     return REMEMBER_RE.search(typed_text(text)) is not None
+
+
+def announces_intent(text) -> bool:
+    t = js_trim(str(text or ''))
+    return bool(t) and not t.endswith('?') and INTENT_RE.search(t) is not None
 
 
 def claims_success(text) -> bool:
@@ -264,6 +309,7 @@ class Agent:
         asked = can_use_tools and asked_about_computer(last_user_text(msgs))
         remember_asked = asked_to_remember(last_user_text(msgs))
         nudged = False
+        intent_nudges = 0
         plan_nudged = False
         mem_nudged = False
         leak_nudged = False
@@ -274,6 +320,7 @@ class Agent:
         cmd_fails = []
         other_fails = []
         first_answer = ''
+        intent_answer = ''
         mem_answer = ''
         claim_answer = ''
         last_sig = ''
@@ -335,6 +382,17 @@ class Agent:
                     msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
                     msgs.append({'role': 'user', 'content': NUDGE_MARK + ' Kamu menjawab tanpa memakai alat. Jika permintaan pengguna membutuhkan data atau aksi nyata di komputer ini, panggil alat yang sesuai SEKARANG (hanya tag, tanpa menebak). Jika memang tidak membutuhkan alat sama sekali, balas persis: ' + NO_TOOL})
                     continue
+                # Guard: the reply only announces what the agent will do and calls no tool, so nothing was done —
+                # ask it to do it now (at most INTENT_MAX times per run).
+                if (can_use_tools and intent_nudges < INTENT_MAX and step < max_steps - 1 and NO_TOOL not in content
+                        and announces_intent(text)):
+                    intent_nudges += 1
+                    intent_answer = text
+                    reasoning = join_text(reasoning, '[Agen baru menyebutkan rencananya tanpa mengerjakan — diminta langsung mengerjakan] ' + text)
+                    self.on_delta('Agen baru menyebutkan rencananya — memintanya langsung mengerjakan…', reasoning)
+                    msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
+                    msgs.append({'role': 'user', 'content': NUDGE_MARK + INTENT_NUDGE})
+                    continue
                 # Guard: the model stopped while its own plan still has open steps — push it to finish once.
                 open_items = [t for t in (self.ctx['plan'] or []) if not t['done']]
                 if open_items and not plan_nudged and step < max_steps - 1:
@@ -346,17 +404,20 @@ class Agent:
                     msgs.append({'role': 'user', 'content': NUDGE_MARK + ' Rencana kerjamu masih punya langkah yang belum ditandai selesai:\n' + '\n'.join('- [ ] ' + t['text'] for t in open_items) + '\nLanjutkan mengerjakannya dengan alat sampai tuntas dan perbarui pz_todo. Jika langkah itu memang sudah selesai atau tidak bisa dikerjakan, kirim pz_todo terbaru (tandai [x]) lalu berikan jawaban akhir beserta alasannya.'})
                     continue
                 no_tool = NO_TOOL in content
+                # PZ_NO_TOOL answers the latest verification request: the answer given before it is kept.
+                verified = nudged or intent_nudges > 0
+                prior = intent_answer if intent_nudges else first_answer
                 # Guard: the user asked to be remembered but the model only said so — have it really save it, once.
                 if remember_asked and not remembered and not mem_nudged and step < max_steps - 1:
                     mem_nudged = True
-                    mem_answer = first_answer if (nudged and no_tool) else text
+                    mem_answer = prior if (verified and no_tool) else text
                     if text:
                         reasoning = join_text(reasoning, '[Jawaban sebelum memori disimpan] ' + text)
                     self.on_delta('Menyimpan ke memori jangka panjang…', reasoning)
                     msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
                     msgs.append({'role': 'user', 'content': NUDGE_MARK + ' Pengguna memintamu mengingat sesuatu untuk percakapan berikutnya, tetapi belum ada pz_remember yang dijalankan — tanpa itu semuanya hilang saat percakapan ini selesai. Simpan SEKARANG dengan <pz_remember>fakta/preferensi pengguna, singkat dan jelas</pz_remember> (hanya tag), lalu berikan jawaban akhir. Jika pengguna sebenarnya tidak meminta apa pun untuk diingat, balas persis: ' + NO_TOOL})
                     continue
-                answer = mem_answer if (no_tool and mem_nudged) else first_answer if (no_tool and nudged) else text
+                answer = mem_answer if (no_tool and mem_nudged) else prior if (no_tool and verified) else text
                 # Guard: the answer claims success while a tool result still says it failed — fix and verify, or report honestly, once.
                 failing = list(dict.fromkeys([f[1] for f in cmd_fails] + other_fails))[-6:]
                 if failing and not claim_nudged and step < max_steps - 1 and claims_success(answer):
