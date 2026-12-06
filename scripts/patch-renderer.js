@@ -622,6 +622,17 @@ patch('chat: WebGPU-not-loaded reply is not a model run',
 patch('chat: connection error is not a model run',
 "        showToast('Endpoint belum dapat diakses', 'error');\n      } finally {",
 "        asstMsg.pzLocal = true;\n        showToast('Endpoint belum dapat diakses', 'error');\n      } finally {");
+// Stop button: the text the model already wrote stays, marked as stopped — not a "connection" error.
+patch('chat: Stop keeps the partial answer (1/2)',
+"        const pzErrMsg = String(err && err.message || '');",
+"        if (err && err.name === 'AbortError' && streamCancelFlag) {\n" +
+"          const pzSoFar = String(asstMsg.content || '').trim();\n" +
+"          asstMsg.content = (pzSoFar ? pzSoFar + '\\n\\n' : '') + '_Dihentikan._';\n" +
+"        } else {\n" +
+"        const pzErrMsg = String(err && err.message || '');");
+patch('chat: Stop keeps the partial answer (2/2)',
+"        asstMsg.pzLocal = true;\n        showToast('Endpoint belum dapat diakses', 'error');\n      } finally {",
+"        asstMsg.pzLocal = true;\n        showToast('Endpoint belum dapat diakses', 'error');\n        }\n      } finally {");
 patch('chat: telemetry only for real model output (no 150 ms floor)',
 "        const totalSec = Math.max(0.15, (performance.now() - tStart) / 1000);\n        const tokens = estimateTokens(asstMsg.content);\n        asstMsg.streaming = false;\n        asstMsg.telemetry = { ttftMs: ttftMs || Math.round(totalSec * 1000), tokens, tps: Math.round(tokens / totalSec) };\n        recordTelemetry('Chat', asstMsg.model || state.config.activeModel, asstMsg.telemetry.ttftMs, tokens, asstMsg.telemetry.tps);",
 [
@@ -821,6 +832,30 @@ patch('sketch send: real geometry + real image analysis',
 "          content: `[Whiteboard Sketch PNG · mode=${mode} · strokes=${sketchState.shapes.length} · labels=${sketchState.labels.join(', ') || 'none'}]`,\n          isImage: true,\n          dataUrl,\n          vision: { width: canvas.width, height: canvas.height, sceneHint: `Whiteboard sketch (${mode})`, brightnessPct: 92, contrast: 'High', dominantColors: ['#FAF5EC', sketchState.color], brightestRegion: 'Canvas Paper', darkestRegion: 'Ink Strokes' }",
 "          content: window.pzAI ? window.pzAI.describeSketch(canvas, mode) : `[Whiteboard Sketch PNG · mode=${mode}]`,\n          isImage: true,\n          dataUrl,\n          vision: await analyzeImageDataUrl(dataUrl, fname)");
 
+// Built-in browser tags: <browser_open> only shows a page to the user (nothing is read back to the model),
+// so the prompt says exactly that, and a reply made only of an action tag never leaves an empty bubble.
+patch('browser tags: honest prompt',
+'Kamu bebas membuka atau membaca halaman dengan menyertakan <browser_open url="https://..." /> atau <browser_read url="https://..." />.',
+'Kamu bisa menampilkan halaman ke pengguna di browser bawaan dengan <browser_open url="https://..." />. Tag ini hanya membuka halaman untuk dilihat pengguna; isinya tidak dikirim balik kepadamu${state.tools.desktopAgent !== false && window.pzAgentTools ? \' (untuk membaca isi halaman, pakai alat pz_fetch)\' : \'\'}.');
+patch('browser tags: remember the opened url',
+"        if (!isDirectSlash && asstMsg.content && window.piluzeroBrowser) {",
+"        let pzOpenedUrl = '';\n        if (!isDirectSlash && asstMsg.content && window.piluzeroBrowser) {");
+patch('browser tags: opened url',
+"            window.piluzeroBrowser.open(boMatch[1]);",
+"            window.piluzeroBrowser.open(boMatch[1]);\n            pzOpenedUrl = boMatch[1];");
+patch('reply made only of action tags: say what was done',
+"        registerArtifactsFromContent(asstMsg.content, thread.title);",
+[
+  "        // A reply that was only an action tag (<browser_open>, <skill_create>) would otherwise leave an empty bubble.",
+  "        if (!isDirectSlash && !String(asstMsg.content || '').trim()) {",
+  "          const pzDid = [];",
+  "          if (pzOpenedUrl) pzDid.push(`membuka ${pzOpenedUrl} di browser bawaan`);",
+  "          (asstMsg.tools || []).filter((t) => t && t.tool === 'hermes_auto_skill' && t.output).forEach((t) => pzDid.push(`skill \"${t.output.skill}\" ${t.output.action === 'created' ? 'dibuat' : 'diperbarui'} (Hermes Auto-Learn)`));",
+  "          asstMsg.content = pzDid.length ? '_Sang Penjaga ' + pzDid.join(', ') + '._' : '_Model tidak mengirim jawaban teks._';",
+  "        }",
+  "        registerArtifactsFromContent(asstMsg.content, thread.title);"
+].join('\n'));
+
 // ---------------------------------------------------------------------------
 // 7. Desktop add-on scripts (auto-update modal + policy bootstrap).
 // ---------------------------------------------------------------------------
@@ -835,6 +870,7 @@ patchEdge('desktop scripts before </body>', '</body>',
   <script src="desktop/voice.js"></script>
   <script src="desktop/stream-render.js"></script>
   <script src="desktop/layout-guard.js"></script>
+  <script src="desktop/core-client.js"></script>
 </body>`, 'last');
 
 fs.writeFileSync(out, html);

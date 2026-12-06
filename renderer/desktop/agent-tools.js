@@ -372,6 +372,59 @@
   const NO_TOOL = 'PZ_NO_TOOL';
   // Requests about the live state of this computer: answering them without a tool means guessing.
   const COMPUTER_RE = /\b(folder|file|berkas|direktori|directory|disk|drive|ruang (kosong|disk|penyimpanan)|penyimpanan|storage|ram|memori|memory|cpu|gpu|proses|process|task ?manager|aplikasi (yang )?(terpasang|terinstal)|installed|jalankan|perintah|command|cmd|powershell|terminal|buka (aplikasi|folder|file)|komputer ?(ku|saya)?|laptop ?(ku|saya)?|pc ?(ku|saya)|downloads?|documents?|dokumen|desktop)\b|\b[a-z]:(\\|\s|$)/i;
+  // An explicit request to remember something for later conversations: unless pz_remember runs, it is lost.
+  const REMEMBER_RE = /\b(tolong|mohon|coba)\s+(di)?ingat(lah)?\b|\bingat(lah)?\s+(ya|bahwa|baik-baik)\b|\bingat(lah)?\s*:|\b(simpan|catat|masukkan|tambahkan)\b[^\n.]{0,40}\b(memori|memory|ingatan)\b|\bjangan\s+(sampai\s+)?lupa(kan)?\s+(bahwa|kalau)\b|\buntuk\s+seterusnya\b|\bmulai\s+(sekarang|hari\s+ini|saat\s+ini)\b|\b(please|pls|always)\s+remember\b|\bremember\s+(that|this)\b|^\s*remember\b|\bkeep\s+in\s+mind\b|\bfrom\s+now\s+on\b|\b(save|store|add)\b[^\n.]{0,40}\bmemory\b/i;
+  // Some providers leak the model's own tool-call format instead of PILUZERO's tags (template tokens next to a pz_
+  // tool name, "to=pz_x", a JSON function call): nothing runs, so the model is asked once to rewrite it as a tag.
+  const LEAK_RE = /\bto=pz_[a-z]+|<\|[a-z_]{1,30}\|>[^\n]{0,80}\bpz_[a-z]+|"name"\s*:\s*"pz_[a-z]+"/i;
+  const LEAK_NUDGE = ' Balasanmu memakai format pemanggilan alat internal model (token seperti <|...|> atau "to=pz_..."), bukan tag ' +
+    'PILUZERO, jadi TIDAK ada yang dijalankan. Tulis ulang persis dalam format tag dari daftar alat, mis. ' +
+    '<pz_remember>isi</pz_remember> atau <pz_ls path="C:\\folder"/>, atau berikan jawaban akhir biasa tanpa token khusus.';
+  const LEAK_SHOWN = '_Model mengirim pemanggilan alat dalam format internalnya sendiri (bukan tag PILUZERO), jadi tidak ada yang ' +
+    'dijalankan. Kirim ulang pesanmu, atau pilih model/combo lain._';
+  // A reply with no answer and no tool call (only a reasoning trace, or nothing): asked once for the final answer.
+  const EMPTY_NUDGE = ' Balasanmu barusan tidak berisi jawaban untuk pengguna (hanya jejak penalaran atau kosong) dan tidak memanggil ' +
+    'alat. Tulis sekarang jawaban akhir untuk permintaan terakhir pengguna berdasarkan informasi yang sudah ada, ' +
+    'singkat dan jelas, atau panggil alat bila masih perlu.';
+  // Shown when the model still sent only a reasoning trace; the cause is unknown, so none is claimed.
+  const REASONING_ONLY = '_Model tidak mengirim jawaban akhir, hanya jejak penalaran. Kirim ulang pesanmu atau pilih model/combo lain. ' +
+    'Bila penalarannya memang panjang, naikkan **Max Tokens** di Params (mis. 16384)._';
+  // A success claim ("berhasil", "semua tes lulus", "fixed"); group 1 is a negation right before it ("belum berhasil").
+  const CLAIM_RE = /((\b(belum|tidak|tak|not|never)|n't)\s+(lagi\s+|sepenuhnya\s+|sempat\s+|pernah\s+|yet\s+|been\s+)?)?\b(berhasil|sukses|lulus|beres|tuntas|selesai|(sudah|telah|kini|sekarang)\s+(di)?(perbaiki|betulkan|benar|jalan|berjalan|berfungsi|bekerja|normal|teratasi|selesai|bisa)|pass(es|ed|ing)?|fixed|resolved|succeeded|successful(ly)?|works)\b/i;
+  const CLAIM_ALL = new RegExp(CLAIM_RE.source, 'gi');
+  function claimsSuccess(text) {
+    for (const m of String(text || '').matchAll(CLAIM_ALL)) if (!m[1]) return true;
+    return false;
+  }
+  function claimNudge(lines) {
+    return ' Jawaban akhirmu menyatakan berhasil, tetapi hasil alat berikut masih GAGAL dan belum disusul hasil yang berhasil:\n' +
+      lines.map((l) => '- ' + l).join('\n') +
+      '\nJangan menyatakan berhasil tanpa bukti. Perbaiki lalu verifikasi dengan alat (mis. jalankan ulang perintah yang gagal), ' +
+      'atau tulis jawaban akhir yang jujur tentang apa yang sudah dan belum berhasil. Jika jawabanmu memang sudah sesuai ' +
+      'hasil alat (kegagalan itu memang diharapkan atau sudah kamu jelaskan), balas persis: ' + NO_TOOL;
+  }
+  // First line of a tool result whose card says ok: false ('' when the tool did not fail).
+  function failedLine(r) {
+    const out = r && r.card && r.card.output;
+    if (!out || typeof out !== 'object' || out.ok !== false) return '';
+    return String(r.model || '').split('\n')[0].slice(0, 200) || String(r.card.tool || 'alat') + ' -> GAGAL';
+  }
+  const cmdKey = (c) => String(trimBody(c.body) || (c.attrs || {}).command || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  // Failures a final answer must not claim away: commands that failed and have not succeeded since (the same
+  // command, or one containing it / contained in it), plus anything else that failed in the latest tool round.
+  function trackFailures(cmdFails, round) {
+    let cmd = cmdFails.slice();
+    const other = [];
+    for (const [c, r] of round) {
+      const line = failedLine(r);
+      if (c.kind === 'cmd') {
+        const key = cmdKey(c);
+        if (line) cmd.push([key, line]);
+        else cmd = cmd.filter(([k]) => !key.includes(k) && !k.includes(key));
+      } else if (line) other.push(line);
+    }
+    return { cmd, other };
+  }
   // A user message may carry images (OpenAI multimodal array); only its text parts count here.
   const textOf = (c) => (Array.isArray(c) ? c.map((p) => (p && p.type === 'text' ? p.text : '')).join('\n') : String(c || ''));
   function lastUserText(msgs) {
@@ -457,9 +510,20 @@
     const p0 = perms();
     const canUseTools = !!(p0.fileSystem || p0.deviceControl);
     const askedAboutComputer = canUseTools && COMPUTER_RE.test(typedText(lastUserText(msgs)));
+    const askedToRemember = REMEMBER_RE.test(typedText(lastUserText(msgs)));
     let nudged = false;
     let planNudged = false;
+    let memNudged = false;
+    let leakNudged = false;
+    let emptyNudged = false;
+    let remembered = false;
+    let claimNudged = false;
+    let claimRound = -1;
+    let cmdFails = [];
+    let otherFails = [];
     let firstAnswer = '';
+    let memAnswer = '';
+    let claimAnswer = '';
     let lastSig = '';
     let repeats = 0;
     // Checkpoint run: every file the agent writes / edits / deletes is recorded so it can be undone.
@@ -486,6 +550,23 @@
         shown = text;
         if (!calls.length && !truncated) {
           if (cancelled()) break;
+          // Guard: a tool call written in the model's own internal format runs nothing — ask once for the pz_ tag.
+          if (!leakNudged && LEAK_RE.test(last.content || '') && step < MAX_STEPS - 1) {
+            leakNudged = true;
+            if (text) reasoning = joinText(reasoning, '[Format alat tidak dikenal — diminta tulis ulang] ' + text.slice(0, 300));
+            onDelta({ content: 'Merapikan format alat dari model…', reasoning });
+            msgs.push({ role: 'assistant', content: last.content || '' });
+            msgs.push({ role: 'user', content: NUDGE_MARK + LEAK_NUDGE });
+            continue;
+          }
+          // Guard: no answer and no tool (only reasoning, or nothing at all) — ask once for the final answer.
+          if (!text.trim() && !emptyNudged && step < MAX_STEPS - 1) {
+            emptyNudged = true;
+            onDelta({ content: 'Meminta jawaban akhir dari model…', reasoning });
+            msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
+            msgs.push({ role: 'user', content: NUDGE_MARK + EMPTY_NUDGE });
+            continue;
+          }
           // Guard: a computer question answered without any tool is a guess — ask once to verify with real data.
           if (!nudged && step === 0 && askedAboutComputer) {
             nudged = true;
@@ -506,10 +587,35 @@
             msgs.push({ role: 'user', content: NUDGE_MARK + ' Rencana kerjamu masih punya langkah yang belum ditandai selesai:\n' + open.map((t) => '- [ ] ' + t.text).join('\n') + '\nLanjutkan mengerjakannya dengan alat sampai tuntas dan perbarui pz_todo. Jika langkah itu memang sudah selesai atau tidak bisa dikerjakan, kirim pz_todo terbaru (tandai [x]) lalu berikan jawaban akhir beserta alasannya.' });
             continue;
           }
-          if (nudged && (last.content || '').includes(NO_TOOL)) shown = firstAnswer;
+          const noTool = (last.content || '').includes(NO_TOOL);
+          // Guard: the user asked to be remembered but the model only said so — have it really save it, once.
+          if (askedToRemember && !remembered && !memNudged && step < MAX_STEPS - 1) {
+            memNudged = true;
+            memAnswer = nudged && noTool ? firstAnswer : text;
+            if (text) reasoning = joinText(reasoning, '[Jawaban sebelum memori disimpan] ' + text);
+            onDelta({ content: 'Menyimpan ke memori jangka panjang…', reasoning });
+            msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
+            msgs.push({ role: 'user', content: NUDGE_MARK + ' Pengguna memintamu mengingat sesuatu untuk percakapan berikutnya, tetapi belum ada pz_remember yang dijalankan — tanpa itu semuanya hilang saat percakapan ini selesai. Simpan SEKARANG dengan <pz_remember>fakta/preferensi pengguna, singkat dan jelas</pz_remember> (hanya tag), lalu berikan jawaban akhir. Jika pengguna sebenarnya tidak meminta apa pun untuk diingat, balas persis: ' + NO_TOOL });
+            continue;
+          }
+          const answer = noTool && memNudged ? memAnswer : noTool && nudged ? firstAnswer : text;
+          // Guard: the answer claims success while a tool result still says it failed — fix and verify, or report honestly, once.
+          const failing = [...new Set(cmdFails.map((f) => f[1]).concat(otherFails))].slice(-6);
+          if (failing.length && !claimNudged && step < MAX_STEPS - 1 && claimsSuccess(answer)) {
+            claimNudged = true;
+            claimAnswer = answer;
+            claimRound = toolRounds;
+            if (text) reasoning = joinText(reasoning, '[Jawaban mengklaim berhasil padahal ada alat GAGAL — diverifikasi ulang] ' + text);
+            onDelta({ content: 'Memeriksa klaim berhasil terhadap hasil alat…', reasoning });
+            msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
+            msgs.push({ role: 'user', content: NUDGE_MARK + claimNudge(failing) });
+            continue;
+          }
+          shown = noTool && claimNudged && claimRound === toolRounds ? claimAnswer : answer;
           break;
         }
         if (cancelled()) break;
+        if (calls.some((c) => c.kind === 'remember')) remembered = true;
         // Text written next to a tool call is narration ("let me check..."), not the answer:
         // keep it in the reasoning trace so the final reply only holds the real result.
         if (text) { narration.push(text); reasoning = joinText(reasoning, `[Langkah ${step + 1}] ${text}`); }
@@ -517,6 +623,7 @@
         // Read-only tools run in parallel (like Claude Code's concurrent reads); anything that changes
         // the computer runs one by one, in the order the model wrote it.
         const report = [];
+        const round = [];
         const batches = [];
         for (const c of calls) {
           const ro = isReadOnly(c);
@@ -529,10 +636,11 @@
           const results = b.ro && b.items.length > 1
             ? await Promise.all(b.items.map((c) => execCall(c, ctx)))
             : [await execCall(b.items[0], ctx)];
-          for (const r of results) {
+          results.forEach((r, i) => {
             if (asstMsg && Array.isArray(asstMsg.tools)) asstMsg.tools.push(r.card);
             report.push(r.model);
-          }
+            round.push([b.items[i], r]);
+          });
           try { renderChat(); } catch (_) {}
         }
         toolRounds++;
@@ -541,8 +649,11 @@
           report.push(truncated.malformed
             ? `pz_${k} -> ERROR: format tag pz_${k} tidak valid sehingga TIDAK dijalankan (tag pembuka: ${truncated.tag.replace(/</g, '‹').replace(/>/g, '›')}). Tulis ulang persis seperti contoh di daftar alat: nilai atribut pakai tanda kutip, mis. shell="powershell", lalu isi, lalu tag penutup.`
             : `pz_${k} -> ERROR: tag pz_${k} terpotong (balasan habis sebelum tag penutupnya), jadi TIDAK dijalankan. Kirim ulang dalam bagian lebih kecil: mis. tulis kerangka file dulu lalu tambahkan isi dengan beberapa pz_edit, atau pecah menjadi beberapa file.`);
-          if (asstMsg && Array.isArray(asstMsg.tools)) asstMsg.tools.push({ tool: CARD[k] || 'pc_' + k, input: {}, output: { ok: false, error: truncated.malformed ? 'Format tag tidak valid — diminta tulis ulang.' : 'Tag terpotong (balasan model habis) — diminta kirim ulang lebih kecil.' } });
+          const tcard = { tool: CARD[k] || 'pc_' + k, input: {}, output: { ok: false, error: truncated.malformed ? 'Format tag tidak valid — diminta tulis ulang.' : 'Tag terpotong (balasan model habis) — diminta kirim ulang lebih kecil.' } };
+          if (asstMsg && Array.isArray(asstMsg.tools)) asstMsg.tools.push(tcard);
+          round.push([{ kind: k, attrs: {}, body: '' }, { card: tcard, model: `pz_${k} -> ${tcard.output.error}` }]);
         }
+        ({ cmd: cmdFails, other: otherFails } = trackFailures(cmdFails, round));
         // Guard: the same tool calls again and again means the model is stuck.
         const sig = JSON.stringify(calls.map((c) => [c.kind, c.attrs, c.body]));
         repeats = sig === lastSig ? repeats + 1 : 0;
@@ -559,7 +670,7 @@
         msgs.push({
           role: 'user',
           content: RESULT_MARK + '\n\n' + report.join('\n\n---\n\n') + planLine +
-            `\n\nLanjutkan tugas pengguna (langkah ${step + 2} dari maks ${MAX_STEPS}). Jika ada ERROR, perbaiki lalu coba lagi. Verifikasi hasil sebelum menyatakan selesai. Pakai alat lagi bila perlu, atau berikan jawaban akhir yang rapi tanpa tag alat.`
+            `\n\nLanjutkan permintaan terakhir pengguna (putaran alat ${step + 2} dari maks ${MAX_STEPS}; ini hitungan internal PILUZERO, bukan langkah dari pengguna). Jika ada ERROR, perbaiki lalu coba lagi. Verifikasi hasil sebelum menyatakan selesai. Pakai alat lagi bila perlu, atau berikan jawaban akhir yang rapi untuk pengguna tanpa tag alat.`
         });
         shown = '';
         if (step === MAX_STEPS - 1) shown = joinText(narration.join('\n\n'), `_Batas ${MAX_STEPS} langkah alat tercapai. Kirim "lanjutkan" untuk meneruskan._`);
@@ -571,11 +682,13 @@
     }
     notifyDone(toolRounds, Date.now() - startedAt, asstMsg);
     shown = shown.split(NO_TOOL).join('').trim();
+    // Still the model's internal tool-call format: say so instead of showing raw template tokens.
+    if (LEAK_RE.test(shown)) shown = joinText(narration.join('\n\n'), LEAK_SHOWN);
     if (!shown.trim() && narration.length) shown = narration.join('\n\n');
     if (!shown.trim()) {
       if (cancelled()) shown = '_Dihentikan._';
       else if (reasoning.trim()) {
-        shown = '_Model hanya mengirim jejak penalaran tanpa jawaban akhir — biasanya karena **Max Tokens** habis untuk berpikir. Naikkan Max Tokens di Params (mis. 8192) lalu kirim ulang._';
+        shown = REASONING_ONLY;
       } else {
         throw new Error('Model mengembalikan balasan kosong. Combo/model ini mungkin sedang gagal di semua provider-nya.');
       }
@@ -583,5 +696,11 @@
     return { content: shown, reasoning, usedModel: last && last.usedModel, steps: toolRounds };
   }
 
-  window.pzAgentTools = { systemBlock, parseCalls, parseEditBlocks, parseTodo, findTruncated, stripTags, execCall, call, compactContext, ready: infoReady, MAX_STEPS };
+  // `call` is the JavaScript engine; renderer/desktop/core-client.js routes runs to the Python core
+  // (core/piluzero_core) and keeps this one only as a reserve when the core cannot start.
+  window.pzAgentTools = {
+    systemBlock, parseCalls, parseEditBlocks, parseTodo, findTruncated, stripTags, execCall, call, compactContext, notifyDone,
+    ready: infoReady, MAX_STEPS, AGENT_MIN_TOKENS,
+    internals: { COMPUTER_RE, REMEMBER_RE, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
+  };
 })();

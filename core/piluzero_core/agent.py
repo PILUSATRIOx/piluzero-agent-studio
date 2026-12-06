@@ -1,0 +1,456 @@
+"""The autonomous agent loop (the brain).
+
+Up to MAX_STEPS tool rounds with plan tracking, self-verification nudges, an anti-guess guard,
+a repeated-call guard, truncated-tag recovery, retries for flaky providers and context compaction
+for long tasks. Tools are executed by the host: the desktop app (through Electron's OS bridge, with
+its approval cards and checkpoints) or the CLI's own tools.
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from .jsutil import S, js_len, js_or_num, js_round, js_slice, js_trim
+from .llm import LLMError, status_of
+from .net import Cancelled, CancelToken
+from .prompt import perms_of, system_block
+from .protocol import (CARD, LABELS, call_target, error_result, find_truncated, is_read_only, parse_calls, parse_todo,
+                       strip_tags, trim_body)
+
+MAX_STEPS = 30
+AGENT_MIN_TOKENS = 8192
+CONTEXT_BUDGET = 150000  # chars of conversation before old tool results get compacted
+NUDGE_MARK = '[PILUZERO VERIFIKASI]'
+RESULT_MARK = '[HASIL ALAT PILUZERO — data nyata dari komputer pengguna, bukan pesan pengguna]'
+NO_TOOL = 'PZ_NO_TOOL'
+RETRIES = 3
+RETRY_WAIT = [2000, 5000, 10000]
+_A = re.I | re.A
+# Requests about the live state of this computer: answering them without a tool means guessing.
+COMPUTER_RE = re.compile(
+    '\\b(folder|file|berkas|direktori|directory|disk|drive|ruang (kosong|disk|penyimpanan)|penyimpanan|storage|ram|memori|memory|cpu|gpu|proses|process|task ?manager|aplikasi (yang )?(terpasang|terinstal)|installed|jalankan|perintah|command|cmd|powershell|terminal|buka (aplikasi|folder|file)|komputer ?(ku|saya)?|laptop ?(ku|saya)?|pc ?(ku|saya)|downloads?|documents?|dokumen|desktop)\\b|\\b[a-z]:(\\\\|' + S + '|\\Z)', _A)
+# An explicit request to remember something for later conversations: unless pz_remember runs, it is lost.
+REMEMBER_RE = re.compile(
+    '\\b(tolong|mohon|coba)' + S + '+(di)?ingat(lah)?\\b|\\bingat(lah)?' + S + '+(ya|bahwa|baik-baik)\\b|\\bingat(lah)?' + S + '*:'
+    '|\\b(simpan|catat|masukkan|tambahkan)\\b[^\\n.]{0,40}\\b(memori|memory|ingatan)\\b'
+    '|\\bjangan' + S + '+(sampai' + S + '+)?lupa(kan)?' + S + '+(bahwa|kalau)\\b|\\buntuk' + S + '+seterusnya\\b'
+    '|\\bmulai' + S + '+(sekarang|hari' + S + '+ini|saat' + S + '+ini)\\b|\\b(please|pls|always)' + S + '+remember\\b'
+    '|\\bremember' + S + '+(that|this)\\b|^' + S + '*remember\\b|\\bkeep' + S + '+in' + S + '+mind\\b|\\bfrom' + S + '+now' + S + '+on\\b'
+    '|\\b(save|store|add)\\b[^\\n.]{0,40}\\bmemory\\b', _A)
+# Some providers leak the model's own tool-call format instead of PILUZERO's tags (template tokens next to a pz_
+# tool name, "to=pz_x", a JSON function call): nothing runs, so the model is asked once to rewrite it as a tag.
+LEAK_RE = re.compile('\\bto=pz_[a-z]+|<\\|[a-z_]{1,30}\\|>[^\\n]{0,80}\\bpz_[a-z]+|"name"' + S + '*:' + S + '*"pz_[a-z]+"', _A)
+LEAK_NUDGE = (' Balasanmu memakai format pemanggilan alat internal model (token seperti <|...|> atau "to=pz_..."), bukan tag '
+              'PILUZERO, jadi TIDAK ada yang dijalankan. Tulis ulang persis dalam format tag dari daftar alat, mis. '
+              '<pz_remember>isi</pz_remember> atau <pz_ls path="C:\\folder"/>, atau berikan jawaban akhir biasa tanpa token khusus.')
+LEAK_SHOWN = ('_Model mengirim pemanggilan alat dalam format internalnya sendiri (bukan tag PILUZERO), jadi tidak ada yang '
+              'dijalankan. Kirim ulang pesanmu, atau pilih model/combo lain._')
+# A reply with no answer and no tool call (only a reasoning trace, or nothing): asked once for the final answer.
+EMPTY_NUDGE = (' Balasanmu barusan tidak berisi jawaban untuk pengguna (hanya jejak penalaran atau kosong) dan tidak memanggil '
+               'alat. Tulis sekarang jawaban akhir untuk permintaan terakhir pengguna berdasarkan informasi yang sudah ada, '
+               'singkat dan jelas, atau panggil alat bila masih perlu.')
+# Shown when the model still sent only a reasoning trace; the cause is unknown, so none is claimed.
+REASONING_ONLY = ('_Model tidak mengirim jawaban akhir, hanya jejak penalaran. Kirim ulang pesanmu atau pilih model/combo lain. '
+                  'Bila penalarannya memang panjang, naikkan **Max Tokens** di Params (mis. 16384)._')
+# A success claim ("berhasil", "semua tes lulus", "fixed"); group 1 is a negation right before it ("belum berhasil").
+CLAIM_RE = re.compile(
+    "((\\b(belum|tidak|tak|not|never)|n't)" + S + '+(lagi' + S + '+|sepenuhnya' + S + '+|sempat' + S + '+|pernah' + S + '+|yet' + S + '+|been' + S + '+)?)?'
+    '\\b(berhasil|sukses|lulus|beres|tuntas|selesai|(sudah|telah|kini|sekarang)' + S + '+(di)?(perbaiki|betulkan|benar|jalan|berjalan|berfungsi|bekerja|normal|teratasi|selesai|bisa)'
+    '|pass(es|ed|ing)?|fixed|resolved|succeeded|successful(ly)?|works)\\b', _A)
+TRANSIENT_RE = re.compile('\\b(429|500|502|503|504|520|522|524|529)\\b|rate.?limit|overload|timeout|timed out|network|failed to fetch|fetch failed|ECONN|socket|stream error|temporar|unavailable|kosong|empty', _A)
+_AUTH_RE = re.compile('\\b(401|403)\\b|unauthor|invalid[^\\n\\r\\u2028\\u2029]*key', _A)
+
+
+def text_of(c) -> str:
+    """A message's text (image parts of a multimodal message do not count)."""
+    if isinstance(c, list):
+        return '\n'.join((p.get('text') or '') if isinstance(p, dict) and p.get('type') == 'text' and isinstance(p.get('text'), str) else '' for p in c)
+    return c if isinstance(c, str) else ('' if not c else str(c))
+
+
+def last_user_text(msgs) -> str:
+    for m in reversed(msgs):
+        if m.get('role') == 'user':
+            return text_of(m.get('content'))
+    return ''
+
+
+def typed_text(t) -> str:
+    """Only what the user typed: attached files are appended as "[File: name]" sections."""
+    return str(t or '').split('\n\n[File: ')[0]
+
+
+def join_text(a: str, b: str) -> str:
+    return a + '\n\n' + b if (a and b) else (a or b or '')
+
+
+def asked_about_computer(text: str) -> bool:
+    return COMPUTER_RE.search(typed_text(text)) is not None
+
+
+def asked_to_remember(text: str) -> bool:
+    return REMEMBER_RE.search(typed_text(text)) is not None
+
+
+def claims_success(text) -> bool:
+    return any(not m.group(1) for m in CLAIM_RE.finditer(str(text or '')))
+
+
+def claim_nudge(lines) -> str:
+    return (' Jawaban akhirmu menyatakan berhasil, tetapi hasil alat berikut masih GAGAL dan belum disusul hasil yang berhasil:\n'
+            + '\n'.join('- ' + l for l in lines)
+            + '\nJangan menyatakan berhasil tanpa bukti. Perbaiki lalu verifikasi dengan alat (mis. jalankan ulang perintah yang gagal), '
+            'atau tulis jawaban akhir yang jujur tentang apa yang sudah dan belum berhasil. Jika jawabanmu memang sudah sesuai '
+            'hasil alat (kegagalan itu memang diharapkan atau sudah kamu jelaskan), balas persis: ' + NO_TOOL)
+
+
+def failed_line(r) -> str:
+    """First line of a tool result whose card says ok: false ('' when the tool did not fail)."""
+    card = r.get('card') if isinstance(r, dict) else None
+    out = card.get('output') if isinstance(card, dict) else None
+    if not isinstance(out, dict) or out.get('ok') is not False:
+        return ''
+    return js_slice(str(r.get('model') or '').split('\n')[0], 0, 200) or str(card.get('tool') or 'alat') + ' -> GAGAL'
+
+
+def cmd_key(c) -> str:
+    return js_trim(re.sub(S + '+', ' ', str(trim_body(c.get('body')) or (c.get('attrs') or {}).get('command') or '').lower()))
+
+
+def track_failures(cmd_fails: list, rnd: list) -> tuple:
+    """Failures a final answer must not claim away: commands that failed and have not succeeded since (the same
+    command, or one containing it / contained in it), plus anything else that failed in the latest tool round."""
+    cmd = list(cmd_fails)
+    other = []
+    for c, r in rnd:
+        line = failed_line(r)
+        if c['kind'] == 'cmd':
+            key = cmd_key(c)
+            if line:
+                cmd.append([key, line])
+            else:
+                cmd = [f for f in cmd if f[0] not in key and key not in f[0]]
+        elif line:
+            other.append(line)
+    return cmd, other
+
+
+def compact_context(msgs: list) -> int:
+    """Long autonomous runs: shrink old tool results so the conversation stays inside the context."""
+    total = sum(js_len(text_of(m.get('content'))) for m in msgs)
+    if total <= CONTEXT_BUDGET:
+        return 0
+    idx = [i for i, m in enumerate(msgs) if m.get('role') == 'user' and isinstance(m.get('content'), str) and m['content'].startswith(RESULT_MARK)]
+    saved = 0
+    for i in idx[:-2]:
+        c = msgs[i]['content']
+        n = js_len(c)
+        if n <= 2500:
+            continue
+        msgs[i] = {'role': 'user', 'content': js_slice(c, 0, 2000) + f'\n…(hasil alat lama dipangkas {n - 2000} karakter untuk menghemat konteks; panggil alatnya lagi bila perlu)'}
+        saved += n - js_len(msgs[i]['content'])
+    return saved
+
+
+def todo_result(c, ctx) -> dict:
+    items = parse_todo(c['body'])
+    if not items:
+        return error_result(c, 'Rencana kosong: tulis daftar "- [ ] langkah" di dalam pz_todo.')
+    ctx['plan'] = items
+    done = sum(1 for t in items if t['done'])
+    lines = [('[x] ' if t['done'] else '[ ] ') + t['text'] for t in items]
+    return {'card': {'tool': CARD['todo'], 'input': {}, 'output': {'ok': True, 'selesai': f'{done}/{len(items)}', 'rencana': lines}},
+            'model': f'pz_todo -> rencana disimpan ({done}/{len(items)} selesai)\n' + '\n'.join(lines)}
+
+
+class Agent:
+    """One autonomous run.
+
+    llm(msgs, on_partial, min_tokens) -> {content, reasoning, usedModel}
+    execute(calls, parallel) -> [{card, model}]  (same order as calls; never raises for a tool error)
+    on_delta(content, reasoning)           progress for the UI (status lines, in order)
+    on_partial(make)                       a streaming partial; make() -> (content, reasoning)
+    on_cards(cards)                        tool cards, in call order, after each batch
+    """
+
+    def __init__(self, *, llm, execute, on_delta=None, on_partial=None, on_cards=None, token: CancelToken | None = None, perms=None,
+                 mode='auto', info=None, memory_text='', enabled=True, retry_wait_ms=None, surface='desktop', max_steps=MAX_STEPS):
+        self.llm = llm
+        self.execute = execute
+        self.on_delta = on_delta or (lambda content, reasoning: None)
+        self.on_partial = on_partial or (lambda make: None)
+        self.on_cards = on_cards or (lambda cards: None)
+        self.token = token or CancelToken()
+        self.perms = perms_of(perms)
+        self.mode = mode or 'auto'
+        self.info = info
+        self.memory_text = memory_text or ''
+        self.enabled = enabled
+        self.retry_wait_ms = retry_wait_ms
+        self.surface = surface
+        self.max_steps = max_steps
+        self.ctx = {'plan': None}
+        self.steps = 0
+
+    # -------------------------------------------------------------- model with retry
+    def _cancelled(self) -> bool:
+        return self.token.cancelled
+
+    def _call_model(self, msgs, on_partial, mid_task: bool, on_retry):
+        """Long runs must survive a provider hiccup (rate limit, 5xx, dropped stream)."""
+        attempt = 0
+        while True:
+            try:
+                return self.llm(msgs, on_partial, AGENT_MIN_TOKENS)
+            except LLMError as e:
+                msg = str(e)
+                status = status_of(e)
+                transient = TRANSIENT_RE.search(msg) is not None or status == 429 or status >= 500
+                # Auth / bad-request errors are not retried; a first-step failure is retried less (user is waiting).
+                if self._cancelled():
+                    raise Cancelled() from None
+                if not transient or attempt >= (RETRIES if mid_task else 1) or _AUTH_RE.search(msg):
+                    raise
+                wait = self.retry_wait_ms if self.retry_wait_ms is not None else RETRY_WAIT[attempt]
+                wait = js_or_num(wait, 0) or 2000
+                on_retry(attempt + 1, wait, msg)
+                if self.token.wait(wait / 1000.0):
+                    raise Cancelled() from None
+                attempt += 1
+
+    # -------------------------------------------------------------- tools
+    def _run_batch(self, items: list, parallel: bool) -> list:
+        if len(items) == 1 and items[0]['kind'] == 'todo':
+            return [todo_result(items[0], self.ctx)]
+        try:
+            results = list(self.execute(items, parallel) or [])
+        except Cancelled:
+            results = []
+        except Exception as e:  # the host failed as a whole: every call reports it
+            results = [{'error': str(e) or type(e).__name__}] * len(items)
+        results += [None] * (len(items) - len(results))
+        out = []
+        for c, r in zip(items, results):
+            if not isinstance(r, dict) or not isinstance(r.get('model'), str):
+                err = (r or {}).get('error') if isinstance(r, dict) else None
+                r = error_result(c, str(err or 'Alat tidak menjawab.'))
+            out.append(r)
+        return out
+
+    # -------------------------------------------------------------- the loop
+    def run(self, payload: list) -> dict:
+        msgs = [dict(m) for m in payload]
+        if not self.enabled:
+            # Agent switched off: one plain model call, no tools, guards or agent token budget (as the JS engine).
+            def on_plain(p):
+                self.on_partial(lambda: (p.get('content') or '', p.get('reasoning') or ''))
+            last = self.llm(msgs, on_plain, 0)
+            return {'content': last.get('content') or '', 'reasoning': last.get('reasoning') or '', 'usedModel': last.get('usedModel'), 'steps': 0}
+        block = system_block(self.memory_text, enabled=self.enabled, perms=self.perms, info=self.info, mode=self.mode, surface=self.surface)
+        if block:
+            if msgs and msgs[0].get('role') == 'system':
+                c0 = msgs[0].get('content')
+                msgs[0] = {'role': 'system', 'content': (c0 if isinstance(c0, str) else text_of(c0)) + block}
+            else:
+                msgs.insert(0, {'role': 'system', 'content': js_trim(block)})
+        shown = ''
+        reasoning = ''
+        last = None
+        narration = []
+        can_use_tools = self.perms['fileSystem'] or self.perms['deviceControl']
+        asked = can_use_tools and asked_about_computer(last_user_text(msgs))
+        remember_asked = asked_to_remember(last_user_text(msgs))
+        nudged = False
+        plan_nudged = False
+        mem_nudged = False
+        leak_nudged = False
+        empty_nudged = False
+        remembered = False
+        claim_nudged = False
+        claim_round = -1
+        cmd_fails = []
+        other_fails = []
+        first_answer = ''
+        mem_answer = ''
+        claim_answer = ''
+        last_sig = ''
+        repeats = 0
+        tool_rounds = 0
+        max_steps = self.max_steps
+        for step in range(max_steps):
+            compact_context(msgs)
+            r_prefix = reasoning
+            streamed = {'content': ''}
+
+            def on_partial(p, _prefix=r_prefix, _streamed=streamed):
+                _streamed['content'] = p.get('content') or ''
+                self.on_partial(lambda: (strip_tags(p.get('content') or '', True), join_text(_prefix, p.get('reasoning') or '')))
+
+            def on_retry(attempt, wait_ms, err, _reasoning=reasoning):
+                self.on_delta(f'Provider gagal sementara ({js_slice(str(err), 0, 80)}) — mencoba lagi {attempt}/{RETRIES} dalam {js_round(wait_ms / 1000)} dtk…', _reasoning)
+
+            try:
+                last = self._call_model(msgs, on_partial, step > 0, on_retry)
+            except Cancelled:
+                # Stop pressed while the model was writing: what it already wrote stays visible.
+                so_far = strip_tags(streamed['content'], True)
+                shown = join_text(so_far, '_Dihentikan._') if so_far else ''
+                break
+            if last.get('reasoning'):
+                reasoning = join_text(r_prefix, last['reasoning'])
+            content = last.get('content') or ''
+            calls = parse_calls(content)
+            truncated = find_truncated(content)
+            text = strip_tags(content)
+            shown = text
+            if not calls and not truncated:
+                if self._cancelled():
+                    break
+                # Guard: a tool call written in the model's own internal format runs nothing — ask once for the pz_ tag.
+                if not leak_nudged and LEAK_RE.search(content) is not None and step < max_steps - 1:
+                    leak_nudged = True
+                    if text:
+                        reasoning = join_text(reasoning, '[Format alat tidak dikenal — diminta tulis ulang] ' + js_slice(text, 0, 300))
+                    self.on_delta('Merapikan format alat dari model…', reasoning)
+                    msgs.append({'role': 'assistant', 'content': content})
+                    msgs.append({'role': 'user', 'content': NUDGE_MARK + LEAK_NUDGE})
+                    continue
+                # Guard: no answer and no tool (only reasoning, or nothing at all) — ask once for the final answer.
+                if not js_trim(text) and not empty_nudged and step < max_steps - 1:
+                    empty_nudged = True
+                    self.on_delta('Meminta jawaban akhir dari model…', reasoning)
+                    msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
+                    msgs.append({'role': 'user', 'content': NUDGE_MARK + EMPTY_NUDGE})
+                    continue
+                # Guard: a computer question answered without any tool is a guess — ask once to verify with real data.
+                if not nudged and step == 0 and asked:
+                    nudged = True
+                    first_answer = text
+                    if text:
+                        reasoning = join_text(reasoning, '[Jawaban awal tanpa alat — diverifikasi ulang] ' + text)
+                    self.on_delta('Memverifikasi dengan data nyata dari komputer…', reasoning)
+                    msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
+                    msgs.append({'role': 'user', 'content': NUDGE_MARK + ' Kamu menjawab tanpa memakai alat. Jika permintaan pengguna membutuhkan data atau aksi nyata di komputer ini, panggil alat yang sesuai SEKARANG (hanya tag, tanpa menebak). Jika memang tidak membutuhkan alat sama sekali, balas persis: ' + NO_TOOL})
+                    continue
+                # Guard: the model stopped while its own plan still has open steps — push it to finish once.
+                open_items = [t for t in (self.ctx['plan'] or []) if not t['done']]
+                if open_items and not plan_nudged and step < max_steps - 1:
+                    plan_nudged = True
+                    if text:
+                        reasoning = join_text(reasoning, '[Jawaban sebelum rencana selesai] ' + text)
+                    self.on_delta('Rencana belum tuntas — melanjutkan…', reasoning)
+                    msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
+                    msgs.append({'role': 'user', 'content': NUDGE_MARK + ' Rencana kerjamu masih punya langkah yang belum ditandai selesai:\n' + '\n'.join('- [ ] ' + t['text'] for t in open_items) + '\nLanjutkan mengerjakannya dengan alat sampai tuntas dan perbarui pz_todo. Jika langkah itu memang sudah selesai atau tidak bisa dikerjakan, kirim pz_todo terbaru (tandai [x]) lalu berikan jawaban akhir beserta alasannya.'})
+                    continue
+                no_tool = NO_TOOL in content
+                # Guard: the user asked to be remembered but the model only said so — have it really save it, once.
+                if remember_asked and not remembered and not mem_nudged and step < max_steps - 1:
+                    mem_nudged = True
+                    mem_answer = first_answer if (nudged and no_tool) else text
+                    if text:
+                        reasoning = join_text(reasoning, '[Jawaban sebelum memori disimpan] ' + text)
+                    self.on_delta('Menyimpan ke memori jangka panjang…', reasoning)
+                    msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
+                    msgs.append({'role': 'user', 'content': NUDGE_MARK + ' Pengguna memintamu mengingat sesuatu untuk percakapan berikutnya, tetapi belum ada pz_remember yang dijalankan — tanpa itu semuanya hilang saat percakapan ini selesai. Simpan SEKARANG dengan <pz_remember>fakta/preferensi pengguna, singkat dan jelas</pz_remember> (hanya tag), lalu berikan jawaban akhir. Jika pengguna sebenarnya tidak meminta apa pun untuk diingat, balas persis: ' + NO_TOOL})
+                    continue
+                answer = mem_answer if (no_tool and mem_nudged) else first_answer if (no_tool and nudged) else text
+                # Guard: the answer claims success while a tool result still says it failed — fix and verify, or report honestly, once.
+                failing = list(dict.fromkeys([f[1] for f in cmd_fails] + other_fails))[-6:]
+                if failing and not claim_nudged and step < max_steps - 1 and claims_success(answer):
+                    claim_nudged = True
+                    claim_answer = answer
+                    claim_round = tool_rounds
+                    if text:
+                        reasoning = join_text(reasoning, '[Jawaban mengklaim berhasil padahal ada alat GAGAL — diverifikasi ulang] ' + text)
+                    self.on_delta('Memeriksa klaim berhasil terhadap hasil alat…', reasoning)
+                    msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
+                    msgs.append({'role': 'user', 'content': NUDGE_MARK + claim_nudge(failing)})
+                    continue
+                shown = claim_answer if (no_tool and claim_nudged and claim_round == tool_rounds) else answer
+                break
+            if self._cancelled():
+                break
+            if any(c['kind'] == 'remember' for c in calls):
+                remembered = True
+            # Text next to a tool call is narration ("let me check..."), not the answer.
+            if text:
+                narration.append(text)
+                reasoning = join_text(reasoning, f'[Langkah {step + 1}] {text}')
+
+            # Read-only tools run in parallel; anything that changes the computer runs one by one, in order.
+            report = []
+            rnd = []
+            batches = []
+            for c in calls:
+                ro = is_read_only(c)
+                if ro and batches and batches[-1]['ro']:
+                    batches[-1]['items'].append(c)
+                else:
+                    batches.append({'ro': ro, 'items': [c]})
+            for b in batches:
+                if self._cancelled():
+                    break
+                labels = ' + '.join(LABELS.get(c['kind'], c['kind']) for c in b['items'])
+                self.on_delta(f"Langkah {step + 1} · {labels}{' (paralel)' if len(b['items']) > 1 else ''}…", reasoning)
+                results = self._run_batch(b['items'], b['ro'] and len(b['items']) > 1)
+                self.on_cards([r['card'] for r in results])
+                report.extend(r['model'] for r in results)
+                rnd.extend(zip(b['items'], results))
+            tool_rounds += 1
+            self.steps = tool_rounds
+            if truncated:
+                k = truncated['kind']
+                if truncated['malformed']:
+                    tag = truncated['tag'].replace('<', '‹').replace('>', '›')
+                    report.append(f'pz_{k} -> ERROR: format tag pz_{k} tidak valid sehingga TIDAK dijalankan (tag pembuka: {tag}). Tulis ulang persis seperti contoh di daftar alat: nilai atribut pakai tanda kutip, mis. shell="powershell", lalu isi, lalu tag penutup.')
+                else:
+                    report.append(f'pz_{k} -> ERROR: tag pz_{k} terpotong (balasan habis sebelum tag penutupnya), jadi TIDAK dijalankan. Kirim ulang dalam bagian lebih kecil: mis. tulis kerangka file dulu lalu tambahkan isi dengan beberapa pz_edit, atau pecah menjadi beberapa file.')
+                tcard = {'tool': CARD.get(k) or 'pc_' + k, 'input': {}, 'output': {'ok': False, 'error': 'Format tag tidak valid — diminta tulis ulang.' if truncated['malformed'] else 'Tag terpotong (balasan model habis) — diminta kirim ulang lebih kecil.'}}
+                self.on_cards([tcard])
+                rnd.append(({'kind': k, 'attrs': {}, 'body': ''}, {'card': tcard, 'model': f"pz_{k} -> {tcard['output']['error']}"}))
+            cmd_fails, other_fails = track_failures(cmd_fails, rnd)
+            # Guard: the same tool calls again and again means the model is stuck.
+            sig = json.dumps([[c['kind'], c['attrs'], c['body']] for c in calls], ensure_ascii=False)
+            repeats = repeats + 1 if sig == last_sig else 0
+            last_sig = sig
+            only_polling = all(c['kind'] == 'proc' and (c['attrs'].get('action') or 'output') != 'stop' for c in calls)
+            if repeats >= (8 if only_polling else 4):
+                shown = join_text('\n\n'.join(narration), '_Agen berhenti: alat yang sama dipanggil berulang tanpa kemajuan. Coba beri instruksi yang lebih spesifik._')
+                break
+            if repeats >= (6 if only_polling else 2):
+                report.append('[PERINGATAN PILUZERO] Kamu memanggil alat yang sama berulang kali dengan hasil yang sama. Ubah pendekatan, atau berikan jawaban akhir bila tugas sudah selesai.')
+
+            msgs.append({'role': 'assistant', 'content': content or '(memanggil alat)'})
+            plan = self.ctx['plan']
+            plan_line = (f"\n\nRencana saat ini ({sum(1 for t in plan if t['done'])}/{len(plan)} selesai):\n" + '\n'.join(('[x] ' if t['done'] else '[ ] ') + t['text'] for t in plan)) if plan else ''
+            msgs.append({'role': 'user', 'content': RESULT_MARK + '\n\n' + '\n\n---\n\n'.join(report) + plan_line
+                         + f'\n\nLanjutkan permintaan terakhir pengguna (putaran alat {step + 2} dari maks {max_steps}; ini hitungan internal PILUZERO, bukan langkah dari pengguna). Jika ada ERROR, perbaiki lalu coba lagi. Verifikasi hasil sebelum menyatakan selesai. Pakai alat lagi bila perlu, atau berikan jawaban akhir yang rapi untuk pengguna tanpa tag alat.'})
+            shown = ''
+            if step == max_steps - 1:
+                shown = join_text('\n\n'.join(narration), f'_Batas {max_steps} langkah alat tercapai. Kirim "lanjutkan" untuk meneruskan._')
+
+        shown = js_trim(shown.replace(NO_TOOL, ''))
+        if LEAK_RE.search(shown) is not None:
+            # Still the model's internal tool-call format: say so instead of showing raw template tokens.
+            shown = join_text('\n\n'.join(narration), LEAK_SHOWN)
+        if not js_trim(shown) and narration:
+            shown = '\n\n'.join(narration)
+        if not js_trim(shown):
+            if self._cancelled():
+                shown = '_Dihentikan._'
+            elif js_trim(reasoning):
+                shown = REASONING_ONLY
+            else:
+                raise LLMError('Model mengembalikan balasan kosong. Combo/model ini mungkin sedang gagal di semua provider-nya.')
+        return {'content': shown, 'reasoning': reasoning, 'usedModel': last.get('usedModel') if last else None, 'steps': tool_rounds}
+
+
+def run_parallel(fn, items: list, parallel: bool) -> list:
+    """Helper for hosts: fn(call) for every call, concurrently when allowed, results in call order."""
+    if not parallel or len(items) < 2:
+        return [fn(c) for c in items]
+    with ThreadPoolExecutor(max_workers=min(8, len(items))) as pool:
+        return list(pool.map(fn, items))

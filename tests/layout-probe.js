@@ -18,7 +18,7 @@ const os = require('os');
   const win = await app.firstWindow();
   await win.waitForFunction(() => typeof state !== 'undefined' && document.getElementById('pz-intro-overlay').classList.contains('is-hidden'), null, { timeout: 30000 });
   await win.evaluate(() => {
-    const long = 'C:\\Users\\satri\\AppData\\Local\\Temp\\piluzero-real-auto\\proyek-bug\\src\\sangat-panjang-sekali-nama-folder-tanpa-spasi-' + 'x'.repeat(160) + '\\diskon.js';
+    const long = 'C:\\Users\\pengguna\\AppData\\Local\\Temp\\piluzero-real-auto\\proyek-bug\\src\\sangat-panjang-sekali-nama-folder-tanpa-spasi-' + 'x'.repeat(160) + '\\diskon.js';
     const url = 'https://www.bing.com/ck/a?!&&p=d5cb99456c34fa5d0b652ea79355068ac4e8db8eec4727d9c255009ebfb7fa1cJmltdHM9MTc5NjQyODgwMA' + 'Z'.repeat(200);
     const t = getActiveThread();
     t.messages.push({ id: 'u1', role: 'user', content: 'tolong cek ' + long + ' dan ' + url, ts: Date.now() });

@@ -11,6 +11,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const log = require('electron-log/main');
 const { registerBridge } = require('./src/bridge');
+const { registerCore } = require('./src/core-host');
 const { initUpdater, scheduleStartupCheck } = require('./src/updater');
 
 log.initialize();
@@ -254,6 +255,7 @@ app.whenReady().then(() => {
   installNetworkPolicy();
   hardenWebContents();
   registerBridge(() => mainWindow);
+  registerCore({ getWindow: () => mainWindow, log }); // the agent's brain: Python core, headless
   initUpdater(() => mainWindow, log);
   createWindow();
   scheduleStartupCheck();

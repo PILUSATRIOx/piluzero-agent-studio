@@ -4305,7 +4305,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       sys += `\n\n[Execution Mode: ${(state.execMode || 'auto').toUpperCase()}]`;
       if (state.tools.browserBridge && typeof window.piluzeroBrowser !== 'undefined') {
         const curUrl = window.piluzeroBrowser.getCurrentUrl();
-        sys += `\n\n[Built-in Browser Access]: Browser bawaan aktif (URL saat ini: ${curUrl}). Kamu bebas membuka atau membaca halaman dengan menyertakan <browser_open url="https://..." /> atau <browser_read url="https://..." />.`;
+        sys += `\n\n[Built-in Browser Access]: Browser bawaan aktif (URL saat ini: ${curUrl}). Kamu bisa menampilkan halaman ke pengguna di browser bawaan dengan <browser_open url="https://..." />. Tag ini hanya membuka halaman untuk dilihat pengguna; isinya tidak dikirim balik kepadamu${state.tools.desktopAgent !== false && window.pzAgentTools ? ' (untuk membaca isi halaman, pakai alat pz_fetch)' : ''}.`;
       }
       if (state.tools.ragVault && promptForAutoSkill && typeof retrieveRagChunks === 'function') {
         const ragHits = retrieveRagChunks(promptForAutoSkill, 3);
@@ -6629,6 +6629,10 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           asstMsg.pzLocal = true;
         }
       } catch (err) {
+        if (err && err.name === 'AbortError' && streamCancelFlag) {
+          const pzSoFar = String(asstMsg.content || '').trim();
+          asstMsg.content = (pzSoFar ? pzSoFar + '\n\n' : '') + '_Dihentikan._';
+        } else {
         const pzErrMsg = String(err && err.message || '');
         const pzHint = /\b(401|403)\b|api key|unauthori[sz]ed|invalid_api_key/i.test(pzErrMsg)
           ? 'Server menolak autentikasi — isi **API Key / Token** provider ini di tab **Providers & Deploy** (untuk 9Router: buat key di dashboard 9Router), lalu klik **Simpan Konfigurasi**.'
@@ -6640,6 +6644,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         asstMsg.content = `Koneksi **${state.config.provider.toUpperCase()}** tertahan:\n\n> ${pzErrMsg}\n\n${pzHint}`;
         asstMsg.pzLocal = true;
         showToast('Endpoint belum dapat diakses', 'error');
+        }
       } finally {
         const totalSec = Math.max(0.001, (performance.now() - tStart) / 1000);
         const tokens = estimateTokens(asstMsg.content);
@@ -6659,10 +6664,12 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           state.skills.forEach(sk => { if (sk.enabled) sk.uses = (sk.uses || 0) + 1; });
         }
         // Execute AI-requested <browser_open> / <browser_read> or <fs_write> tags autonomously
+        let pzOpenedUrl = '';
         if (!isDirectSlash && asstMsg.content && window.piluzeroBrowser) {
           const boMatch = asstMsg.content.match(/<browser_(?:open|read)\s+url=["']([^"']+)["']\s*\/?>/i);
           if (boMatch && boMatch[1]) {
             window.piluzeroBrowser.open(boMatch[1]);
+            pzOpenedUrl = boMatch[1];
             asstMsg.content = asstMsg.content.replace(/<browser_(?:open|read)\s+url=["'][^"']+["']\s*\/?>/gi, '').trim();
           }
         }
@@ -6691,6 +6698,13 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           }
         }
         playChime('done');
+        // A reply that was only an action tag (<browser_open>, <skill_create>) would otherwise leave an empty bubble.
+        if (!isDirectSlash && !String(asstMsg.content || '').trim()) {
+          const pzDid = [];
+          if (pzOpenedUrl) pzDid.push(`membuka ${pzOpenedUrl} di browser bawaan`);
+          (asstMsg.tools || []).filter((t) => t && t.tool === 'hermes_auto_skill' && t.output).forEach((t) => pzDid.push(`skill "${t.output.skill}" ${t.output.action === 'created' ? 'dibuat' : 'diperbarui'} (Hermes Auto-Learn)`));
+          asstMsg.content = pzDid.length ? '_Sang Penjaga ' + pzDid.join(', ') + '._' : '_Model tidak mengirim jawaban teks._';
+        }
         registerArtifactsFromContent(asstMsg.content, thread.title);
         safeSave(state);
         renderHubDrawer();
@@ -11003,5 +11017,6 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
   <script src="desktop/voice.js"></script>
   <script src="desktop/stream-render.js"></script>
   <script src="desktop/layout-guard.js"></script>
+  <script src="desktop/core-client.js"></script>
 </body>
 </html>

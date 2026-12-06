@@ -36,6 +36,47 @@ untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berb
 | **12 bahasa** | id, en, ja, ko, zh, es, fr, de, ar, pt, ru, ms — brand *PILUZERO / POWERED BY PILUSATRIO* selalu terkunci. |
 | **Auto-Update** | Tombol **Update** di header: titik notifikasi berkedip + badge versi, modal catatan rilis, progress unduhan real-time (% + MB/s), *Unduh & Pasang Update*. |
 
+### Arsitektur: Electron di depan, core Python headless di belakang
+
+```
+ Jendela studio (UI)  ──IPC──  Electron main (jembatan OS)  ──JSON-RPC stdio──  piluzero-core (Python, headless)
+   kartu persetujuan            file · perintah · aplikasi                      panggilan model + fallback chain
+   alat dijalankan di sini  ◄── tool.exec ─────────────────────────────────────  loop agen otonom + semua guard
+```
+
+- **Otak agen = `core/piluzero_core` (Python).** Semua panggilan model (chat, Orchestrator, `/delegate`,
+  Eval/Arena, Cron) dan seluruh loop agen berjalan di core: fallback chain, streaming + jejak penalaran,
+  retry untuk provider yang sedang gagal, guard anti-menebak, guard rencana, guard pengulangan, guard memori
+  ("tolong ingat ..." benar-benar disimpan lewat `pz_remember`, bukan hanya diiyakan), guard klaim (jawaban
+  "berhasil" padahal perintah terakhir masih GAGAL dikembalikan ke agen untuk diperbaiki dan diverifikasi, atau
+  dilaporkan apa adanya), balasan kosong (hanya penalaran) diminta sekali lagi jawaban akhirnya, pemulihan tag
+  terpotong dan pemanggilan alat yang ditulis model dalam format internalnya sendiri (token `<|...|>`),
+  pemadatan konteks untuk tugas panjang, dan tombol **Stop** yang memutus request model seketika.
+- **Electron = antarmuka + jembatan OS.** Setiap alat yang diminta core (`pz_ls`, `pz_write`, `pz_cmd`, ...)
+  dijalankan di jendela lewat bridge OS, dengan kartu persetujuan Tanya / Auto / Turbo dan checkpoint (undo)
+  seperti biasa. Core tidak pernah menyentuh komputer tanpa lewat jalur izin itu.
+- **Runtime Python ikut di installer** (`resources/core`, CPython resmi, terisolasi: tidak memakai atau mengubah
+  Python yang mungkin terpasang di komputer). Bila core tidak bisa berjalan, studio otomatis memakai mesin
+  cadangan JavaScript dan memberi tahu sekali.
+- **Paritas teruji:** parser, guard, dan system prompt core identik dengan versi JavaScript pada 44.000+ kasus
+  (`tests/core-parity.js`), plus 100 unit test Python (`core/tests`).
+
+### CLI `piluzero` — agen yang sama di terminal
+
+Core yang sama juga berjalan langsung di terminal, berbagi memori (`%APPDATA%\PILUZERO\PILUZERO-MEMORY.md`) dan
+checkpoint dengan aplikasi desktop:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\PILUZERO\resources\core\piluzero.cmd" doctor      # cek 9Router / Ollama / LM Studio
+& "$env:LOCALAPPDATA\Programs\PILUZERO\resources\core\piluzero.cmd" config key  # simpan API key (terenkripsi DPAPI)
+& "$env:LOCALAPPDATA\Programs\PILUZERO\resources\core\piluzero.cmd" chat        # percakapan agen interaktif
+& "$env:LOCALAPPDATA\Programs\PILUZERO\resources\core\piluzero.cmd" run "rapikan folder Downloads"
+& "$env:LOCALAPPDATA\Programs\PILUZERO\resources\core\piluzero.cmd" undo        # batalkan perubahan file terakhir
+```
+
+Mode izin sama seperti di aplikasi (`--mode ask|auto|turbo`, `--yes`); API key hanya dibaca dari
+`PILUZERO_API_KEY` atau disimpan terenkripsi untuk user Windows ini, tidak pernah sebagai teks biasa.
+
 ### Model AI asli — tanpa simulator
 
 Saat dibuka, PILUZERO memeriksa server model di komputer ini: **9Router** (`localhost:20128`), **Ollama** (`localhost:11434`) dan **LM Studio** (`localhost:1234`). Server yang berjalan langsung dipakai; model terbaik dipilih (combo 9Router lebih dulu) dan diuji dengan permintaan sungguhan. Jika server meminta API key, bar setup di atas kolom chat meminta key-nya, mengujinya tanpa memakai kuota token, lalu menyimpannya terenkripsi.
@@ -63,13 +104,13 @@ Perintah chat desktop: `/ls <folder>`, `/read <file>`, `/write <file> | <isi>`, 
 | File | lihat folder, baca file (bisa per rentang baris), cari file (glob, rekursif), cari isi teks (grep/regex), tulis file, edit presisi (blok SEARCH/REPLACE), hapus aman ke Recycle Bin |
 | Sistem | perintah cmd / PowerShell (cwd, timeout), proses latar belakang (server dev, dsb.: mulai, lihat output, hentikan), buka aplikasi / file / URL |
 | Internet | web search, baca halaman web / API sebagai teks + daftar link |
-| Agen | rencana kerja (todo) dengan penjaga "rencana belum tuntas", memori jangka panjang lintas percakapan |
+| Agen | rencana kerja (todo) dengan penjaga "rencana belum tuntas", memori jangka panjang lintas percakapan dengan penjaga "minta diingat = benar-benar disimpan" |
 
 Tampilan tetap rapi saat agen bekerja panjang: semua alat dalam satu balasan dikumpulkan di panel **Aktivitas agen** (satu baris per alat dengan status, rencana kerja di atasnya, bisa dibuka untuk melihat input/output lengkap). Setiap file yang ditulis, diedit, atau dihapus agen disimpan sebagai **checkpoint** — tombol **↶ Batalkan perubahan file** mengembalikan semuanya ke kondisi sebelum balasan itu. Jika tugas selesai saat Anda sedang di aplikasi lain, PILUZERO mengirim **notifikasi Windows**.
 
 Optimasi agen: alat baca (folder, file, pencarian, web) berjalan **paralel**; panggilan model yang gagal sementara (429/5xx/stream putus) **dicoba ulang otomatis** tanpa membuang pekerjaan; file instruksi proyek `AGENTS.md` / `CLAUDE.md` / `PILUZERO.md` otomatis dibaca saat agen membuka foldernya.
 
-Penjaga bawaan: agen dipaksa memverifikasi data komputer alih-alih menebak, tag yang terpotong diminta dikirim ulang, loop alat yang macet dihentikan, hasil alat lama dipadatkan untuk tugas panjang, dan Max Tokens dinaikkan ke minimal 8192 selama agen bekerja (setelan Anda tidak diubah).
+Penjaga bawaan: agen dipaksa memverifikasi data komputer alih-alih menebak, tidak boleh menyatakan berhasil selama hasil alatnya masih GAGAL, tag yang terpotong diminta dikirim ulang, loop alat yang macet dihentikan, hasil alat lama dipadatkan untuk tugas panjang, dan Max Tokens dinaikkan ke minimal 8192 selama agen bekerja (setelan Anda tidak diubah).
 
 Semua akses tetap mengikuti izin di **Params → Izin Akses Komputer** (File & Folder, Kontrol Device, Browser & Internet) dan mode eksekusi:
 
@@ -109,14 +150,24 @@ npm install
 npm run prepare:assets   # salin vendor (lucide, qrcode, mermaid, font woff2) + kompilasi Tailwind
 npm start                # jalankan aplikasi
 npm test                 # uji E2E Playwright terhadap tree dev (tambahkan -- --packaged untuk build)
-npm run dist             # build dist/PILUZERO-Setup-<versi>.exe
+npm run test:core        # unit test core Python + uji paritas Python vs JavaScript
+npm run build:core       # rakit runtime Python terisolasi ke out/core-runtime (+ verifikasi)
+npm run dist             # build dist/PILUZERO-Setup-<versi>.exe (termasuk build:core)
 ```
+
+Mode dev memakai Python sistem (3.13+, atau `PILUZERO_PYTHON`) untuk menjalankan `core/piluzero.py serve --stdio`;
+installer memakai runtime bawaan.
 
 | Skrip | Fungsi |
 |---|---|
 | `scripts/patch-renderer.js` | Membuat `renderer/index.html` dari file HTML web asli (CDN → lokal, webview, enkripsi kunci, tombol Update). |
 | `scripts/copy-vendor.js` | Menyalin aset offline dari `node_modules`. |
 | `scripts/render-assets.js` | Merender logo jam **P** asli menjadi `icon.png`, `icon.ico` (16–256 px) dan bitmap installer. |
+| `core/piluzero_core/` | Otak agen (Python): klien model, loop agen, protokol alat, JSON-RPC, CLI. |
+| `src/core-host.js` | Menjalankan core headless, meneruskan request / progres / permintaan alat, restart otomatis. |
+| `renderer/desktop/core-client.js` | Mengalihkan panggilan model & agen di jendela ke core; mesin JS sebagai cadangan. |
+| `scripts/build-core.js` | Merakit + memverifikasi runtime Python bawaan (`scripts/build_core_runtime.py`). |
+| `tests/core-parity.js` | Paritas parser/guard/system prompt Python vs JavaScript (44.000+ kasus). |
 | `tests/run-e2e.js` | Verifikasi runtime seluruh fitur + nol error konsol (server model tiruan yang deterministik). |
 | `tests/real-ai-probe.js` | Cek di mesin nyata: deteksi server model, spesifikasi hardware, jawaban jujur tanpa model. |
 | `tests/real-9router.js` | Cek terhadap 9Router asli: chat, agen, tugas otonom, dikte suara (`--voice file.wav`). |

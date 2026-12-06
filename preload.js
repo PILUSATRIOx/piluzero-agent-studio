@@ -8,6 +8,10 @@ const updateListeners = new Set();
 ipcRenderer.on('update:event', (_e, payload) => {
   updateListeners.forEach((cb) => { try { cb(payload); } catch (_) {} });
 });
+const coreListeners = new Set();
+ipcRenderer.on('core:event', (_e, ev) => {
+  coreListeners.forEach((cb) => { try { cb(ev); } catch (_) {} });
+});
 
 contextBridge.exposeInMainWorld('piluzeroDesktop', {
   isDesktop: true,
@@ -80,6 +84,20 @@ contextBridge.exposeInMainWorld('piluzeroDesktop', {
   decryptSecret: (cipher) => ipcRenderer.invoke('secret:decrypt', cipher),
   encryptSecretSync: (plain) => ipcRenderer.sendSync('secret:encryptSync', plain),
   decryptSecretSync: (cipher) => ipcRenderer.sendSync('secret:decryptSync', cipher),
+
+  // The agent's brain: the Python core running headless behind the app (src/core-host.js).
+  core: {
+    request: (callId, method, params) => ipcRenderer.send('core:request', callId, method, params || {}),
+    cancel: (callId) => ipcRenderer.send('core:cancel', callId),
+    toolResult: (reqId, result) => ipcRenderer.send('core:toolResult', reqId, result),
+    status: () => ipcRenderer.invoke('core:status'),
+    ensure: () => ipcRenderer.invoke('core:ensure'),
+    onEvent: (cb) => {
+      if (typeof cb !== 'function') return () => {};
+      coreListeners.add(cb);
+      return () => coreListeners.delete(cb);
+    }
+  },
 
   // Auto-update (electron-updater + GitHub Releases)
   update: {

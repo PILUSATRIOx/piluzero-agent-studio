@@ -9,7 +9,8 @@ const { app, ipcMain, shell, dialog, safeStorage, net } = require('electron');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
-const { exec, execFile, spawn } = require('child_process');
+const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 
 const MAX_READ_BYTES = 10 * 1024 * 1024;
 const MAX_LIST_ENTRIES = 1000;
@@ -167,6 +168,18 @@ function procInfo(rec, tail) {
 }
 function psArgs(command) {
   return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $ProgressPreference=\'SilentlyContinue\'; ' + command];
+}
+// cmd.exe applies `chcp` only from the NEXT line it reads, so "chcp 65001 & dir" still prints names in the
+// OEM code page. The command therefore runs in a second cmd started after chcp. It is passed through an
+// environment variable expanded with !…! (delayed expansion), so the first cmd never parses its text:
+// quotes, ^, %, & and | behave exactly as in a plain `cmd /c`.
+function spawnShell(command, cwd, usePs) {
+  const stdio = ['ignore', 'pipe', 'pipe']; // no stdin: a command waiting for input ends instead of hanging
+  if (usePs) return spawn('powershell.exe', psArgs(command), { cwd, windowsHide: true, stdio });
+  if (process.platform !== 'win32') return spawn(command, { cwd, shell: true, detached: true, stdio });
+  const comspec = process.env.ComSpec || 'cmd.exe';
+  return spawn(comspec, ['/d', '/v:on', '/s', '/c', `"chcp 65001>nul & "${comspec}" /d /s /c "!PILUZERO_CMD!""`],
+    { cwd, windowsHide: true, windowsVerbatimArguments: true, stdio, env: { ...process.env, PILUZERO_CMD: command } });
 }
 
 const policy = {
@@ -568,13 +581,13 @@ function registerBridge(getWindow) {
     if (!ok) return { ok: false, denied: true, command, error: 'Perintah ditolak oleh pengguna.' };
 
     if (o.background) {
-      const child = usePs
-        ? spawn('powershell.exe', psArgs(command), { cwd: workDir, windowsHide: true })
-        : spawn(command, { cwd: workDir, shell: true, windowsHide: true, detached: process.platform !== 'win32' });
+      const child = spawnShell(command, workDir, usePs);
       const rec = { id: ++procSeq, command, cwd: workDir, child, out: '', started: Date.now(), exitCode: null };
-      const add = (d) => { rec.out = (rec.out + d.toString('utf8')).slice(-200000); };
-      child.stdout && child.stdout.on('data', add);
-      child.stderr && child.stderr.on('data', add);
+      const add = (d) => { rec.out = (rec.out + d).slice(-200000); };
+      // One decoder per stream: a UTF-8 character split across two chunks stays whole.
+      const pipe = (stream) => { const dec = new StringDecoder('utf8'); stream.on('data', (d) => add(dec.write(d))); };
+      child.stdout && pipe(child.stdout);
+      child.stderr && pipe(child.stderr);
       child.on('error', (e) => { add('\n[error] ' + e.message); if (rec.exitCode === null) rec.exitCode = -1; });
       child.on('exit', (code) => { rec.exitCode = code == null ? -1 : code; });
       procs.set(rec.id, rec);
@@ -585,22 +598,48 @@ function registerBridge(getWindow) {
 
     return new Promise((resolve) => {
       const started = Date.now();
-      const done = (err, stdout, stderr) => {
+      const out = { stdout: [], stderr: [], size: 0 };
+      let timedOut = false;
+      let finished = false;
+      let child;
+      const finish = (code, spawnError) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        clearTimeout(grace);
+        const text = (k) => Buffer.concat(out[k]).toString('utf8');
+        const exitCode = timedOut || spawnError ? 1 : (typeof code === 'number' ? code : 1);
         resolve({
-          ok: !err,
+          ok: !timedOut && !spawnError && exitCode === 0,
           command,
           cwd: workDir,
           shell: usePs ? 'powershell' : 'cmd',
-          exitCode: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
-          stdout: String(stdout || '').slice(0, 20000),
-          stderr: String(stderr || '').slice(0, 8000),
+          exitCode,
+          stdout: text('stdout').slice(0, 20000),
+          stderr: (text('stderr') || (spawnError ? spawnError.message : '')).slice(0, 8000),
           durationMs: Date.now() - started,
-          error: err && err.killed ? `Timeout (${Math.round(timeoutMs / 1000)} detik).` : undefined
+          error: timedOut ? `Timeout (${Math.round(timeoutMs / 1000)} detik).` : undefined
         });
       };
-      const execOpts = { cwd: workDir, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 };
-      if (usePs) execFile('powershell.exe', psArgs(command), execOpts, done);
-      else exec(process.platform === 'win32' ? `chcp 65001>nul & ${command}` : command, execOpts, done);
+      // A timeout ends the whole process tree (cmd -> ping/node/...), not just cmd.exe, so nothing is left
+      // running and no grandchild keeps the output pipes (and this tool) open.
+      let grace = null;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        killTree(child && child.pid);
+        grace = setTimeout(() => finish(null), 5000);
+      }, timeoutMs);
+      try {
+        child = spawnShell(command, workDir, usePs);
+      } catch (e) {
+        finish(null, e);
+        return;
+      }
+      const keep = (k) => (d) => { if (out.size < 16 * 1024 * 1024) { out[k].push(d); out.size += d.length; } };
+      child.stdout.on('data', keep('stdout'));
+      child.stderr.on('data', keep('stderr'));
+      child.on('error', (e) => finish(null, e));
+      child.on('close', (code) => finish(code));
     });
   });
 

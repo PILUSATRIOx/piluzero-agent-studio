@@ -118,7 +118,7 @@ const os = require('os');
       const t0 = Date.now();
       await fire(text);
       await waitDone(n0, 900000, 'AUTO');
-      const r = await win.evaluate(() => { const m = getActiveThread().messages.slice(-1)[0]; return { text: (m.content || '').slice(0, 900), tools: (m.tools || []).filter(t => t.tool !== 'auto_context_skill').map(t => t.tool + (t.output && t.output.ok === false ? '(GAGAL)' : '')) }; });
+      const r = await win.evaluate(() => { const m = getActiveThread().messages.slice(-1)[0]; return { text: (m.content || '').slice(0, 900), tools: (m.tools || []).filter(t => t.tool !== 'auto_context_skill').map(t => t.tool + (t.output && t.output.ok === false ? '(GAGAL)' : '')), guards: String(m.reasoning || '').split('\n').filter(l => /^\[(Jawaban|Langkah)/.test(l)).map(l => l.slice(0, 140)).slice(-4) }; });
       r.sec = Math.round((Date.now() - t0) / 1000);
       return r;
     };

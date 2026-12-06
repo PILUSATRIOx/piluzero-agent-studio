@@ -36,9 +36,22 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The agent core (core/piluzero_core) ships with its own Python runtime (npm run build:core).
+      - uses: actions/setup-python@v5
+        if: steps.existing.outputs.skip != 'true'
+        with:
+          python-version: "3.14"
+          architecture: x64
+
       - name: Install dependencies
         if: steps.existing.outputs.skip != 'true'
         run: npm ci
+
+      - name: Test the Python core (unit tests + parity with the JavaScript agent)
+        if: steps.existing.outputs.skip != 'true'
+        env:
+          PILUZERO_PYTHON: python
+        run: npm run test:core
 
       - name: Build installer and publish to GitHub Releases
         if: steps.existing.outputs.skip != 'true'

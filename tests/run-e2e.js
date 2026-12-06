@@ -221,6 +221,45 @@ function startMockRuntime() {
           else out = 'PLAN-FINAL done=' + ((String(res2[res2.length - 1].content).match(/(\d+\/\d+) selesai/) || [])[1]);
           return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
         }
+        // Forgetful model: says "noted" but never saves, until PILUZERO's memory guard asks it to.
+        if (reqJson.model === 'mock-forget') {
+          mockLog.forgetCalls = (mockLog.forgetCalls || 0) + 1;
+          const asked = msgs.some((m) => m.role === 'user' && /^\[PILUZERO VERIFIKASI\][\s\S]*pz_remember/.test(String(m.content || '')));
+          const toolRes = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || '')));
+          const tag = ([...allText.matchAll(/FORGET=(\S+)/g)].pop() || [])[1] || 'x';
+          let out;
+          if (!asked) out = 'Siap, bro. Sudah kuingat.';
+          else if (!toolRes.length) out = `<pz_remember>Pengguna ingin dipanggil bro (${tag})</pz_remember>`;
+          else out = 'MEM-SAVED ' + /pz_remember -> tersimpan \(\d+ catatan/.test(toolRes.map((m) => m.content).join('\n'));
+          return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+        }
+        // Model that "calls" a tool in its own chat-template format (seen on a real 9Router combo) until asked for the tag.
+        if (reqJson.model === 'mock-leak') {
+          mockLog.leakCalls = (mockLog.leakCalls || 0) + 1;
+          const asked = msgs.some((m) => m.role === 'user' && /format pemanggilan alat internal/.test(String(m.content || '')));
+          const toolRes = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || '')));
+          const dir = ([...allText.matchAll(/LEAK_DIR=(\S+)/g)].pop() || [])[1] || '.';
+          let out;
+          if (!asked) out = `<|start|>assistant<|channel|>commentary to=pz_ls <|constrain|>json<|message|>{"path":"${dir.replace(/\\/g, '\\\\')}"}<|call|>`;
+          else if (!toolRes.length) out = `<pz_ls path="${dir}"/>`;
+          else out = 'LEAK-FIXED ' + /bocor\.txt/.test(toolRes.map((m) => m.content).join('\n'));
+          return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+        }
+        // Over-confident model (seen on a real 9Router combo): claims the bug is fixed right after the test failed,
+        // until PILUZERO's claim guard asks for proof; then really fixes the file and re-runs the test.
+        if (reqJson.model === 'mock-claim') {
+          mockLog.claimCalls = (mockLog.claimCalls || 0) + 1;
+          const asked = msgs.some((m) => m.role === 'user' && /masih GAGAL dan belum disusul/.test(String(m.content || '')));
+          const toolRes = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || '')));
+          const dir = ([...allText.matchAll(/CLAIM_DIR=(\S+)/g)].pop() || [])[1] || '.';
+          let out;
+          if (!toolRes.length) out = `<pz_cmd cwd="${dir}">node test.js</pz_cmd>`;
+          else if (!asked) out = 'Berhasil memperbaiki bug. Semua tes kini lulus.';
+          else if (toolRes.length === 1) out = `<pz_edit path="${dir}\\src\\diskon.js">\n<<<<<<< SEARCH\n  return harga - harga * persen;\n=======\n  return harga - (harga * persen) / 100;\n>>>>>>> REPLACE\n</pz_edit>`;
+          else if (toolRes.length === 2) out = `<pz_cmd cwd="${dir}">node test.js</pz_cmd>`;
+          else out = 'CLAIM-FIXED ' + /SEMUA TES PASS/.test(String(toolRes[toolRes.length - 1].content));
+          return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+        }
         // Stuck model: repeats the very same tool call forever.
         if (reqJson.model === 'mock-repeat') {
           mockLog.repeatCalls = (mockLog.repeatCalls || 0) + 1;
@@ -237,6 +276,15 @@ function startMockRuntime() {
           const rounds = msgs.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUZERO/.test(String(m.content || ''))).length;
           const dir = ([...allText.matchAll(/FLAKY_DIR=(\S+)/g)].pop() || [])[1] || '.';
           return sse([{ content: rounds === 0 ? `<pz_ls path="${dir}"/>` : 'FLAKY-FINAL ' + /flaky\.txt/.test(allText) }]);
+        }
+        // A model that starts answering and then hangs: only the Stop button can end it.
+        if (reqJson.model === 'mock-slow') {
+          mockLog.slowCalls = (mockLog.slowCalls || 0) + 1;
+          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+          res.write('data: ' + JSON.stringify({ id: 'x', object: 'chat.completion.chunk', model: 'mock-slow', choices: [{ index: 0, delta: { content: 'Mulai menjawab SLOW-PARTIAL ' } }] }) + '\n\n');
+          res.on('close', () => { if (!res.writableEnded) mockLog.slowClosed = (mockLog.slowClosed || 0) + 1; });
+          setTimeout(() => { try { res.end('data: [DONE]\n\n'); } catch (_) {} }, 60000);
+          return;
         }
         // Combo whose providers all fail mid-stream.
         if (reqJson.model === 'mock-comboerr') {
@@ -899,6 +947,67 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await withProvider('mock-script', () => chatOnce('chat baru SCRIPT=' + b64([])));
     assert(mockLog.lastSystem.includes(note) && /Memori jangka panjang/.test(mockLog.lastSystem), 'memori tidak masuk system prompt');
     return 'tersimpan 1x (duplikat diabaikan) di userData/PILUZERO-MEMORY.md · masuk system prompt chat berikutnya';
+  });
+
+  await check('04 Agen otonom: penjaga memori — "tolong ingat" benar-benar disimpan, bukan hanya diiyakan', async () => {
+    mockLog.forgetCalls = 0;
+    const tag = 'MEMG-' + Date.now();
+    const r = await withProvider('mock-forget', () => chatOnce(`Tolong ingat untuk seterusnya: panggil aku bro. FORGET=${tag}`));
+    assert(/MEM-SAVED true/.test(r.content) && !/Sudah kuingat/.test(r.content), r.content.slice(0, 300));
+    assert(r.tools.includes('agent_memory'), r.tools.join(','));
+    const disk = fs.readFileSync(path.join(userData, 'PILUZERO-MEMORY.md'), 'utf8');
+    assert(disk.includes(tag), 'memori disk: ' + disk.slice(-300));
+    assert(mockLog.forgetCalls === 3, 'request ke model: ' + mockLog.forgetCalls);
+    return `model bilang "Sudah kuingat" tanpa menyimpan -> penjaga meminta pz_remember -> tertulis di PILUZERO-MEMORY.md (${mockLog.forgetCalls} request)`;
+  });
+
+  await check('04 Agen otonom: alat ditulis dalam format internal model (<|...|> to=pz_ls) -> diminta tulis ulang, alat tetap jalan', async () => {
+    mockLog.leakCalls = 0;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-leak-'));
+    fs.writeFileSync(path.join(dir, 'bocor.txt'), 'x');
+    const r = await withProvider('mock-leak', () => chatOnce(`apa isi folder ini LEAK_DIR=${dir}`));
+    assert(/LEAK-FIXED true/.test(r.content) && !/<\|/.test(r.content), r.content.slice(0, 300));
+    assert(r.tools.includes('pc_list_folder'), r.tools.join(','));
+    assert(mockLog.leakCalls === 3, 'request ke model: ' + mockLog.leakCalls);
+    return `token template tidak tampil ke pengguna · model diminta tulis ulang -> pz_ls jalan di folder nyata (${mockLog.leakCalls} request)`;
+  });
+
+  await check('04 Jawaban yang hanya berisi tag <browser_open> -> halaman dibuka + pesan jelas (bukan gelembung kosong)', async () => {
+    const url = `http://127.0.0.1:${mockPort}/page.html`;
+    const prev = await ev(() => window.piluzeroBrowser.getCurrentUrl());
+    let r;
+    let shown;
+    try {
+      r = await withProvider('mock-script', () => chatOnce('uji tag browser SCRIPT=' + b64([`<browser_open url="${url}" />`])));
+      shown = await ev(() => document.getElementById('hdr-br-url').value);
+    } finally {
+      // The browser checks in section 07 start from the default page: put the browser back as it was.
+      await ev((u) => { window.piluzeroBrowser.open(u); closeAllRightDrawers(); }, prev);
+    }
+    assert(r.content === `_Sang Penjaga membuka ${url} di browser bawaan._`, JSON.stringify(r.content));
+    assert(shown === url, 'browser bawaan: ' + shown);
+    const prompt = mockLog.lastSystem;
+    assert(/isinya tidak dikirim balik kepadamu \(untuk membaca isi halaman, pakai alat pz_fetch\)/.test(prompt) && !/browser_read/.test(prompt), 'prompt: ' + (prompt.match(/\[Built-in Browser Access\][^\n]*/) || [''])[0]);
+    return `halaman terbuka di browser bawaan · jawaban: "${r.content}" · prompt tidak lagi menjanjikan browser_read`;
+  });
+
+  await check('04 Agen otonom: klaim "berhasil" padahal tes masih GAGAL -> diminta perbaiki & verifikasi, tes nyata lulus', async () => {
+    mockLog.claimCalls = 0;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-claim-'));
+    fs.mkdirSync(path.join(dir, 'src'));
+    fs.writeFileSync(path.join(dir, 'src', 'diskon.js'), 'function hargaDiskon(harga, persen) {\n  return harga - harga * persen;\n}\nmodule.exports = { hargaDiskon };\n');
+    fs.writeFileSync(path.join(dir, 'test.js'), "const { hargaDiskon } = require('./src/diskon');\nconst ok = hargaDiskon(100000, 10) === 90000 && hargaDiskon(80000, 0) === 80000;\nconsole.log(ok ? 'SEMUA TES PASS' : 'TES GAGAL');\nprocess.exitCode = ok ? 0 : 1;\n");
+    await setMode('turbo');
+    try {
+      const r = await withProvider('mock-claim', () => chatOnce(`perbaiki bug sampai node test.js lulus CLAIM_DIR=${dir}`, 60000));
+      assert(/CLAIM-FIXED true/.test(r.content) && !/Semua tes kini lulus/.test(r.content), r.content.slice(0, 300));
+      assert(r.tools.filter((t) => t === 'pc_run_command').length === 2 && r.tools.includes('pc_edit_file'), r.tools.join(','));
+      assert(mockLog.claimCalls === 5, 'request ke model: ' + mockLog.claimCalls);
+      let real;
+      try { real = require('child_process').execFileSync(process.execPath.includes('electron') ? 'node' : process.execPath, ['test.js'], { cwd: dir, encoding: 'utf8' }).trim(); } catch (e) { real = 'GAGAL ' + String(e.stdout || '').trim(); }
+      assert(real === 'SEMUA TES PASS', 'tes nyata: ' + real);
+      return `tes exit 1 lalu model mengklaim "Berhasil... semua tes lulus" -> penjaga meminta bukti -> edit + tes ulang -> node test.js nyata: ${real} (${mockLog.claimCalls} request)`;
+    } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
   await check('04 Agen otonom: max_tokens >= 8192 · tag terpotong dipulihkan · loop macet dihentikan', async () => {
@@ -1663,6 +1772,38 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     });
     assert(r.ok && r.size > 10000, JSON.stringify(r));
     return `${r.href} (${r.size} B)`;
+  });
+
+  // ---------------------------------------------------------------- 12. Python core (the agent's brain)
+  await check('12 Tombol Stop: agen berhenti di tengah stream (core membatalkan request model)', async () => {
+    mockLog.slowCalls = 0;
+    mockLog.slowClosed = 0;
+    const r = await withProvider('mock-slow', async () => {
+      const before = await ev(() => getActiveThread().messages.length);
+      await ev(() => { window.__pzSendErr = null; Promise.resolve(sendPrompt('jawab panjang ya')).catch((e) => { window.__pzSendErr = String(e); }); });
+      await win.waitForFunction(() => /SLOW-PARTIAL/.test(String((getActiveThread().messages.slice(-1)[0] || {}).content || '')), null, { timeout: 20000 });
+      const t0 = Date.now();
+      await win.click('#stop-stream-btn');
+      await win.waitForFunction((n) => getActiveThread().messages.length >= n + 2 && !isStreaming, before, { timeout: 10000 });
+      const ms = Date.now() - t0;
+      await win.waitForTimeout(300);
+      const last = await ev(() => { const m = getActiveThread().messages.slice(-1)[0]; return { content: m.content, err: window.__pzSendErr }; });
+      return { ms, ...last };
+    });
+    assert(r.ms < 4000, `berhenti terlalu lambat: ${r.ms} ms`);
+    assert(!r.err && /Dihentikan|SLOW-PARTIAL|Mulai menjawab/.test(r.content || '') && !/tertahan/.test(r.content), 'jawaban setelah Stop: ' + JSON.stringify(r).slice(0, 300));
+    assert(mockLog.slowCalls === 1 && mockLog.slowClosed === 1, `request model tidak diputus: calls=${mockLog.slowCalls} closed=${mockLog.slowClosed}`);
+    return `berhenti ${r.ms} ms setelah Stop · koneksi model diputus · jawaban: "${String(r.content).slice(0, 40)}"`;
+  });
+  await check('12 Core Python headless: semua chat & agen dijawab core (bukan mesin cadangan JS)', async () => {
+    const s = await ev(async () => ({ st: await window.pzCore.status(), last: window.pzCore.lastEngine, calls: window.pzCore.calls, live: callLiveHttpsModel === window.callLiveHttpsModel && !!window.pzCore }));
+    assert(s.st.state === 'ready' && s.st.info && s.st.info.name === 'piluzero-core' && s.st.info.protocol === 1, 'status core: ' + JSON.stringify(s.st));
+    assert(s.live, 'callLiveHttpsModel tidak dialihkan ke core');
+    assert(s.last === 'python' && s.calls.python >= 20 && s.calls.javascript === 0, 'mesin: ' + JSON.stringify({ last: s.last, calls: s.calls }));
+    if (packaged) assert(s.st.info.runtime === 'bundled' && s.st.info.bundled === true, 'installer harus memakai runtime Python bawaan: ' + JSON.stringify(s.st.info));
+    const proc = await app.evaluate((_e, pid) => { try { process.kill(pid, 0); return true; } catch (_) { return false; } }, s.st.pid);
+    assert(proc, 'proses core tidak hidup: pid ' + s.st.pid);
+    return `piluzero-core ${s.st.info.version} · Python ${s.st.info.python} · runtime ${s.st.info.runtime} · pid ${s.st.pid} · ${s.calls.python} panggilan lewat core, 0 lewat JS`;
   });
 
   // ---------------------------------------------------------------- Console hygiene

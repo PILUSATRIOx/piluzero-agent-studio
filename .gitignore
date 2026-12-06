@@ -10,3 +10,5 @@ tests/artifacts/
 build/preview-*.png
 .DS_Store
 Thumbs.db
+__pycache__/
+*.pyc

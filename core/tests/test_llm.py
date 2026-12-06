@@ -1,0 +1,191 @@
+import json
+import socket
+import threading
+import time
+import unittest
+
+import _util
+from piluzero_core.llm import IMAGE_NOTE, LLMError, chat, normalize_chat_url
+from piluzero_core.net import Cancelled, CancelToken
+
+
+class LLMTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mock = _util.MockModels()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.mock.close()
+
+    def setUp(self):
+        self.mock.requests.clear()
+
+    def conn(self, model, **kw):
+        c = {'url': self.mock.url, 'protocol': 'openai', 'apiKey': ' kunci ', 'model': model, 'fallbackChain': '',
+             'temperature': 0.7, 'topP': 0.9, 'maxTokens': 4096, 'streaming': True}
+        c.update(kw)
+        return c
+
+    def test_stream_with_reasoning_and_unicode(self):
+        seen = []
+        out = chat(self.conn('sse'), [{'role': 'user', 'content': 'hai'}], lambda d: seen.append(dict(d)))
+        self.assertEqual(out['content'], 'Halo 🙂 dunia')
+        self.assertEqual(out['reasoning'], 'r1 r2')
+        self.assertEqual(out['usedModel'], 'sse')
+        self.assertTrue(len(seen) >= 3)
+        self.assertEqual(seen[-1]['content'], 'Halo 🙂 dunia')
+        req = self.mock.requests[0]
+        self.assertEqual(req['headers']['authorization'], 'Bearer kunci')
+        self.assertNotIn('origin', req['headers'])
+        self.assertTrue(req['headers']['user-agent'].startswith('PILUZERO-Core/'))
+        self.assertIs(req['body']['stream'], True)
+        self.assertEqual(req['body']['temperature'], 0.7)
+        self.assertEqual(req['body']['top_p'], 0.9)
+        self.assertEqual(req['body']['max_tokens'], 4096)
+
+    def test_no_stream_without_listener(self):
+        out = chat(self.conn('sse'), [{'role': 'user', 'content': 'hai'}])
+        self.assertEqual(out['content'], 'tanpa stream')
+        self.assertIs(self.mock.requests[0]['body']['stream'], False)
+
+    def test_explicit_stream_flag(self):
+        out = chat(self.conn('sse', streaming=False), [{'role': 'user', 'content': 'x'}], lambda d: None, stream=True)
+        self.assertEqual(out['content'], 'Halo 🙂 dunia')
+
+    def test_json_reasoning_and_used_model(self):
+        out = chat(self.conn('json'), [{'role': 'user', 'content': 'x'}], stream=False)
+        self.assertEqual(out, {'content': 'jawaban json', 'reasoning': 'pikir', 'usedModel': 'json-real'})
+
+    def test_think_blocks(self):
+        out = chat(self.conn('think'), [{'role': 'user', 'content': 'x'}])
+        self.assertEqual(out['content'], 'Jawaban akhir')
+        self.assertEqual(out['reasoning'], 'rahasia')
+
+    def test_sse_body_labelled_json(self):
+        out = chat(self.conn('ssebody'), [{'role': 'user', 'content': 'x'}], stream=False)
+        self.assertEqual(out['content'], 'dari sse')
+        self.assertEqual(out['reasoning'], 'rr')
+
+    def test_reasoning_model_rejects_sampling(self):
+        out = chat(self.conn('sampling'), [{'role': 'user', 'content': 'x'}], min_tokens=8192)
+        self.assertEqual(out['content'], 'mct=8192')
+        self.assertEqual(len(self.mock.requests), 2)
+        retry = self.mock.requests[1]['body']
+        self.assertNotIn('temperature', retry)
+        self.assertNotIn('top_p', retry)
+        self.assertNotIn('max_tokens', retry)
+
+    def test_model_without_vision(self):
+        msgs = [{'role': 'user', 'content': [{'type': 'text', 'text': 'lihat'}, {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,AA'}}]}]
+        out = chat(self.conn('noimage'), msgs)
+        self.assertEqual(out['content'], 'lihat\n' + IMAGE_NOTE)
+
+    def test_stream_error_from_combo(self):
+        with self.assertRaises(LLMError) as cm:
+            chat(self.conn('streamerr'), [{'role': 'user', 'content': 'x'}], lambda d: None)
+        self.assertEqual(str(cm.exception), 'Stream error: all providers failed')
+        self.assertEqual(cm.exception.status, 503)
+
+    def test_fallback_chain(self):
+        used = []
+        out = chat(self.conn('down', fallbackChain='missing, down , json'), [{'role': 'user', 'content': 'x'}], on_fallback=used.append, stream=False)
+        self.assertEqual(out['usedModel'], 'json-real')
+        self.assertEqual(used, ['missing', 'json'])
+        self.assertEqual([r['body']['model'] for r in self.mock.requests], ['down', 'missing', 'json'])
+
+    def test_fallback_list_form(self):
+        out = chat(self.conn('down', fallbackChain=['json']), [{'role': 'user', 'content': 'x'}], stream=False)
+        self.assertEqual(out['content'], 'jawaban json')
+
+    def test_auth_error_is_not_a_fallback(self):
+        with self.assertRaises(LLMError) as cm:
+            chat(self.conn('auth', fallbackChain='json'), [{'role': 'user', 'content': 'x'}])
+        self.assertEqual(cm.exception.status, 401)
+        self.assertTrue(str(cm.exception).startswith('HTTP 401: '))
+        self.assertEqual(len(self.mock.requests), 1)
+
+    def test_api_error_body(self):
+        with self.assertRaises(LLMError) as cm:
+            chat(self.conn('apierr'), [{'role': 'user', 'content': 'x'}], stream=False)
+        self.assertEqual(str(cm.exception), 'API error: quota habis')
+        self.assertEqual(cm.exception.status, 429)
+
+    def test_invalid_body(self):
+        with self.assertRaises(LLMError) as cm:
+            chat(self.conn('html'), [{'role': 'user', 'content': 'x'}], stream=False)
+        self.assertEqual(str(cm.exception), 'Respons server tidak valid: <html>gateway</html>')
+
+    def test_anthropic(self):
+        url = self.mock.url.replace('/chat/completions', '/messages')
+        out = chat(self.conn('claude-x', url=url, protocol='anthropic'),
+                   [{'role': 'system', 'content': 'A'}, {'role': 'system', 'content': 'B'}, {'role': 'user', 'content': 'hai'}])
+        self.assertEqual(out['content'], 'halo dari claude')
+        req = self.mock.requests[0]
+        self.assertEqual(req['headers']['x-api-key'], 'kunci')
+        self.assertEqual(req['body']['system'], 'A\n\nB')
+        self.assertEqual(req['body']['messages'], [{'role': 'user', 'content': 'hai'}])
+        self.assertEqual(req['body']['max_tokens'], 4096)
+        self.assertNotIn('top_p', req['body'])
+
+    def test_max_tokens_missing_null_and_minimum(self):
+        def body(conn, min_tokens=0):
+            self.mock.requests.clear()
+            chat(conn, [{'role': 'user', 'content': 'x'}], stream=False, min_tokens=min_tokens)
+            return self.mock.requests[0]['body']
+
+        bare = self.conn('echo')
+        for k in ('maxTokens', 'temperature', 'topP'):
+            del bare[k]
+        b = body(bare)  # JSON.stringify drops undefined values
+        for k in ('max_tokens', 'temperature', 'top_p'):
+            self.assertNotIn(k, b)
+        b = body(self.conn('echo', maxTokens=None))  # ...but keeps null
+        self.assertIn('max_tokens', b)
+        self.assertIsNone(b['max_tokens'])
+        self.assertEqual(body(self.conn('echo'), 8192)['max_tokens'], 8192)  # agent minimum wins
+        self.assertEqual(body(self.conn('echo', maxTokens=16000), 8192)['max_tokens'], 16000)
+        self.assertEqual(body(bare, 8192)['max_tokens'], 8192)
+
+    def test_unreachable_server(self):
+        s = socket.socket()
+        s.bind(('127.0.0.1', 0))
+        port = s.getsockname()[1]
+        s.close()
+        t0 = time.monotonic()
+        with self.assertRaises(LLMError) as cm:
+            chat(self.conn('json', url=f'http://localhost:{port}/v1/chat/completions'), [{'role': 'user', 'content': 'x'}])
+        self.assertIn('Failed to fetch', str(cm.exception))
+        self.assertIsNone(cm.exception.status)
+        # Windows retries a refused SYN for ~2 s per address (127.0.0.1, then ::1): an OS cost, not a hang.
+        self.assertLess(time.monotonic() - t0, 10)
+
+    def test_missing_url(self):
+        with self.assertRaises(LLMError):
+            chat({'model': 'x'}, [{'role': 'user', 'content': 'x'}])
+
+    def test_cancel_mid_stream(self):
+        tok = CancelToken()
+        got = threading.Event()
+
+        def on_delta(d):
+            if 'awal' in d.get('content', ''):
+                got.set()
+
+        threading.Thread(target=lambda: (got.wait(10), time.sleep(0.1), tok.cancel()), daemon=True).start()
+        t0 = time.monotonic()
+        with self.assertRaises(Cancelled):
+            chat(self.conn('slow'), [{'role': 'user', 'content': 'x'}], on_delta, token=tok)
+        self.assertTrue(got.is_set())
+        self.assertLess(time.monotonic() - t0, 5)
+
+    def test_normalize_chat_url(self):
+        self.assertEqual(normalize_chat_url(' http://localhost:20128/v1/ '), 'http://localhost:20128/v1/chat/completions')
+        self.assertEqual(normalize_chat_url('http://h/v1/chat/completions'), 'http://h/v1/chat/completions')
+        self.assertEqual(normalize_chat_url('http://localhost:11434/api/chat'), 'http://localhost:11434/api/chat')
+        self.assertEqual(normalize_chat_url('http://localhost:1234'), 'http://localhost:1234/v1/chat/completions')
+        self.assertEqual(normalize_chat_url(''), '')
+
+
+if __name__ == '__main__':
+    unittest.main()

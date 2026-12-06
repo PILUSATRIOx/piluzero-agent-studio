@@ -18,9 +18,11 @@
     "build:css": "node node_modules/tailwindcss/lib/cli.js -c tailwind.config.js -i renderer/assets/tailwind.src.css -o renderer/assets/tailwind.css --minify",
     "build:icons": "node node_modules/electron/cli.js scripts/render-assets.js",
     "prepare:assets": "npm run build:vendor && npm run build:css",
-    "dist": "npm run prepare:assets && node node_modules/electron-builder/cli.js --win --x64 --publish never",
-    "release": "npm run prepare:assets && node node_modules/electron-builder/cli.js --win --x64 --publish always",
-    "test": "node tests/run-e2e.js"
+    "dist": "npm run prepare:assets && npm run build:core && node node_modules/electron-builder/cli.js --win --x64 --publish never",
+    "release": "npm run prepare:assets && npm run build:core && node node_modules/electron-builder/cli.js --win --x64 --publish always",
+    "test": "node tests/run-e2e.js",
+    "build:core": "node scripts/build-core.js",
+    "test:core": "python -m unittest discover -s core/tests && node tests/core-parity.js"
   },
   "dependencies": {
     "electron-log": "^5.4.4",
@@ -58,6 +60,15 @@
       "package.json"
     ],
     "asar": true,
+    "extraResources": [
+      {
+        "from": "out/core-runtime",
+        "to": "core",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
     "win": {
       "target": [
         {
