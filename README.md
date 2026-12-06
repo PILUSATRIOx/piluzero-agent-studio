@@ -3,11 +3,16 @@
 </p>
 
 <h1 align="center">PILUZERO — Sang Penjaga Agent Studio</h1>
-<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.1.0</p>
+<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.1.1</p>
 
 <p align="center">
+  <a href="#pasang-cepat"><b>Pasang cepat</b></a> ·
   <a href="https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/latest"><b>Unduh installer terbaru</b></a> ·
   <a href="https://pilusprofile.web.app">Portofolio Pilusatrio</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/app-agent-turbo.png" width="920" alt="PILUZERO: agen otonom menemukan dan memperbaiki bug sampai node test.js lulus, dengan model asli lewat 9Router" />
 </p>
 
 ---
@@ -16,6 +21,32 @@ PILUZERO adalah AI Agent Studio desktop yang membungkus aplikasi web **Sang Penj
 produksi: berjalan **100% offline** (font, ikon, Tailwind, Mermaid semuanya lokal), punya **bridge OS native**
 untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berbasis `<webview>` yang bebas blokir
 `X-Frame-Options`, dan **Auto-Update** langsung dari GitHub Releases.
+
+## Pasang cepat
+
+Windows 10/11 x64, satu baris di PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/PILUSATRIOx/piluzero-agent-studio/main/install.ps1 | iex
+```
+
+Skrip [`install.ps1`](install.ps1) mengambil `latest.yml` rilis terbaru (feed yang sama dengan Auto-Update),
+mengunduh installer-nya, mencocokkan **ukuran + sha512**, lalu menjalankannya. File yang tidak cocok dihapus dan
+tidak dijalankan; versi yang sudah terbaru tidak diunduh ulang. Tanpa jendela pemasang:
+`$env:PILUZERO_SILENT = '1'` sebelum baris di atas (`$env:PILUZERO_FORCE = '1'` untuk memasang ulang).
+
+## Tampilan
+
+Semua gambar diambil dari aplikasi dan CLI asli dengan model sungguhan lewat 9Router
+([`scripts/capture-screenshots.js`](scripts/capture-screenshots.js)); tugasnya dicek dengan menjalankan tes proyek
+setelah agen selesai, bukan dari klaim agen.
+
+| | |
+|---|---|
+| <img src="docs/screenshots/app-approval-tanya.png" alt="Mode Tanya: edit file menunggu persetujuan dengan diff merah/hijau" /> | <img src="docs/screenshots/cli-run.png" alt="CLI piluzero run: agen yang sama di terminal memperbaiki bug sampai tes lulus" /> |
+| **Mode Tanya** — setiap edit file dan perintah menunggu kartu persetujuan (edit tampil sebagai diff). | **CLI `piluzero run`** — agen yang sama di terminal: rencana, baca, edit, jalankan tes, verifikasi. |
+| <img src="docs/screenshots/app-start.png" alt="Layar awal PILUZERO terhubung ke 9Router" /> | <img src="docs/screenshots/cli-doctor.png" alt="piluzero doctor --ping: cek 9Router, Ollama, LM Studio dan uji model" /> |
+| **Layar awal** — terhubung otomatis ke server model yang benar-benar berjalan. | **`piluzero doctor --ping`** — cek 9Router / Ollama / LM Studio lalu uji model dengan pesan sungguhan. |
 
 ## Fitur utama
 
@@ -75,6 +106,9 @@ checkpoint dengan aplikasi desktop:
 & "$env:LOCALAPPDATA\Programs\PILUZERO\resources\core\piluzero.cmd" run "rapikan folder Downloads"
 & "$env:LOCALAPPDATA\Programs\PILUZERO\resources\core\piluzero.cmd" undo        # batalkan perubahan file terakhir
 ```
+
+Path di atas untuk pemasangan per pengguna (bawaan). Bila dipasang untuk semua pengguna, `piluzero.cmd` ada di
+`C:\Program Files\PILUZERO\resources\core\`; pemasang cepat menampilkan path yang tepat setelah selesai.
 
 Mode izin sama seperti di aplikasi (`--mode ask|auto|turbo`, `--yes`); API key hanya dibaca dari
 `PILUZERO_API_KEY` atau disimpan terenkripsi untuk user Windows ini, tidak pernah sebagai teks biasa.
@@ -136,6 +170,8 @@ Seluruh antarmuka memakai ikon SVG bergaris Archival (Lucide lokal + set ikon PI
 
 ## Instalasi
 
+Cara tercepat: [pemasang satu baris PowerShell](#pasang-cepat). Cara manual:
+
 1. Buka **[GitHub Releases](https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/latest)**.
 2. Unduh `PILUZERO-Setup-<versi>.exe` (versi terbaru) dan jalankan.
 3. Ikuti setup bergaya Archival Cotton Press: pilih folder instalasi, centang shortcut Desktop, lalu **Selesai & Jalankan PILUZERO**.
@@ -175,6 +211,9 @@ installer memakai runtime bawaan.
 | `tests/real-9router.js` | Cek terhadap 9Router asli: chat, agen, tugas otonom, dikte suara (`--voice file.wav`). |
 | `tests/update-flow.js` | Uji alur update nyata terhadap feed GitHub Releases. |
 | `tests/release/run-all.sh` | Verifikasi akhir sebelum rilis: build terpaket, pemindai rahasia, dan uji agen nyata ke 9Router lokal (log di `tests/artifacts/release/`). |
+| `install.ps1` · `installer/` | Pemasang cepat PowerShell dan paket npm `piluzero` (pemasang + peluncur CLI); keduanya memverifikasi ukuran + sha512 dari `latest.yml`. |
+| `tests/installer-check.js` | Uji kedua pemasang cepat: unduhan yang tidak cocok ditolak, feed rusak, versi sudah terbaru, jalur sukses. |
+| `scripts/capture-screenshots.js` | Membuat ulang gambar di `docs/screenshots/` dari aplikasi terpaket + CLI asli dan model sungguhan. |
 
 ### Rilis
 

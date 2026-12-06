@@ -54,6 +54,7 @@ step layout-stress  node tests/layout-stress.js --packaged
 step monitor-fit    node tests/monitor-fit.js --packaged
 step offline        node tests/offline-check.js --packaged
 step real-ai-probe  node tests/real-ai-probe.js --packaged
+step installer      node tests/installer-check.js
 step 9r-best-fast   r9_fast
 step 9r-reasoning   r9_reason
 step mem-app        mem_app

@@ -1,0 +1,40 @@
+{
+  "name": "piluzero",
+  "version": "1.0.0",
+  "description": "Pasang / perbarui PILUZERO — Sang Penjaga Agent Studio (agen AI otonom desktop untuk Windows) dan jalankan CLI piluzero dari terminal.",
+  "bin": {
+    "piluzero": "bin/piluzero.js"
+  },
+  "files": [
+    "bin/",
+    "README.md"
+  ],
+  "os": [
+    "win32"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "piluzero",
+    "ai-agent",
+    "autonomous-agent",
+    "desktop-agent",
+    "cli",
+    "9router",
+    "ollama",
+    "lm-studio",
+    "windows"
+  ],
+  "author": "Pilusatrio",
+  "license": "MIT",
+  "homepage": "https://github.com/PILUSATRIOx/piluzero-agent-studio#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PILUSATRIOx/piluzero-agent-studio.git",
+    "directory": "installer"
+  },
+  "bugs": {
+    "url": "https://github.com/PILUSATRIOx/piluzero-agent-studio/issues"
+  }
+}
