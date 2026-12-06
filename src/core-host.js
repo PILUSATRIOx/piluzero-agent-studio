@@ -1,5 +1,5 @@
 /**
- * PILUZERO — the bridge to the agent's brain.
+ * PILUSZERO — the bridge to the agent's brain.
  *
  * The agent core (core/piluzero_core, Python) runs headless next to this process and speaks JSON-RPC 2.0
  * over stdio (one JSON object per line). Electron stays the window and the bridge to the OS:
@@ -244,7 +244,7 @@ function registerCore({ getWindow, log }) {
   host.onRequest = (id, method, params) => {
     if (method !== 'tool.exec') { host.respond(id, null, { code: -32601, message: 'Metode host tidak dikenal: ' + method }); return; }
     const c = calls.get(params.callId);
-    if (!c || !c.wc || c.wc.isDestroyed()) { host.respond(id, { error: 'Jendela PILUZERO sudah ditutup — alat tidak dijalankan.' }); return; }
+    if (!c || !c.wc || c.wc.isDestroyed()) { host.respond(id, { error: 'Jendela PILUSZERO sudah ditutup — alat tidak dijalankan.' }); return; }
     toolReqs.set(id, { callId: params.callId, wc: c.wc });
     send(c.wc, { callId: params.callId, kind: 'tool', reqId: id, call: params.call });
   };
@@ -261,7 +261,7 @@ function registerCore({ getWindow, log }) {
     for (const [id, t] of toolReqs) {
       if (t.wc !== wc) continue;
       toolReqs.delete(id);
-      host.respond(id, { error: 'Jendela PILUZERO dimuat ulang — alat tidak dijalankan.' });
+      host.respond(id, { error: 'Jendela PILUSZERO dimuat ulang — alat tidak dijalankan.' });
     }
   }
   function watch(wc) {

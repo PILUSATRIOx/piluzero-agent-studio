@@ -40,7 +40,7 @@ const os = require('os');
   await step('tunggu 4 dtk', () => win.waitForTimeout(4000));
   await win.keyboard.press('Escape');
   await win.evaluate(([ep, key]) => { state.config.provider = '9router'; state.config.endpointUrl = ep; state.config.activeModel = 'best-reasoning'; state.config.fallbackChain = ''; if (key) state.config.apiKey = key; state.config.maxTokens = Math.max(state.config.maxTokens || 0, 8192); safeSave(state); renderModelPicker(); switchView('chat'); }, [endpoint, process.env.NINEROUTER_KEY || '']).catch((e) => console.log('config:', e.message.split('\n')[0]));
-  await step('sendPrompt', () => win.evaluate(() => { window.__sendErr = null; try { const r = sendPrompt('Balas singkat satu kalimat: koneksi PILUZERO ke 9Router berhasil?'); if (r && r.catch) r.catch((e) => { window.__sendErr = String(e); }); } catch (e) { window.__sendErr = String(e); } }));
+  await step('sendPrompt', () => win.evaluate(() => { window.__sendErr = null; try { const r = sendPrompt('Balas singkat satu kalimat: koneksi PILUSZERO ke 9Router berhasil?'); if (r && r.catch) r.catch((e) => { window.__sendErr = String(e); }); } catch (e) { window.__sendErr = String(e); } }));
   for (let i = 0; i < 12; i++) await step('streaming ' + (i + 1) * 3 + ' dtk', () => win.waitForTimeout(3000));
   console.log('balasan:', JSON.stringify(await win.evaluate(() => { const m = getActiveThread().messages.slice(-1)[0]; return { role: m.role, text: (m.content || '').slice(0, 160), err: window.__sendErr, streaming: isStreaming }; }).catch((e) => e.message.split('\n')[0])));
   console.log('errors:', JSON.stringify(errors.slice(0, 6)));

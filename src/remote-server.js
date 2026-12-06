@@ -1,5 +1,5 @@
 /**
- * LAN remote for PILUZERO: a small HTTP server on this computer that a phone on the same Wi-Fi
+ * LAN remote for PILUSZERO: a small HTTP server on this computer that a phone on the same Wi-Fi
  * opens by scanning the studio's QR code. Every request must carry the pairing token from the QR;
  * messages are handed to the studio window, run by the real agent (approval cards still appear on
  * the computer), and the agent's answer is returned to the phone.
@@ -60,7 +60,7 @@ const safeEqual = (a, b) => {
 
 const PAGE = `<!doctype html>
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>PILUZERO Remote</title>
+<title>PILUSZERO Remote</title>
 <style>
 :root{--paper:#FAF5EC;--surface:#F3EADB;--ink:#1B130C;--muted:#6B5B4B;--rust:#B04125;--line:#C4B296}
 *{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -76,7 +76,7 @@ textarea{flex:1;min-height:44px;max-height:140px;resize:none;padding:10px;border
 button{padding:0 16px;border:1px solid var(--ink);background:var(--rust);color:#fff;font:600 13px ui-monospace,Consolas,monospace;text-transform:uppercase;letter-spacing:.08em}
 button:disabled{opacity:.5}
 </style></head><body>
-<header><b>PILUZERO</b><small id="st">Menghubungkan...</small></header>
+<header><b>PILUSZERO</b><small id="st">Menghubungkan...</small></header>
 <div id="log"></div>
 <form id="f"><textarea id="t" placeholder="Tulis perintah untuk Sang Penjaga..." rows="1"></textarea><button id="b">Kirim</button></form>
 <script>
@@ -147,7 +147,7 @@ function createRemoteServer({ getWindow, ipcMain }) {
         try { text = String(JSON.parse(body || '{}').text || '').trim(); } catch (_) { text = ''; }
         if (!text) return send(res, 400, { error: 'Pesan kosong.' });
         const win = getWindow();
-        if (!win || win.isDestroyed()) return send(res, 503, { error: 'Jendela PILUZERO tertutup.' });
+        if (!win || win.isDestroyed()) return send(res, 503, { error: 'Jendela PILUSZERO tertutup.' });
         hits.push(now);
         busy = true;
         const id = ++seq;

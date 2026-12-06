@@ -1,4 +1,4 @@
-"""PILUZERO Core — the headless agent brain of PILUZERO (Sang Penjaga Agent Studio).
+"""PILUSZERO Core — the headless agent brain of PILUSZERO (Sang Penjaga Agent Studio).
 
 The same core runs in two ways:
 
@@ -13,5 +13,5 @@ Only the Python standard library is used, so the core runs on the CPython runtim
 the app and needs no packages from the internet.
 """
 
-__version__ = '1.1.2'
+__version__ = '1.1.3'
 PROTOCOL_VERSION = 1

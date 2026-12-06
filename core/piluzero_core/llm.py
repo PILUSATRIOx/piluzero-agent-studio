@@ -1,5 +1,5 @@
 """Model client: OpenAI-compatible servers (9Router, Ollama, LM Studio, OpenAI, OpenRouter ...) and
-Anthropic, with the behaviour PILUZERO relies on:
+Anthropic, with the behaviour PILUSZERO relies on:
 
 * fallback chain — the next model is tried when one answers 404 / 429 / 5xx,
 * Server-Sent Events streaming with reasoning traces (``reasoning_content`` / ``reasoning``),

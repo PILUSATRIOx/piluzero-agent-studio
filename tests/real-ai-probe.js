@@ -1,5 +1,5 @@
 /**
- * Real-AI smoke probe (dev tree, real machine): boots PILUZERO with a fresh profile and reports
+ * Real-AI smoke probe (dev tree, real machine): boots PILUSZERO with a fresh profile and reports
  * what the auto-detector really found (9Router / Ollama / LM Studio), the hardware spec read from
  * Windows, and what the chat answers when no model is usable. No mock server is involved.
  *   node tests/real-ai-probe.js [--packaged]

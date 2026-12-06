@@ -1,5 +1,5 @@
 /**
- * Preload — exposes the PILUZERO native OS bridge as window.piluzeroDesktop.
+ * Preload — exposes the PILUSZERO native OS bridge as window.piluzeroDesktop.
  * contextIsolation: true / nodeIntegration: false / sandbox: true.
  */
 const { contextBridge, ipcRenderer } = require('electron');

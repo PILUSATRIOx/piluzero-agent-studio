@@ -1,5 +1,5 @@
 /**
- * PILUZERO — real AI connection layer (desktop).
+ * PILUSZERO — real AI connection layer (desktop).
  *
  * There is no simulator: every answer comes from a real model, or the studio says plainly that
  * no model is connected and helps the user connect one.
@@ -99,7 +99,7 @@
     const reason = notConnectedReason() || 'Belum ada model AI yang terhubung.';
     const found = detectSummary();
     return [
-      `**${reason}** Pesan ini belum diproses — PILUZERO tidak memakai balasan simulasi atau template.`,
+      `**${reason}** Pesan ini belum diproses — PILUSZERO tidak memakai balasan simulasi atau template.`,
       '',
       'Cara menghubungkan:',
       '- **Deteksi otomatis** (bar di atas kolom chat) — mencari 9Router `localhost:20128`, Ollama `localhost:11434`, dan LM Studio `localhost:1234` di komputer ini.',
@@ -504,7 +504,7 @@
     if (label && !c.activeModel) label.textContent = 'Belum terhubung';
     const menu = document.getElementById('model-picker-options');
     if (menu && !state.models.length) {
-      menu.innerHTML = '<div class="p-2 text-[11px] text-inkMuted leading-snug">Belum ada model. PILUZERO mengisi daftar ini dari server model yang benar-benar terhubung (9Router, Ollama, LM Studio, atau provider cloud).</div>';
+      menu.innerHTML = '<div class="p-2 text-[11px] text-inkMuted leading-snug">Belum ada model. PILUSZERO mengisi daftar ini dari server model yang benar-benar terhubung (9Router, Ollama, LM Studio, atau provider cloud).</div>';
     }
     const grid = document.getElementById('model-registry-grid');
     if (grid && !state.models.length) {
@@ -594,7 +594,7 @@
     (goal, ctx) => `TAHAP 1/4 — PERENCANAAN.\nMisi: ${goal}\n${ctx.skills ? 'Skill relevan: ' + ctx.skills + '\n' : ''}${ctx.rag ? 'Referensi dari RAG Vault:\n' + ctx.rag + '\n' : ''}\nTulis implementation_plan.md yang ringkas: tujuan, ruang lingkup, langkah bernomor (maksimal 7), dan kriteria lulus yang bisa diuji. Jangan menulis kode akhir di tahap ini.`,
     (goal, ctx, out) => `TAHAP 2/4 — ARSITEKTUR.\nMisi: ${goal}\n\nRencana dari tahap 1:\n${out[0].text}\n\nSusun arsitektur: komponen/modul, alur data, struktur file, dan keputusan teknis penting. Ringkas, tanpa kode akhir.`,
     (goal, ctx, out) => `TAHAP 3/4 — IMPLEMENTASI.\nMisi: ${goal}\n\nRencana:\n${out[0].text}\n\nArsitektur:\n${out[1].text}\n\nBangun deliverable lengkap sekarang. Jika berupa halaman atau aplikasi web, tulis SATU blok \`\`\`html berisi dokumen HTML lengkap (CSS dan JS inline) yang langsung bisa dijalankan. Jika diagram, gunakan blok \`\`\`mermaid. Tanpa placeholder atau TODO.`,
-    (goal, ctx, out) => `TAHAP 4/4 — VERIFIKASI QA.\nMisi: ${goal}\n\nKriteria lulus (dari rencana):\n${out[0].text.slice(0, 4000)}\n\nHasil pemeriksaan otomatis PILUZERO pada deliverable:\n${ctx.checks}\n\nDeliverable:\n${out[2].text.slice(0, 24000)}\n\nAudit deliverable terhadap misi dan kriteria: bug, edge case, keamanan, kelengkapan. Akhiri jawaban dengan satu baris persis: "VERDICT: LULUS" atau "VERDICT: GAGAL — <alasan singkat>".`
+    (goal, ctx, out) => `TAHAP 4/4 — VERIFIKASI QA.\nMisi: ${goal}\n\nKriteria lulus (dari rencana):\n${out[0].text.slice(0, 4000)}\n\nHasil pemeriksaan otomatis PILUSZERO pada deliverable:\n${ctx.checks}\n\nDeliverable:\n${out[2].text.slice(0, 24000)}\n\nAudit deliverable terhadap misi dan kriteria: bug, edge case, keamanan, kelengkapan. Akhiri jawaban dengan satu baris persis: "VERDICT: LULUS" atau "VERDICT: GAGAL — <alasan singkat>".`
   ];
 
   async function orchestratorStep(i, st, goal, outputs) {
@@ -722,11 +722,11 @@
       th.updatedAt = Date.now();
       c.lastRun = started.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + (how === 'jadwal' ? ' (otomatis)' : '');
       c.lastError = '';
-      try { const n = new Notification('PILUZERO — cron "' + c.name + '" selesai', { body: content.replace(/\s+/g, ' ').slice(0, 140) }); n.onclick = () => { try { window.focus(); state.activeThreadId = th.id; switchView('chat'); renderChat(); renderSidebarThreads(); } catch (_) {} }; } catch (_) {}
+      try { const n = new Notification('PILUSZERO — cron "' + c.name + '" selesai', { body: content.replace(/\s+/g, ' ').slice(0, 140) }); n.onclick = () => { try { window.focus(); state.activeThreadId = th.id; switchView('chat'); renderChat(); renderSidebarThreads(); } catch (_) {} }; } catch (_) {}
     } catch (e) {
       c.lastRun = started.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' (gagal)';
       c.lastError = e.message || String(e);
-      try { new Notification('PILUZERO — cron "' + c.name + '" gagal', { body: c.lastError.slice(0, 160) }); } catch (_) {}
+      try { new Notification('PILUSZERO — cron "' + c.name + '" gagal', { body: c.lastError.slice(0, 160) }); } catch (_) {}
     } finally {
       running.delete(c.id);
       save();

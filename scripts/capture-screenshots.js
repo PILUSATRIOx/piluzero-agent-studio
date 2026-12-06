@@ -1,6 +1,6 @@
 // Regenerates the README screenshots in docs/screenshots/ from the REAL app and CLI — no mock model, no staged
 // replies: the packaged app (dist/win-unpacked) with a temporary profile, a real model through 9Router, and small
-// demo projects under C:\PILUZERO-Demo (removed afterwards). Every agent task is checked by running the project's
+// demo projects under C:\PILUSZERO-Demo (removed afterwards). Every agent task is checked by running the project's
 // tests ourselves; a run that did not really fix the bug is retried, never pictured. Before an image is kept, the
 // visible text is checked for the Windows user name, the API key and C:\Users paths.
 //
@@ -14,7 +14,7 @@ const { spawn, spawnSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
 const outDir = path.join(root, 'docs', 'screenshots');
-const DEMO = 'C:\\PILUZERO-Demo';
+const DEMO = 'C:\\PILUSZERO-Demo';
 const MARK = path.join(DEMO, '.piluzero-demo');
 const which = process.argv[2] || 'all';
 const key = process.env.NINEROUTER_KEY || '';
@@ -82,7 +82,7 @@ function testsPass(dir) {
 
 function prepareDemoRoot() {
   if (fs.existsSync(DEMO)) {
-    if (!fs.existsSync(MARK)) { console.error(`${DEMO} sudah ada dan bukan folder demo PILUZERO — dibatalkan`); process.exit(2); }
+    if (!fs.existsSync(MARK)) { console.error(`${DEMO} sudah ada dan bukan folder demo PILUSZERO — dibatalkan`); process.exit(2); }
     fs.rmSync(DEMO, { recursive: true, force: true });
   }
   fs.mkdirSync(DEMO, { recursive: true });
@@ -235,12 +235,14 @@ public static class PzWin {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 }
 '@
 [void][PzWin]::SetProcessDPIAware()
 $raw = $Host.UI.RawUI
-$raw.WindowTitle = 'PILUZERO CLI'
+$raw.WindowTitle = 'PILUSZERO CLI'
 foreach ($rows in 46, 42, 38, 34, 30) { try { $raw.WindowSize = New-Object Management.Automation.Host.Size(112, $rows); break } catch {} }
 try { $raw.BufferSize = New-Object Management.Automation.Host.Size(112, 3000) } catch {}
 try { [Console]::CursorVisible = $false } catch {}
@@ -253,19 +255,37 @@ function Save-Shot($name) {
   if ($fit -lt $raw.WindowSize.Height) { try { $raw.WindowSize = New-Object Management.Automation.Host.Size($raw.WindowSize.Width, $fit) } catch {} }
   Start-Sleep -Milliseconds 700
   $h = [PzWin]::GetConsoleWindow()
+  # A minimized window has no picture (PrintWindow gives only a 160x28 title bar, seen in v1.1.3): restore it first.
+  if ([PzWin]::IsIconic($h)) { [void][PzWin]::ShowWindow($h, 9); [void][PzWin]::SetForegroundWindow($h); Start-Sleep -Milliseconds 900 }
   $r = New-Object PzWin+RECT; [void][PzWin]::GetWindowRect($h, [ref]$r)
+  if ([PzWin]::IsIconic($h) -or ($r.Right - $r.Left) -lt 600 -or ($r.Bottom - $r.Top) -lt 200) {
+    Add-Content -Path (Join-Path ${q(work)} 'errors.txt') -Value "$name : jendela console tidak tampil penuh ($($r.Right - $r.Left)x$($r.Bottom - $r.Top))"
+    try { $raw.WindowSize = New-Object Management.Automation.Host.Size($raw.WindowSize.Width, $fullRows) } catch {}
+    return
+  }
   $bmp = New-Object Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
   $g = [Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
   [void][PzWin]::PrintWindow($h, $dc, 2)
   $g.ReleaseHdc($dc); $g.Dispose()
   $bmp.Save((Join-Path ${q(work)} "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
   # Everything printed since Clear-Host (not only the visible part) goes to the privacy check.
+  [IO.File]::WriteAllText((Join-Path ${q(work)} "$name.txt"), (Read-Screen))
+  try { $raw.WindowSize = New-Object Management.Automation.Host.Size($raw.WindowSize.Width, $fullRows) } catch {}
+}
+function Read-Screen {
   $rect = New-Object Management.Automation.Host.Rectangle 0, 0, ($raw.BufferSize.Width - 1), $raw.CursorPosition.Y
   $cells = $raw.GetBufferContents($rect)
   $sb = New-Object Text.StringBuilder
   for ($y = 0; $y -le $cells.GetUpperBound(0); $y++) { for ($x = 0; $x -le $cells.GetUpperBound(1); $x++) { $cell = $cells[$y, $x]; [void]$sb.Append($cell.Character) }; [void]$sb.AppendLine() }
-  [IO.File]::WriteAllText((Join-Path ${q(work)} "$name.txt"), $sb.ToString())
-  try { $raw.WindowSize = New-Object Management.Automation.Host.Size($raw.WindowSize.Width, $fullRows) } catch {}
+  return $sb.ToString()
+}
+# Chinese/Japanese/Korean letters (hangul jamo, kana, CJK ideographs, hangul syllables, half-width katakana).
+function Test-Cjk([string]$s) {
+  foreach ($c in $s.ToCharArray()) {
+    $n = [int]$c
+    if (($n -ge 0x1100 -and $n -le 0x11FF) -or ($n -ge 0x3040 -and $n -le 0x30FF) -or ($n -ge 0x3130 -and $n -le 0x318F) -or ($n -ge 0x31F0 -and $n -le 0x31FF) -or ($n -ge 0x3400 -and $n -le 0x4DBF) -or ($n -ge 0x4E00 -and $n -le 0x9FFF) -or ($n -ge 0xAC00 -and $n -le 0xD7AF) -or ($n -ge 0xF900 -and $n -le 0xFAFF) -or ($n -ge 0xFF66 -and $n -le 0xFF9D)) { return $true }
+  }
+  return $false
 }
 [void][PzWin]::SetForegroundWindow([PzWin]::GetConsoleWindow())
 Set-Location ${q(dir)}
@@ -283,10 +303,19 @@ Show-Cmd 'node test.js'
 node test.js
 Write-Host ''
 Save-Shot 'cli-run'
-Clear-Host
-Show-Cmd 'piluzero'
-Get-Content ${q(path.join(work, 'chat.txt'))} | & node ${q(path.join(root, 'installer', 'bin', 'piluzero.js'))}
-Write-Host ''
+# A real reply sometimes drifts into another script (seen in v1.1.3: Chinese words inside an Indonesian answer);
+# that is not a typical answer for the README, so only the chat is asked again (at most 3 times in all).
+$chatTries = 0
+do {
+  $chatTries++
+  Clear-Host
+  Show-Cmd 'piluzero chat'
+  # The npm launcher without arguments installs/updates the app (npx piluzero); the chat needs its subcommand.
+  Get-Content ${q(path.join(work, 'chat.txt'))} | & node ${q(path.join(root, 'installer', 'bin', 'piluzero.js'))} chat
+  Write-Host ''
+  $cjk = Test-Cjk (Read-Screen)
+} while ($cjk -and $chatTries -lt 3)
+"chat-tries=$chatTries cjk=$cjk" | Set-Content (Join-Path ${q(work)} 'chat-tries.txt')
 Save-Shot 'cli-chat'
 `, 'utf8');
   // The chat lines come from a file; the CLI shows each line it reads after its prompt, as if typed.
@@ -310,6 +339,8 @@ Save-Shot 'cli-chat'
       log(`CLI run: ${ok ? 'tes nyata PASS' : 'tes nyata GAGAL'} · ${fs.existsSync(path.join(work, 'run-exit.txt')) ? fs.readFileSync(path.join(work, 'run-exit.txt'), 'utf8').trim() : 'run tidak selesai'}`);
       const errs = path.join(work, 'errors.txt');
       if (fs.existsSync(errs)) log('  error di console: ' + fs.readFileSync(errs, 'utf8').replace(/\s+/g, ' ').slice(0, 800));
+      const tries = path.join(work, 'chat-tries.txt');
+      if (fs.existsSync(tries)) log('  chat: ' + fs.readFileSync(tries, 'utf8').trim());
       for (const name of ['cli-doctor', 'cli-run', 'cli-chat']) {
         const png = path.join(work, name + '.png');
         const txt = path.join(work, name + '.txt');
@@ -319,6 +350,13 @@ Save-Shot 'cli-chat'
         if (bad.length) { log(`  ${name}: terlihat ${bad.join(', ')} — gambar tidak disimpan`); continue; }
         if (name === 'cli-run' && !ok) { log('  cli-run: agen tidak benar-benar memperbaiki bug — gambar tidak disimpan'); continue; }
         if (name === 'cli-chat' && !text.includes('● Sang Penjaga')) { log('  cli-chat: model tidak menjawab — gambar tidak disimpan'); continue; }
+        // A real reply that drifts into another script (seen in v1.1.3: Chinese words inside an Indonesian answer)
+        // is not what the README should show as a typical answer: retake instead.
+        if (name === 'cli-chat' && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text)) { log('  cli-chat: jawaban tercampur huruf Tionghoa/Jepang/Korea — gambar tidak disimpan, ambil ulang'); continue; }
+        // The picture itself must be a whole console window (PNG header: width and height at bytes 16-23).
+        const head = fs.readFileSync(png).subarray(0, 24);
+        const pw = head.length === 24 ? head.readUInt32BE(16) : 0, ph = head.length === 24 ? head.readUInt32BE(20) : 0;
+        if (pw < 600 || ph < 200) { log(`  ${name}: gambar ${pw}x${ph} bukan jendela console utuh — tidak disimpan`); continue; }
         fs.copyFileSync(png, path.join(outDir, name + '.png'));
         log(`  simpan docs/screenshots/${name}.png (${fs.statSync(png).size} byte)`);
       }

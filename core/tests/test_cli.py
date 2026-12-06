@@ -42,7 +42,7 @@ class CliTest(unittest.TestCase):
         r = self.cli('version')
         self.assertEqual(r.returncode, 0, r.stderr)
         from piluzero_core import __version__
-        self.assertTrue(r.stdout.startswith('PILUZERO Core ' + __version__ + ' '))
+        self.assertTrue(r.stdout.startswith('PILUSZERO Core ' + __version__ + ' '))
         r = self.cli('config', 'set', 'maxTokens', '8000')
         self.assertEqual(r.returncode, 0, r.stderr)
         with open(os.path.join(self.env['APPDATA'], 'PILUZERO', 'core-config.json'), encoding='utf-8') as f:

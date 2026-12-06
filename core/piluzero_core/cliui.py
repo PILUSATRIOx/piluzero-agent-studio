@@ -1,6 +1,6 @@
-"""How the PILUZERO CLI looks in a terminal, in the PILUZERO studio's own style.
+"""How the PILUSZERO CLI looks in a terminal, in the PILUSZERO studio's own style.
 
-The studio's colours (rust, gold, the guardian's neon eye), its "PILUZERO // ..." headers, a block logo for the
+The studio's colours (rust, gold, the guardian's neon eye), its "PILUSZERO // ..." headers, a block logo for the
 interactive session, the agent's live activity (each step and tool in plain words, paths relative to the work
 folder, a status line with a seconds counter while the model or a tool is busy) and the final answer in a panel.
 Indonesian or English: picked from Windows (UI language or regional format), or set with
@@ -27,7 +27,7 @@ from .protocol import CARD, LABELS
 LOCK = threading.RLock()
 _active = None  # the status line on screen: cleared before anything else is printed
 
-# ---------------------------------------------------------------- PILUZERO studio palette (24-bit colour)
+# ---------------------------------------------------------------- PILUSZERO studio palette (24-bit colour)
 RUST_RGB, GOLD_RGB, SHADOW_RGB = (210, 90, 56), (226, 172, 59), (150, 60, 35)
 RUST = '38;2;210;90;56'
 RUST_B = '1;' + RUST
@@ -52,6 +52,7 @@ _LETTERS = [
     ['██╗', '██║', '██║', '██║', '██║', '╚═╝'],                                           # I
     ['██╗     ', '██║     ', '██║     ', '██║     ', '███████╗', '╚══════╝'],              # L
     ['██╗   ██╗', '██║   ██║', '██║   ██║', '██║   ██║', '╚██████╔╝', ' ╚═════╝ '],       # U
+    ['███████╗', '██╔════╝', '███████╗', '╚════██║', '███████║', '╚══════╝'],              # S
     ['███████╗', '╚══███╔╝', '  ███╔╝ ', ' ███╔╝  ', '███████╗', '╚══════╝'],              # Z
     ['███████╗', '██╔════╝', '█████╗  ', '██╔══╝  ', '███████╗', '╚══════╝'],              # E
     ['██████╗ ', '██╔══██╗', '██████╔╝', '██╔══██╗', '██║  ██║', '╚═╝  ╚═╝'],              # R
@@ -112,7 +113,7 @@ _TOOL_NAMES = {
 }
 # What the agent reports while it works (shared with the desktop app, in Indonesian) in English.
 _DELTA_EN = {
-    'Merapikan format alat dari model…': 'Asking the model to rewrite its tool call as a PILUZERO tag…',
+    'Merapikan format alat dari model…': 'Asking the model to rewrite its tool call as a PILUSZERO tag…',
     'Meminta jawaban akhir dari model…': 'Asking the model for its final answer…',
     'Memverifikasi dengan data nyata dari komputer…': 'Verifying with real data from this computer…',
     'Agen baru menyebutkan rencananya — memintanya langsung mengerjakan…': 'The agent only announced its plan — asking it to do the work now…',
@@ -127,7 +128,7 @@ _CONTENT_EN = [
      '_The agent stopped: the same tools were called again and again without progress. Try a more specific instruction._'),
     (REASONING_ONLY, '_The model sent no final answer, only a reasoning trace. Send your message again or pick another '
                      'model/combo. If its reasoning is long, raise maxTokens (piluzero config set maxTokens 16384)._'),
-    (LEAK_SHOWN, '_The model sent a tool call in its own internal format (not a PILUZERO tag), so nothing ran. Send your '
+    (LEAK_SHOWN, '_The model sent a tool call in its own internal format (not a PILUSZERO tag), so nothing ran. Send your '
                  'message again, or pick another model/combo._'),
 ]
 _LIMIT_RE = re.compile('_Batas (\\d+) langkah alat tercapai\\. Kirim "lanjutkan" untuk meneruskan\\._')
@@ -476,17 +477,17 @@ class UI:
         e = self.e
         folder = home_short(cwd)
         if not self.err_tty:
-            self.err(f"PILUZERO {version} · model {model or t('not_set')} · mode {mode.upper()} · folder {folder}")
+            self.err(f"PILUSZERO {version} · model {model or t('not_set')} · mode {mode.upper()} · folder {folder}")
             return
         w = max(50, self.width() - 1)
-        if chat and w >= 66:
+        if chat and w >= len(LOGO[0]) + 4:  # 2-column indent + a margin, so the logo never wraps
             self.err('')
             for line in logo_lines(e):
                 self.err('  ' + line)
             self.err('  ' + e.parts([('●', EYE), (' ', ''), ('SANG PENJAGA', GOLD_B), ('  //  ', MUTED), (t('tagline'), MUTED)]))
             self.err('')
         inner = w - 2
-        title = [(' ', ''), ('●', EYE), (' ', ''), ('PILUZERO', RUST_B), (' // ', MUTED), ('SANG PENJAGA', GOLD_B), (' ', '')]
+        title = [(' ', ''), ('●', EYE), (' ', ''), ('PILUSZERO', RUST_B), (' // ', MUTED), ('SANG PENJAGA', GOLD_B), (' ', '')]
         ver = f' v{version} '
         fill = w - 4 - text_width(''.join(p for p, _ in title)) - len(ver)
         if fill < 1:

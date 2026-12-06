@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * PILUZERO — quick installer + CLI launcher (Windows).
+ * PILUSZERO — quick installer + CLI launcher (Windows).
  *
  *   npx piluzero                 install or update the desktop app (latest GitHub release, sha512-verified)
  *   npx piluzero --silent        same, without the installer window
  *   npx piluzero app             open the desktop app
- *   npx piluzero <command ...>   run the PILUZERO CLI: doctor, chat, run "...", undo, config, version
+ *   npx piluzero <command ...>   run the PILUSZERO CLI: doctor, chat, run "...", undo, config, version
  *
  * No dependencies. The installer comes only from the project's GitHub Releases and is checked against the
  * size and sha512 published in latest.yml (the same feed the app's auto-update uses) before it is run.
@@ -26,7 +26,7 @@ const FEED = (process.env.PILUZERO_RELEASES_URL || '').replace(/\/+$/, '');
 const SELF = require('../package.json');
 
 const say = (s) => process.stderr.write(s + '\n');
-const fail = (s) => { say('PILUZERO: ' + s); process.exit(1); };
+const fail = (s) => { say('PILUSZERO: ' + s); process.exit(1); };
 
 // ------------------------------------------------------------------ installed app
 function regValue(key, name) {
@@ -131,14 +131,14 @@ function download(url, dest, expect) {
 // ------------------------------------------------------------------ commands
 async function install(opts) {
   const base = FEED || `https://github.com/${REPO}/releases/latest/download`;
-  say('PILUZERO: memeriksa rilis terbaru di GitHub ...');
+  say('PILUSZERO: memeriksa rilis terbaru di GitHub ...');
   const feed = parseFeed(await getText(base + '/latest.yml'));
   const have = installed();
   if (have && have.version && !newer(feed.version, have.version) && !opts.force) {
-    say(`PILUZERO ${have.version} sudah versi terbaru (terpasang di ${have.dir}).`);
+    say(`PILUSZERO ${have.version} sudah versi terbaru (terpasang di ${have.dir}).`);
     return 0;
   }
-  say(have ? `PILUZERO: memperbarui ${have.version || '(versi lama)'} -> ${feed.version}` : `PILUZERO: memasang versi ${feed.version}`);
+  say(have ? `PILUSZERO: memperbarui ${have.version || '(versi lama)'} -> ${feed.version}` : `PILUSZERO: memasang versi ${feed.version}`);
   const dir = path.join(os.tmpdir(), 'piluzero-install');
   fs.mkdirSync(dir, { recursive: true });
   const dest = path.join(dir, feed.file);
@@ -146,7 +146,7 @@ async function install(opts) {
   const url = FEED ? `${FEED}/${encodeURIComponent(feed.file)}` : `https://github.com/${REPO}/releases/download/v${feed.version}/${encodeURIComponent(feed.file)}`;
   await download(url, dest, feed);
   say(`  terverifikasi: ukuran ${feed.size} byte + sha512 cocok dengan latest.yml`);
-  if (!opts.silent) say('  membuka jendela pemasang PILUZERO ...');
+  if (!opts.silent) say('  membuka jendela pemasang PILUSZERO ...');
   else if (have && have.scope === 'machine') say('  memasang tanpa jendela untuk semua pengguna (Windows akan meminta izin admin) ...');
   else say('  memasang tanpa jendela (hanya untuk pengguna ini) ...');
   const code = await new Promise((resolve) => {
@@ -157,10 +157,10 @@ async function install(opts) {
   fs.rmSync(dest, { force: true });
   const now = installed();
   if (code !== 0 || !now || (now.version && now.version !== feed.version)) {
-    say(`PILUZERO: pemasangan tidak selesai (kode keluar ${code}${now ? ', versi terpasang ' + (now.version || '?') : ''}).`);
+    say(`PILUSZERO: pemasangan tidak selesai (kode keluar ${code}${now ? ', versi terpasang ' + (now.version || '?') : ''}).`);
     return 1;
   }
-  say(`PILUZERO ${feed.version} terpasang di ${now.dir}`);
+  say(`PILUSZERO ${feed.version} terpasang di ${now.dir}`);
   say('  buka aplikasi : npx piluzero app');
   say('  cek model AI  : npx piluzero doctor');
   say('  agen di CLI   : npx piluzero run "rapikan folder Downloads"');
@@ -171,7 +171,7 @@ function openApp() {
   const have = installed();
   if (!have) fail('aplikasi belum terpasang. Jalankan: npx piluzero');
   spawn(path.join(have.dir, 'PILUZERO.exe'), [], { detached: true, stdio: 'ignore' }).unref();
-  say('PILUZERO dibuka.');
+  say('PILUSZERO dibuka.');
   return 0;
 }
 
@@ -190,7 +190,7 @@ function runCli(args) {
 function help() {
   const have = installed();
   process.stdout.write([
-    `piluzero ${SELF.version} — pemasang cepat + peluncur CLI PILUZERO (Windows)`,
+    `piluzero ${SELF.version} — pemasang cepat + peluncur CLI PILUSZERO (Windows)`,
     `aplikasi terpasang: ${have ? (have.version || '?') + '  ' + have.dir : 'belum'}`,
     '',
     '  npx piluzero                 pasang / perbarui aplikasi desktop (rilis GitHub terbaru, sha512 diverifikasi)',
@@ -209,7 +209,7 @@ function help() {
 }
 
 async function main(argv) {
-  if (process.platform !== 'win32') fail('saat ini PILUZERO hanya tersedia untuk Windows.');
+  if (process.platform !== 'win32') fail('saat ini PILUSZERO hanya tersedia untuk Windows.');
   const flags = new Set(argv.filter((a) => /^--(silent|force)$/.test(a)));
   const rest = argv.filter((a) => !flags.has(a));
   const cmd = rest[0] || '';

@@ -42,9 +42,9 @@ function buildStub(dir) {
   return r.status === 0 && fs.existsSync(exe) ? exe : null;
 }
 
-const real = Buffer.from('MZ bukan installer asli — uji PILUZERO');
+const real = Buffer.from('MZ bukan installer asli — uji PILUSZERO');
 const served = { yml: '', body: real, hits: [] };
-const yml = (version, sha, size) => `version: ${version}\nfiles:\n  - url: PILUZERO-Setup-${version}.exe\n    sha512: ${sha}\n    size: ${size}\npath: PILUZERO-Setup-${version}.exe\nsha512: ${sha}\nreleaseDate: '2026-12-06T00:00:00.000Z'\n`;
+const yml = (version, sha, size) => `version: ${version}\nfiles:\n  - url: PILUSZERO-Setup-${version}.exe\n    sha512: ${sha}\n    size: ${size}\npath: PILUSZERO-Setup-${version}.exe\nsha512: ${sha}\nreleaseDate: '2026-12-06T00:00:00.000Z'\n`;
 const srv = http.createServer((req, res) => {
   served.hits.push(req.url);
   if (req.url.endsWith('/latest.yml')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return res.end(served.yml); }
@@ -55,7 +55,7 @@ const srv = http.createServer((req, res) => {
 srv.listen(0, '127.0.0.1', async () => {
   const feed = `http://127.0.0.1:${srv.address().port}/rel`;
   const env = { ...process.env, PILUZERO_RELEASES_URL: feed, PILUZERO_SILENT: '1' };
-  const tmpExe = (v) => path.join(os.tmpdir(), 'piluzero-install', `PILUZERO-Setup-${v}.exe`);
+  const tmpExe = (v) => path.join(os.tmpdir(), 'piluzero-install', `PILUSZERO-Setup-${v}.exe`);
   // Async: the feed server runs in this process, so the event loop must stay free while a child runs.
   const run = (exe, args, extraEnv) => new Promise((resolve) => {
     const p = spawn(exe, args, { env: { ...env, ...(extraEnv || {}) } });

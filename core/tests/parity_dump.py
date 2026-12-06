@@ -37,6 +37,14 @@ def run(case):
         return agent.claims_success(a[0])
     if fn == 'intent':
         return agent.announces_intent(a[0])
+    if fn == 'writeClaim':
+        return agent.claims_write(a[0])
+    if fn == 'askWrite':
+        return agent.asks_write(a[0])
+    if fn == 'fileWork':
+        return agent.file_work(a[0])
+    if fn == 'writeDenied':
+        return agent.write_denied(a[0])
     if fn == 'cmdKey':
         return agent.cmd_key(a[0])
     if fn == 'failedLine':
@@ -48,7 +56,8 @@ def run(case):
         return {'NUDGE_MARK': agent.NUDGE_MARK, 'RESULT_MARK': agent.RESULT_MARK, 'NO_TOOL': agent.NO_TOOL,
                 'LEAK_NUDGE': agent.LEAK_NUDGE, 'LEAK_SHOWN': agent.LEAK_SHOWN,
                 'CLAIM_NUDGE': agent.claim_nudge(a[0] if a else []), 'EMPTY_NUDGE': agent.EMPTY_NUDGE,
-                'REASONING_ONLY': agent.REASONING_ONLY, 'INTENT_NUDGE': agent.INTENT_NUDGE, 'INTENT_MAX': agent.INTENT_MAX}
+                'REASONING_ONLY': agent.REASONING_ONLY, 'INTENT_NUDGE': agent.INTENT_NUDGE, 'INTENT_MAX': agent.INTENT_MAX,
+                'WRITE_NUDGE': agent.WRITE_NUDGE, 'WRITE_WARN': agent.WRITE_WARN}
     if fn == 'transient':
         return agent.TRANSIENT_RE.search(a[0]) is not None
     if fn == 'thinkBlocks':

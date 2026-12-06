@@ -1,7 +1,7 @@
 {
   "name": "piluzero",
-  "version": "1.0.0",
-  "description": "Pasang / perbarui PILUZERO — Sang Penjaga Agent Studio (agen AI otonom desktop untuk Windows) dan jalankan CLI piluzero dari terminal.",
+  "version": "1.0.1",
+  "description": "Pasang / perbarui PILUSZERO — Sang Penjaga Agent Studio (agen AI otonom desktop untuk Windows) dan jalankan CLI piluzero dari terminal.",
   "bin": {
     "piluzero": "bin/piluzero.js"
   },

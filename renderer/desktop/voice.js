@@ -2,7 +2,7 @@
  * Real voice dictation for the desktop app.
  *
  * Chromium's Web Speech recognition needs Google's private speech service, which Electron does not have:
- * in the desktop app it always fails. Instead PILUZERO records the microphone itself and sends the audio
+ * in the desktop app it always fails. Instead PILUSZERO records the microphone itself and sends the audio
  * to the AI server the user really connected:
  *   1. a speech-to-text model on the provider's OpenAI-compatible /audio/transcriptions route
  *      (Whisper on 9Router, LM Studio, OpenAI, Groq ...), else

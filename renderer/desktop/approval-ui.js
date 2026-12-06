@@ -1,5 +1,5 @@
 /**
- * PILUZERO in-app approval cards (Antigravity-style).
+ * PILUSZERO in-app approval cards (Antigravity-style).
  *
  * When the agent wants to run a command, write / edit / delete a file or open an app in
  * Tanya / Auto mode, the main process asks here instead of popping a native Windows dialog.
@@ -177,9 +177,9 @@
       const meta = KIND[req.kind] || KIND.cmd;
       const what = req.command || req.path || req.target || req.detail || '';
       const body = `${meta.label}: ${String(what).slice(0, 120)}\nAgen berhenti sampai Anda memilih Izinkan atau Tolak.`;
-      const note = new Notification('PILUZERO — menunggu persetujuan', { body, silent: false, requireInteraction: true });
+      const note = new Notification('PILUSZERO — menunggu persetujuan', { body, silent: false, requireInteraction: true });
       note.onclick = () => { try { window.focus(); const b = dock && dock.querySelector('[data-pz-decide="allow"]'); if (b) b.focus(); } catch (_) {} };
-      window.pzLastApprovalNotification = { title: 'PILUZERO — menunggu persetujuan', body };
+      window.pzLastApprovalNotification = { title: 'PILUSZERO — menunggu persetujuan', body };
     } catch (_) {}
   }
 

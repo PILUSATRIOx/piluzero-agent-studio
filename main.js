@@ -1,5 +1,5 @@
 /**
- * PILUZERO — Sang Penjaga Agent Studio (Powered by Pilusatrio)
+ * PILUSZERO — Sang Penjaga Agent Studio (Powered by Pilusatrio)
  * Electron main process.
  */
 const { app, BrowserWindow, protocol, net, session, shell, Menu, nativeImage, screen } = require('electron');
@@ -185,7 +185,7 @@ function createWindow() {
     minWidth: ib.minWidth,
     minHeight: ib.minHeight,
     show: false,
-    title: 'PILUZERO — Sang Penjaga Agent Studio',
+    title: 'PILUSZERO — Sang Penjaga Agent Studio',
     backgroundColor: '#F4ECE0',
     icon: nativeImage.createFromPath(ICON_PATH),
     autoHideMenuBar: true,

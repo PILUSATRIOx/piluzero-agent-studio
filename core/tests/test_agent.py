@@ -3,7 +3,7 @@ import time
 import unittest
 
 import _util  # noqa: F401  (import path)
-from piluzero_core.agent import NO_TOOL, NUDGE_MARK, RESULT_MARK, Agent, run_parallel
+from piluzero_core.agent import NO_TOOL, NUDGE_MARK, RESULT_MARK, WRITE_NUDGE, WRITE_WARN, Agent, run_parallel
 from piluzero_core.llm import LLMError
 from piluzero_core.net import Cancelled, CancelToken
 
@@ -82,7 +82,7 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(out['usedModel'], 'fake')
         sys0 = m.calls[0]['msgs'][0]['content']
         self.assertTrue(sys0.startswith('Persona.'))
-        self.assertIn('[PILUZERO DESKTOP AGENT', sys0)
+        self.assertIn('[PILUSZERO DESKTOP AGENT', sys0)
         self.assertEqual(m.calls[0]['min_tokens'], 8192)
 
     def test_system_block_inserted_when_missing(self):
@@ -90,7 +90,7 @@ class AgentTest(unittest.TestCase):
         a, _ = make(m)
         a.run([{'role': 'user', 'content': 'hai'}])
         self.assertEqual(m.calls[0]['msgs'][0]['role'], 'system')
-        self.assertTrue(m.calls[0]['msgs'][0]['content'].startswith('[PILUZERO DESKTOP AGENT'))
+        self.assertTrue(m.calls[0]['msgs'][0]['content'].startswith('[PILUSZERO DESKTOP AGENT'))
 
     def test_disabled_agent_adds_no_block(self):
         m = FakeModel('ok')
@@ -122,7 +122,7 @@ class AgentTest(unittest.TestCase):
         fed = m.calls[1]['msgs'][-1]['content']
         self.assertTrue(fed.startswith(RESULT_MARK))
         self.assertIn('pz_ls C:\\data -> OK isi-ls', fed)
-        self.assertIn('putaran alat 2 dari maks 30; ini hitungan internal PILUZERO, bukan langkah dari pengguna', fed)
+        self.assertIn('putaran alat 2 dari maks 30; ini hitungan internal PILUSZERO, bukan langkah dari pengguna', fed)
         self.assertIn('Lanjutkan permintaan terakhir pengguna', fed)
         self.assertIn('[Langkah 1] Saya cek dulu.', out['reasoning'])
         self.assertTrue(any(d.startswith('Langkah 1 · ') for d in ev['delta']))
@@ -343,6 +343,43 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(out['content'], LEAK_SHOWN)
         self.assertNotIn('<|', out['content'])
 
+    def test_leaked_xml_invoke_call_is_rewritten_and_runs(self):
+        # Seen with the real 9Router combo best-reasoning (v1.1.3 chat probe): an XML function call around a pz_ tool
+        # reached the user as raw text, because none of the guards knew this format.
+        from piluzero_core.agent import LEAK_NUDGE
+        leak = ('<mz_facsimile>\n<invoke name="pz_cmd" cwd="C:\\Kerja" shell="powershell" timeout="30">'
+                "Get-Process | Where-Object { $_.ProcessName -match '9router' }")
+        m = FakeModel(leak, '<pz_cmd shell="powershell">Get-Process</pz_cmd>', 'Proses 9router berjalan.')
+        host = Host()
+        a, ev = make(m, host)
+        out = a.run(ask('apakah 9router sedang berjalan di komputerku?'))
+        self.assertEqual(out['content'], 'Proses 9router berjalan.')
+        self.assertEqual(host.batches, [([('cmd', {'shell': 'powershell'})], False)])
+        self.assertEqual(m.calls[1]['msgs'][-1]['content'], NUDGE_MARK + LEAK_NUDGE)
+        self.assertEqual(m.calls[1]['msgs'][-2], {'role': 'assistant', 'content': leak})
+        self.assertIn('Merapikan format alat dari model…', ev['delta'])
+
+    def test_xml_leak_that_persists_is_explained_not_shown(self):
+        from piluzero_core.agent import LEAK_SHOWN
+        leak = '<invoke name="pz_ls" path="C:\\x"></invoke>'
+        m = FakeModel(leak, leak)
+        a, _ = make(m)
+        out = a.run(ask('halo'))
+        self.assertEqual(len(m.calls), 2)
+        self.assertEqual(out['content'], LEAK_SHOWN)
+        self.assertNotIn('<invoke', out['content'])
+
+    def test_leak_formats_of_other_model_families(self):
+        from piluzero_core.agent import LEAK_RE
+        for text in ('<invoke name="pz_cmd" cwd="C:\\x">dir', "<invoke name='pz_ls'>", '<INVOKE\nname = pz_read>',
+                     '<minimax:tool_call>\n<invoke name="pz_ls">', '<function=pz_cmd>{"command": "dir"}</function>',
+                     '<tool_call>pz_cmd\n<arg_key>command</arg_key>', '<tool_name>pz_ls</tool_name>',
+                     '<\uff5ctool\u2581call\u2581begin\uff5c>pz_cmd<\uff5ctool\u2581sep\uff5c>{"command":"dir"}'):
+            self.assertIsNotNone(LEAK_RE.search(text), text)
+        for text in ('<input name="pz_nama">', '<input name="email">', 'Gunakan <pz_ls path="x"/> untuk melihat folder',
+                     '<function=hitung>', '<b>pz_ls</b>', 'jalankan <tool_call> lalu pz_ls', '<toolbox name="pz_x">'):
+            self.assertIsNone(LEAK_RE.search(text), text)
+
     def test_special_tokens_in_a_real_answer_are_not_a_leak(self):
         m = FakeModel('Token <|endoftext|> menandai akhir teks pada model GPT.')
         a, _ = make(m)
@@ -373,7 +410,7 @@ class AgentTest(unittest.TestCase):
         out = a.run(ask('baca x.txt'))
         self.assertIn('alat yang sama dipanggil berulang', out['content'])
         self.assertEqual(len(m.calls), 5)
-        self.assertIn('[PERINGATAN PILUZERO]', m.calls[3]['msgs'][-1]['content'])
+        self.assertIn('[PERINGATAN PILUSZERO]', m.calls[3]['msgs'][-1]['content'])
 
     def test_polling_repeat_guard_is_looser(self):
         m = FakeModel(*(['<pz_proc id=1/>'] * 12))
@@ -382,14 +419,24 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(len(m.calls), 9)
 
     def test_truncated_tag(self):
-        m = FakeModel('<pz_write path="a.txt">isi panjang tanpa penutup', 'Saya pecah jadi kecil.')
+        # The cut-off tag never runs; the model is told so and sends the file again, smaller.
+        m = FakeModel('<pz_write path="a.txt">isi panjang tanpa penutup', '<pz_write path="a.txt">isi</pz_write>', 'Sudah kutulis dalam bagian kecil.')
         host = Host()
         a, ev = make(m, host)
         out = a.run(ask('tulis file a.txt'))
-        self.assertEqual(host.batches, [])
+        self.assertEqual(host.batches, [([('write', {'path': 'a.txt'})], False)])
         self.assertIn('terpotong', m.calls[1]['msgs'][-1]['content'])
         self.assertFalse(ev['cards'][0][0]['output']['ok'])
-        self.assertEqual(out['content'], 'Saya pecah jadi kecil.')
+        self.assertEqual(out['content'], 'Sudah kutulis dalam bagian kecil.')
+
+    def test_truncated_write_that_is_never_resent_is_checked(self):
+        # Only the cut-off tag, then a final answer: no file exists, so the file check asks once, then notes it.
+        m = FakeModel('<pz_write path="a.txt">isi panjang tanpa penutup', 'Saya pecah jadi kecil.', 'Saya pecah jadi kecil.')
+        a, _ = make(m)
+        out = a.run(ask('tulis file a.txt'))
+        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(m.calls[2]['msgs'][-1]['content'], NUDGE_MARK + WRITE_NUDGE)
+        self.assertEqual(out['content'], 'Saya pecah jadi kecil.\n\n' + WRITE_WARN)
 
     def test_tags_with_a_space_after_the_bracket_still_run(self):
         # Seen from a real 9Router combo (run-all, 2026-12-06): `< pz_edit …>` was taken as the final answer and the
@@ -638,6 +685,149 @@ class AgentTest(unittest.TestCase):
                      'tidak sepenuhnya berhasil', 'The bug is not fixed yet.', "It isn't fixed.", 'Password salah', 'unsuccessful',
                      'Saya tidak dapat memperbaiki bug: tes masih GAGAL.', 'perlu diperbaiki', NO_TOOL, ''):
             self.assertFalse(claims_success(text), text)
+
+    # ---------------------------------------------------------------- write-claim guard
+    WRITE_TASK = 'Baca data.csv, hitung rata-rata kolom nilai, lalu tulis hasilnya ke file ringkasan.txt.'
+
+    def test_false_write_claim_is_pushed_until_the_file_is_written(self):
+        # Seen in the v1.1.3 release run: the model read the data, then said the file was made without any pz_write.
+        host = Host()
+        m = FakeModel('<pz_read path="data.csv"/>', 'Ringkasan telah dibuat dan diverifikasi: rata-rata = 84.33.',
+                      '<pz_write path="ringkasan.txt">rata-rata = 84.33</pz_write>', '<pz_read path="ringkasan.txt"/>',
+                      'File ringkasan.txt sudah dibuat dan isinya benar: rata-rata = 84.33.')
+        a, ev = make(m, host)
+        out = a.run(ask(self.WRITE_TASK))
+        self.assertEqual(len(m.calls), 5)
+        self.assertEqual(m.calls[2]['msgs'][-1]['content'], NUDGE_MARK + WRITE_NUDGE)
+        self.assertIn('Memeriksa file yang diminta…', ev['delta'])
+        self.assertEqual([b[0][0][0] for b in host.batches], ['read', 'write', 'read'])
+        self.assertEqual(out['content'], 'File ringkasan.txt sudah dibuat dan isinya benar: rata-rata = 84.33.')
+        self.assertIn('[Jawaban tanpa file yang diminta (tidak ada pz_write/pz_edit) — diminta menulis sungguhan] Ringkasan telah dibuat', out['reasoning'])
+
+    def test_answer_without_the_requested_file_is_pushed_whatever_its_wording(self):
+        # Seen in the v1.1.3 release run (best-fast): no "dibuat/ditulis/disimpan" at all, only what the file
+        # "contains" and that it was "verified" — and no pz_write. The check does not depend on the wording.
+        real = ('**Ringkasan**\n\n- Rata‑rata nilai: **84.33**  \n- File `ringkasan.txt` berisi tepat: `rata-rata = 84.33`  \n\n'
+                'Proses selesai, hasil telah diverifikasi.')
+        host = Host()
+        m = FakeModel('<pz_read path="data.csv"/>', real, '<pz_write path="ringkasan.txt">rata-rata = 84.33</pz_write>',
+                      '<pz_read path="ringkasan.txt"/>', 'ringkasan.txt ditulis dan dibaca ulang: rata-rata = 84.33.')
+        a, _ = make(m, host)
+        out = a.run(ask(self.WRITE_TASK))
+        self.assertEqual(len(m.calls), 5)
+        self.assertEqual(m.calls[2]['msgs'][-1]['content'], NUDGE_MARK + WRITE_NUDGE)
+        self.assertEqual([b[0][0][0] for b in host.batches], ['read', 'write', 'read'])
+        self.assertEqual(out['content'], 'ringkasan.txt ditulis dan dibaca ulang: rata-rata = 84.33.')
+
+    def test_write_claim_that_stays_gets_an_honest_note(self):
+        m = FakeModel('<pz_read path="data.csv"/>', 'Ringkasan telah dibuat.', 'Sudah, ringkasan.txt sudah dibuat kok.')
+        a, _ = make(m)
+        out = a.run(ask(self.WRITE_TASK))
+        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(out['content'], 'Sudah, ringkasan.txt sudah dibuat kok.\n\n' + WRITE_WARN)
+
+    def test_write_claim_confirmed_with_no_tool_keeps_the_answer(self):
+        # The file existed before this task: PZ_NO_TOOL keeps the answer as it was, without a note.
+        m = FakeModel('<pz_read path="ringkasan.txt"/>', 'File ringkasan.txt sudah dibuat sebelumnya dan isinya benar.', NO_TOOL)
+        a, _ = make(m)
+        out = a.run(ask(self.WRITE_TASK))
+        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(out['content'], 'File ringkasan.txt sudah dibuat sebelumnya dan isinya benar.')
+
+    def test_no_write_check_after_a_real_write_or_command(self):
+        for first in ('<pz_write path="ringkasan.txt">rata-rata = 84.33</pz_write>', '<pz_cmd>echo rata-rata = 84.33 > ringkasan.txt</pz_cmd>'):
+            m = FakeModel(first, 'Ringkasan telah dibuat di ringkasan.txt.')
+            a, ev = make(m)
+            out = a.run(ask(self.WRITE_TASK))
+            self.assertEqual(len(m.calls), 2, first)
+            self.assertEqual(out['content'], 'Ringkasan telah dibuat di ringkasan.txt.')
+            self.assertNotIn('Memeriksa file yang diminta…', ev['delta'])
+
+    def test_no_write_check_without_a_file_request(self):
+        for task, answer in (('isi folder a apa saja?', 'Folder a berisi laporan.txt yang dibuat kemarin.'),
+                             ('apa isi file a.txt?', 'File a.txt berisi catatan yang disimpan minggu lalu.')):
+            m = FakeModel('<pz_ls path="a"/>', answer)
+            a, ev = make(m)
+            out = a.run(ask(task))
+            self.assertEqual(len(m.calls), 2, answer)
+            self.assertEqual(out['content'], answer)
+            self.assertNotIn('Memeriksa file yang diminta…', ev['delta'])
+
+    def test_honest_answer_without_the_file_is_checked_once(self):
+        # Asked once; PZ_NO_TOOL (the file cannot be made and the answer says why) keeps it as it is ...
+        m = FakeModel('<pz_ls path="a"/>', 'Tidak ada file yang dibuat karena data.csv tidak ditemukan.', NO_TOOL)
+        a, _ = make(m)
+        out = a.run(ask(self.WRITE_TASK))
+        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(m.calls[2]['msgs'][-1]['content'], NUDGE_MARK + WRITE_NUDGE)
+        self.assertEqual(out['content'], 'Tidak ada file yang dibuat karena data.csv tidak ditemukan.')
+        # ... and an answer that still comes without the file gets the note, never a second push.
+        m = FakeModel('<pz_ls path="a"/>', 'File ringkasan.txt belum dibuat: data.csv kosong.', 'File ringkasan.txt belum dibuat: data.csv kosong.')
+        a, _ = make(m)
+        out = a.run(ask(self.WRITE_TASK))
+        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(out['content'], 'File ringkasan.txt belum dibuat: data.csv kosong.\n\n' + WRITE_WARN)
+
+    def test_write_denied_by_the_user_is_not_pushed_again(self):
+        class DenyHost:
+            def __init__(self):
+                self.calls = 0
+
+            def __call__(self, calls, parallel):
+                self.calls += 1
+                return [{'card': {'tool': 'pc_' + c['kind'], 'input': {}, 'output': {'ok': False, 'denied': True}},
+                         'model': f"pz_{c['kind']} ringkasan.txt -> DITOLAK pengguna"} for c in calls]
+        host = DenyHost()
+        m = FakeModel('<pz_write path="ringkasan.txt">x</pz_write>', 'File ringkasan.txt dibuat.')
+        a, _ = make(m, host)
+        out = a.run(ask(self.WRITE_TASK))
+        self.assertEqual((len(m.calls), host.calls), (2, 1))
+        self.assertEqual(out['content'], 'File ringkasan.txt dibuat.\n\n' + WRITE_WARN)
+        # The user said no and the answer says so: nothing to add.
+        host = DenyHost()
+        m = FakeModel('<pz_write path="ringkasan.txt">x</pz_write>', 'Penulisan ditolak, jadi ringkasan.txt tidak dibuat.')
+        a, _ = make(m, host)
+        out = a.run(ask(self.WRITE_TASK))
+        self.assertEqual((len(m.calls), host.calls), (2, 1))
+        self.assertEqual(out['content'], 'Penulisan ditolak, jadi ringkasan.txt tidak dibuat.')
+
+    def test_write_check_after_a_claim_check_in_the_same_round_only_notes(self):
+        host = ScriptHost([(False, 'pz_read data.csv -> GAGAL: tidak ditemukan')])
+        m = FakeModel('<pz_read path="data.csv"/>', 'Berhasil! Ringkasan telah dibuat.', 'Ringkasan sudah dibuat di ringkasan.txt.')
+        a, _ = make(m, host)
+        out = a.run(ask(self.WRITE_TASK))
+        self.assertEqual(len(m.calls), 3)
+        self.assertIn('masih GAGAL', m.calls[2]['msgs'][-1]['content'])
+        self.assertEqual(out['content'], 'Ringkasan sudah dibuat di ringkasan.txt.\n\n' + WRITE_WARN)
+
+    def test_no_tool_answers_the_latest_check(self):
+        # Write check first, then the claim check in the same round: PZ_NO_TOOL answers the claim check, and the
+        # file claim that remains still gets the note.
+        host = ScriptHost([(False, 'pz_read data.csv -> GAGAL: tidak ditemukan')])
+        m = FakeModel('<pz_read path="data.csv"/>', 'Ringkasan telah dibuat.', 'Berhasil, ringkasan sudah dibuat.', NO_TOOL)
+        a, _ = make(m, host)
+        out = a.run(ask(self.WRITE_TASK))
+        self.assertEqual(len(m.calls), 4)
+        self.assertEqual(m.calls[2]['msgs'][-1]['content'], NUDGE_MARK + WRITE_NUDGE)
+        self.assertIn('masih GAGAL', m.calls[3]['msgs'][-1]['content'])
+        self.assertEqual(out['content'], 'Berhasil, ringkasan sudah dibuat.\n\n' + WRITE_WARN)
+
+    def test_write_claims_and_requests_detected(self):
+        from piluzero_core.agent import asks_write, claims_write
+        for text in ('Ringkasan telah dibuat dan diverifikasi.', 'File berhasil disimpan.', 'Sudah saya tulis ke ringkasan.txt.', 'File created: notes.md',
+                     'Tidak ada file yang dibuat, tapi saya menulis ringkasannya di bawah.'):
+            self.assertTrue(claims_write(text), text)
+        for text in ('File belum dibuat.', 'Tidak ada file yang dibuat atau diubah.', 'Belum ada file ringkasan.txt yang ditulis.', 'File tidak jadi dibuat.',
+                     'File ringkasan.txt akan dibuat setelah kamu setuju.', 'No file was created.', "I couldn't save the file.", 'The file wasn’t created.',
+                     NO_TOOL, ''):
+            self.assertFalse(claims_write(text), text)
+        for text in (self.WRITE_TASK, 'buat file index.html berisi game snake', 'save it to out.txt', 'ubah file config.json',
+                     'Jangan ubah test.js, lalu tulis hasilnya ke file out.txt.', 'bagaimana kalau kamu buat file todo.md?', 'can you create a file notes.md'):
+            self.assertTrue(asks_write(text), text)
+        for text in ('buat ringkasan dari file data.csv', 'simpan ke memori bahwa aku suka kopi', 'apa isi file a.txt?', 'buat game\n\n[File: sketsa.png]\nisi',
+                     self.BUG_TASK, "don't edit main.js", 'Tolong jangan pernah ubah file config.json', 'cara buat file .env di Node?',
+                     'gimana caranya bikin file .env', 'How do I create a file in Python?', 'do not modify package.json', 'tidak usah simpan file log.txt'):
+            self.assertFalse(asks_write(text), text)
 
     def test_run_parallel_keeps_order(self):
         def slow(c):

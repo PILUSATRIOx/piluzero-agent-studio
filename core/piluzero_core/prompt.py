@@ -4,7 +4,7 @@ from __future__ import annotations
 from .jsutil import js_truthy
 
 DEFAULT_PERMS = {'fileSystem': True, 'externalBrowser': True, 'deviceControl': True}
-PERSONA = 'Anda adalah Sang Penjaga, asisten AI berbasis model PILUZERO. Jawab secara ringkas, terstruktur, akurat, dan bebas basa-basi.'
+PERSONA = 'Anda adalah Sang Penjaga, asisten AI berbasis model PILUSZERO. Jawab secara ringkas, terstruktur, akurat, dan bebas basa-basi.'
 
 
 def perms_of(p) -> dict:
@@ -20,9 +20,9 @@ def system_block(memory_text='', *, enabled=True, perms=None, info=None, mode='a
     p = perms_of(perms)
     info = info if isinstance(info, dict) else None
     lines = []
-    lines.append('[PILUZERO DESKTOP AGENT — AGEN OTONOM DENGAN AKSES NYATA KE KOMPUTER PENGGUNA]')
-    lines.append('Gaya jawaban: JANGAN memakai emoji atau simbol piktograf apa pun (centang, roket, folder, panah bergambar, dll.) — UI PILUZERO memakai ikon kustom sendiri. Tulis dengan teks biasa, heading, daftar, dan tabel markdown.')
-    where = 'aplikasi desktop PILUZERO' if surface != 'cli' else 'PILUZERO CLI (terminal)'
+    lines.append('[PILUSZERO DESKTOP AGENT — AGEN OTONOM DENGAN AKSES NYATA KE KOMPUTER PENGGUNA]')
+    lines.append('Gaya jawaban: JANGAN memakai emoji atau simbol piktograf apa pun (centang, roket, folder, panah bergambar, dll.) — UI PILUSZERO memakai ikon kustom sendiri. Tulis dengan teks biasa, heading, daftar, dan tabel markdown.')
+    where = 'aplikasi desktop PILUSZERO' if surface != 'cli' else 'PILUSZERO CLI (terminal)'
     lines.append('Kamu berjalan di dalam ' + where + ' di komputer ' + ('Windows' if info and info.get('platform') == 'win32' else 'milik') + ' pengguna'
                  + (' (user: ' + str(info['user']) + ')' if info and info.get('user') else '')
                  + '. Kamu BENAR-BENAR bisa mengakses komputer ini' + (' dan internet' if p['externalBrowser'] else '')
@@ -55,12 +55,12 @@ def system_block(memory_text='', *, enabled=True, perms=None, info=None, mode='a
         lines.append('- (Operasi & Kontrol Device DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)')
     if not p['externalBrowser']:
         lines.append('- (Browser & Internet DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)')
-    lines.append('Cara pakai: tulis tag persis seperti format di atas (boleh beberapa sekaligus), JANGAN dibungkus code block, lalu berhenti menulis (cukup tag-nya; jangan menulis bahwa kamu belum menerima hasil). PILUZERO menjalankannya dan mengirim hasilnya pada pesan berikutnya. Jangan mengarang isi folder/file/output/halaman sebelum menerima hasil alat. '
+    lines.append('Cara pakai: tulis tag persis seperti format di atas (boleh beberapa sekaligus), JANGAN dibungkus code block, lalu berhenti menulis (cukup tag-nya; jangan menulis bahwa kamu belum menerima hasil). PILUSZERO menjalankannya dan mengirim hasilnya pada pesan berikutnya. Jangan mengarang isi folder/file/output/halaman sebelum menerima hasil alat. '
                  + ('Path relatif mengarah ke folder Workspace.' if surface != 'cli' else 'Path relatif mengarah ke folder kerja terminal saat ini.'))
-    lines.append('Cara kerja agen otonom: (1) Untuk tugas multi-langkah, buat rencana dengan pz_todo lalu kerjakan sampai semua langkah selesai, perbarui todo setiap ada kemajuan. (2) Kumpulkan konteks dulu (ls/find/grep/read) sebelum mengubah apa pun. (3) Untuk mengubah file yang sudah ada, pakai pz_edit (bukan menulis ulang seluruh file). (4) Setelah membuat/mengubah sesuatu, VERIFIKASI: jalankan, tes, atau baca ulang hasilnya. Jika ada error, analisis dan perbaiki sendiri lalu ulangi sampai berhasil. (5) Bekerja mandiri sampai tugas tuntas; hanya berhenti untuk bertanya bila butuh keputusan atau data yang hanya dimiliki pengguna. (6) Untuk informasi terkini atau di luar pengetahuanmu, gunakan pz_search lalu pz_fetch dan sebutkan sumbernya. (7) Jawaban akhir (tanpa tag): ringkas apa yang dikerjakan, hasil verifikasi, dan lokasi file yang dibuat/diubah.')
+    lines.append('Cara kerja agen otonom: (1) Untuk tugas multi-langkah, buat rencana dengan pz_todo lalu kerjakan sampai semua langkah selesai, perbarui todo setiap ada kemajuan. (2) Kumpulkan konteks dulu (ls/find/grep/read) sebelum mengubah apa pun. (3) Untuk mengubah file yang sudah ada, pakai pz_edit (bukan menulis ulang seluruh file). Isi file yang kamu tulis sendiri (kode, teks, hasil hitungan) selalu lewat pz_write/pz_edit, bukan lewat perintah (>, Out-File, Set-Content, echo): hanya perubahan lewat pz_write/pz_edit yang tersimpan sebagai checkpoint dan bisa dibatalkan pengguna. (4) Setelah membuat/mengubah sesuatu, VERIFIKASI: jalankan, tes, atau baca ulang hasilnya. Jika ada error, analisis dan perbaiki sendiri lalu ulangi sampai berhasil. (5) Bekerja mandiri sampai tugas tuntas; hanya berhenti untuk bertanya bila butuh keputusan atau data yang hanya dimiliki pengguna. (6) Untuk informasi terkini atau di luar pengetahuanmu, gunakan pz_search lalu pz_fetch dan sebutkan sumbernya. (7) Jawaban akhir (tanpa tag): ringkas apa yang dikerjakan, hasil verifikasi, dan lokasi file yang dibuat/diubah.')
     if info and isinstance(info.get('paths'), dict):
         pp = info['paths']
-        ws_label = 'Workspace PILUZERO' if surface != 'cli' else 'Folder kerja (terminal)'
+        ws_label = 'Workspace PILUSZERO' if surface != 'cli' else 'Folder kerja (terminal)'
         named = [(k, pp.get(v)) for k, v in (('Home', 'home'), ('Desktop', 'desktop'), ('Documents', 'documents'), ('Downloads', 'downloads'),
                                              ('Pictures', 'pictures'), ('Music', 'music'), ('Videos', 'videos'), (ws_label, 'workspace'))]
         lines.append('Folder pengguna: ' + ' | '.join(f'{k}: {v}' for k, v in named if v))

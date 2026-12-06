@@ -1,5 +1,5 @@
 /**
- * Real-app monitor fit: launches PILUZERO on simulated monitors (PILUZERO_WORKAREA, E2E hook) and
+ * Real-app monitor fit: launches PILUSZERO on simulated monitors (PILUZERO_WORKAREA, E2E hook) and
  * on the real display, then checks the WINDOW (fully on screen, auto zoom, an oversized restored
  * window is pulled back) and the PAGE (whole composer incl. toolbar + send button, every sidebar
  * control incl. the profile card, header, expanded Artifact panel) — nothing clipped.
@@ -88,7 +88,7 @@ const pageCheck = () => {
     await win.waitForTimeout(500);
     report('jendela lama 1480x920 di-restore', await geo(), await win.evaluate(pageCheck));
     // Artifact panel with a real artifact, expanded; then Params on top.
-    await win.evaluate(() => { const t = getActiveThread(); t.messages.push({ id: 'mf1', role: 'assistant', ts: Date.now(), model: 'mock', content: '```html\n<!DOCTYPE html><html><body style="margin:0;background:#111;color:#eee;font:16px sans-serif"><h1>PILUZERO MOTION</h1><canvas width="900" height="500"></canvas></body></html>\n```' }); renderChat(); });
+    await win.evaluate(() => { const t = getActiveThread(); t.messages.push({ id: 'mf1', role: 'assistant', ts: Date.now(), model: 'mock', content: '```html\n<!DOCTYPE html><html><body style="margin:0;background:#111;color:#eee;font:16px sans-serif"><h1>PILUSZERO MOTION</h1><canvas width="900" height="500"></canvas></body></html>\n```' }); renderChat(); });
     await win.click('#toggle-artifact-btn').catch(() => {}); await win.waitForTimeout(300);
     report('panel Artifact', null, await win.evaluate(pageCheck));
     await win.click('#expand-artifact-btn').catch(() => {}); await win.waitForTimeout(300);

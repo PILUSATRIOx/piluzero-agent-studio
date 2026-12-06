@@ -1,8 +1,8 @@
 {
   "name": "piluzero-agent-studio",
   "productName": "PILUZERO",
-  "version": "1.1.2",
-  "description": "PILUZERO — Sang Penjaga Agent Studio (Powered by Pilusatrio)",
+  "version": "1.1.3",
+  "description": "PILUSZERO — Sang Penjaga Agent Studio (Powered by Pilusatrio)",
   "main": "main.js",
   "author": "Pilusatrio",
   "license": "MIT",
@@ -80,8 +80,8 @@
       ],
       "icon": "build/icon.ico",
       "executableName": "PILUZERO",
-      "artifactName": "PILUZERO-Setup-${version}.${ext}",
-      "legalTrademarks": "PILUZERO · Powered by Pilusatrio"
+      "artifactName": "PILUSZERO-Setup-${version}.${ext}",
+      "legalTrademarks": "PILUSZERO · Powered by Pilusatrio"
     },
     "nsis": {
       "oneClick": false,
@@ -90,8 +90,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "PILUZERO",
-      "uninstallDisplayName": "PILUZERO — Sang Penjaga Agent Studio",
+      "shortcutName": "PILUSZERO",
+      "uninstallDisplayName": "PILUSZERO — Sang Penjaga Agent Studio",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico",
@@ -101,7 +101,7 @@
       "include": "build/installer.nsh",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "PILUZERO-Setup-${version}.${ext}"
+      "artifactName": "PILUSZERO-Setup-${version}.${ext}"
     },
     "publish": [
       {

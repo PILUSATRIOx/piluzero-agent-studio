@@ -1,5 +1,5 @@
 /**
- * Renders the official PILUZERO clock-"P" logo (extracted verbatim from #piluzero-logo-svg in the
+ * Renders the official PILUSZERO clock-"P" logo (extracted verbatim from #piluzero-logo-svg in the
  * original HTML) into every icon / installer bitmap the desktop build needs.
  *
  *   node node_modules/electron/cli.js scripts/render-assets.js
@@ -172,6 +172,12 @@ const PAGE_SCRIPT = (svg, fontFiles) => `
     }
     ctx.stroke();
   };
+  // Largest font size (at most "size") at which "text" fits in maxW pixels; sets ctx.font and returns the size.
+  const fitFont = (ctx, text, style, size, maxW) => {
+    let s = size;
+    for (; s > 6; s -= 0.5) { ctx.font = style + ' ' + s + 'px "Instrument Serif"'; if (ctx.measureText(text).width <= maxW) break; }
+    return s;
+  };
 
   // ---- NSIS sidebar 164x314 ----
   {
@@ -192,8 +198,8 @@ const PAGE_SCRIPT = (svg, fontFiles) => `
     ctx.drawImage(logo, (W - 96) / 2 - 1, 46, 96, 96);
     // wordmark
     ctx.fillStyle = P.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    ctx.font = '400 31px "Instrument Serif"';
-    ctx.fillText('PILUZERO', W / 2 - 1, 176);
+    fitFont(ctx, 'PILUSZERO', '400', 31, W - 44);
+    ctx.fillText('PILUSZERO', W / 2 - 1, 176);
     ctx.fillStyle = P.rust; ctx.font = '600 7px "JetBrains Mono"';
     ctx.fillText('POWERED BY PILUSATRIO', W / 2 - 1, 191);
     // divider
@@ -219,8 +225,8 @@ const PAGE_SCRIPT = (svg, fontFiles) => `
     grid(ctx, W, H, 12);
     ctx.drawImage(logo, 8, 8, 41, 41);
     ctx.fillStyle = P.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    ctx.font = '400 22px "Instrument Serif"';
-    ctx.fillText('PILUZERO', 55, 30);
+    fitFont(ctx, 'PILUSZERO', '400', 22, W - 55 - 4);
+    ctx.fillText('PILUSZERO', 55, 30);
     ctx.fillStyle = P.rust; ctx.font = '600 5.6px "JetBrains Mono"';
     ctx.fillText('POWERED BY PILUSATRIO', 56, 41);
     ctx.fillStyle = P.ink; ctx.fillRect(0, H - 2, W, 2);

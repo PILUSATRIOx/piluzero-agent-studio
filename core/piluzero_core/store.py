@@ -37,7 +37,7 @@ def mem_add(note) -> dict:
     path = memory_file()
     cur = mem_read()['text']
     if not cur:
-        cur = '# Memori Sang Penjaga (PILUZERO)\n\nFakta & preferensi pengguna yang diingat lintas percakapan. Boleh diedit manual.\n\n'
+        cur = '# Memori Sang Penjaga (PILUSZERO)\n\nFakta & preferensi pengguna yang diingat lintas percakapan. Boleh diedit manual.\n\n'
     count = lambda t: len([ln for ln in t.split('\n') if ln.startswith('- ')])
     if clean in cur:
         return {'ok': True, 'path': path, 'duplicate': True, 'notes': count(cur)}

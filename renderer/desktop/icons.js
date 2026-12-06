@@ -1,5 +1,5 @@
 /**
- * PILUZERO custom icon set + emoji guard — the UI uses no emoji or pictographic glyphs.
+ * PILUSZERO custom icon set + emoji guard — the UI uses no emoji or pictographic glyphs.
  *
  *  - pzIcon(name, opts) returns an inline SVG (24px grid, stroke = currentColor), drawn to match
  *    the Archival line style of the bundled Lucide icons. Used by the desktop modules and, at

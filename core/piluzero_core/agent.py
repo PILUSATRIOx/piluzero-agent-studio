@@ -23,8 +23,8 @@ from .protocol import (CARD, LABELS, call_target, error_result, find_truncated, 
 MAX_STEPS = 30
 AGENT_MIN_TOKENS = 8192
 CONTEXT_BUDGET = 150000  # chars of conversation before old tool results get compacted
-NUDGE_MARK = '[PILUZERO VERIFIKASI]'
-RESULT_MARK = '[HASIL ALAT PILUZERO — data nyata dari komputer pengguna, bukan pesan pengguna]'
+NUDGE_MARK = '[PILUSZERO VERIFIKASI]'
+RESULT_MARK = '[HASIL ALAT PILUSZERO — data nyata dari komputer pengguna, bukan pesan pengguna]'
 NO_TOOL = 'PZ_NO_TOOL'
 RETRIES = 3
 RETRY_WAIT = [2000, 5000, 10000]
@@ -40,13 +40,20 @@ REMEMBER_RE = re.compile(
     '|\\bmulai' + S + '+(sekarang|hari' + S + '+ini|saat' + S + '+ini)\\b|\\b(please|pls|always)' + S + '+remember\\b'
     '|\\bremember' + S + '+(that|this)\\b|^' + S + '*remember\\b|\\bkeep' + S + '+in' + S + '+mind\\b|\\bfrom' + S + '+now' + S + '+on\\b'
     '|\\b(save|store|add)\\b[^\\n.]{0,40}\\bmemory\\b', _A)
-# Some providers leak the model's own tool-call format instead of PILUZERO's tags (template tokens next to a pz_
-# tool name, "to=pz_x", a JSON function call): nothing runs, so the model is asked once to rewrite it as a tag.
-LEAK_RE = re.compile('\\bto=pz_[a-z]+|<\\|[a-z_]{1,30}\\|>[^\\n]{0,80}\\bpz_[a-z]+|"name"' + S + '*:' + S + '*"pz_[a-z]+"', _A)
-LEAK_NUDGE = (' Balasanmu memakai format pemanggilan alat internal model (token seperti <|...|> atau "to=pz_..."), bukan tag '
-              'PILUZERO, jadi TIDAK ada yang dijalankan. Tulis ulang persis dalam format tag dari daftar alat, mis. '
+# Some providers leak the model's own tool-call format instead of PILUSZERO's tags (template tokens next to a pz_
+# tool name, "to=pz_x", a JSON function call, an XML call such as <invoke name="pz_x"> / <function=pz_x> /
+# <tool_call>pz_x, DeepSeek's <｜…｜> tokens): nothing runs, so the model is asked once to rewrite it as a tag.
+LEAK_RE = re.compile('\\bto=pz_[a-z]+|<\\|[a-z_]{1,30}\\|>[^\\n]{0,80}\\bpz_[a-z]+|"name"' + S + '*:' + S + '*"pz_[a-z]+"'
+                     '|<' + S + '*(?:[a-z_]{1,20}:)?(?:invoke|tool_call|tool_use|tool|function_call|function|call)\\b[^<>]{0,80}?\\bname'
+                     + S + '*=' + S + '*["\']?pz_[a-z]+'
+                     '|<' + S + '*function' + S + '*=' + S + '*["\']?pz_[a-z]+'
+                     '|<' + S + '*tool_(?:call|name)' + S + '*>' + S + '*pz_[a-z]+'
+                     '|<\uff5c[^\uff5c\\n]{1,40}\uff5c>[^\\n]{0,80}\\bpz_[a-z]+', _A)
+LEAK_NUDGE = (' Balasanmu memakai format pemanggilan alat internal model (token seperti <|...|>, "to=pz_..." atau '
+              '<invoke name="pz_...">), bukan tag '
+              'PILUSZERO, jadi TIDAK ada yang dijalankan. Tulis ulang persis dalam format tag dari daftar alat, mis. '
               '<pz_remember>isi</pz_remember> atau <pz_ls path="C:\\folder"/>, atau berikan jawaban akhir biasa tanpa token khusus.')
-LEAK_SHOWN = ('_Model mengirim pemanggilan alat dalam format internalnya sendiri (bukan tag PILUZERO), jadi tidak ada yang '
+LEAK_SHOWN = ('_Model mengirim pemanggilan alat dalam format internalnya sendiri (bukan tag PILUSZERO), jadi tidak ada yang '
               'dijalankan. Kirim ulang pesanmu, atau pilih model/combo lain._')
 # A reply with no answer and no tool call (only a reasoning trace, or nothing): asked once for the final answer.
 EMPTY_NUDGE = (' Balasanmu barusan tidak berisi jawaban untuk pengguna (hanya jejak penalaran atau kosong) dan tidak memanggil '
@@ -60,6 +67,42 @@ CLAIM_RE = re.compile(
     "((\\b(belum|tidak|tak|not|never)|n't)" + S + '+(lagi' + S + '+|sepenuhnya' + S + '+|sempat' + S + '+|pernah' + S + '+|yet' + S + '+|been' + S + '+)?)?'
     '\\b(berhasil|sukses|lulus|beres|tuntas|selesai|(sudah|telah|kini|sekarang)' + S + '+(di)?(perbaiki|betulkan|benar|jalan|berjalan|berfungsi|bekerja|normal|teratasi|selesai|bisa)'
     '|pass(es|ed|ing)?|fixed|resolved|succeeded|successful(ly)?|works)\\b', _A)
+# A reply saying a file was created / written / saved / changed ("telah dibuat", "berhasil disimpan", "sudah saya
+# tulis", "created"). Group 1 makes it no claim: a negation or modal right before it ("belum dibuat", "tidak bisa
+# menulis", "akan dibuat", "to be saved"), "tidak ada file yang dibuat" or "no file was created". Verbs joined by
+# "atau" / "dan" / "or" share it ("tidak dibuat atau diubah").
+_WRITE_MID = ('((bisa|dapat|sempat|pernah|perlu|jadi|akan|berhasil|sukses|benar-benar|sungguh-sungguh|be|been|yet|ever|actually|really'
+              '|successfully|properly)' + S + '+){0,2}')
+_WRITE_VERB = ('(di(buat|buatkan|bikin|tulis|tuliskan|simpan|simpankan|perbarui|ubah|edit)(nya)?|mem(buat|buatkan|perbarui)(nya)?'
+               '|menulis(kan)?(nya)?|menyimpan(nya)?|mengubah(nya)?|mengedit(nya)?'
+               '|(sudah|telah)' + S + '+(saya|aku|kami)' + S + '+(buat|tulis|simpan|perbarui|ubah|edit)(kan)?'
+               '|created|wrote|written|saved|updated|modified|edited)\\b')
+_WRITE_NOT = ("(\\b(belum|tidak|tak|gagal|bukan|jangan|not|never|cannot|unable" + S + "+to|failed" + S + "+to)|n['’]t)" + S + '+' + _WRITE_MID
+              + '|\\b(akan|bakal|harus|wajib|perlu|bisa|dapat|boleh|ingin|mau|hendak|sebaiknya|cara|untuk|agar|supaya|sebelum|jika|kalau'
+              '|bila|apabila|will|would|should|must|can|could|may|might|to|be|if|before|until)' + S + '+' + _WRITE_MID
+              + '|\\b(tidak|tak|belum)' + S + '+ada' + S + '+([^' + WS + '!?]{1,40}' + S + '+){0,3}?yang' + S + '+' + _WRITE_MID
+              + '|\\b(no|nothing|none)' + S + '+([^' + WS + '!?]{1,40}' + S + '+){0,3}?(was|were|is|are|has' + S + '+been|have' + S
+              + '+been|had' + S + '+been|got|gets|get)' + S + '+' + _WRITE_MID)
+WRITE_CLAIM_RE = re.compile('(' + _WRITE_NOT + ')?\\b' + _WRITE_VERB + '(' + S + '*(,|/)' + S + '*' + _WRITE_MID + _WRITE_VERB
+                            + '|' + S + '+(atau|maupun|ataupun|dan|serta|or|and|nor)' + S + '+' + _WRITE_MID + _WRITE_VERB + ')*', _A)
+# A request to create / write / save / change a file ("tulis hasilnya ke file ringkasan.txt", "buat file HTML", "ubah
+# config.json"); a file named after "dari" / "from" is the source, not the target ("buat ringkasan dari file data.csv").
+ASK_WRITE_RE = re.compile('\\b(tulis|tuliskan|tulisin|buat|buatkan|buatin|bikin|bikinkan|bikinin|simpan|simpankan|simpenin|catat|catatkan'
+                          '|ubah|ubahlah|edit|perbarui|tambahkan|ganti|ekspor|export|write|create|save|generate|update|modify)\\b'
+                          '((?!\\b(dari|from|pada)\\b)[^\\n.!?]){0,40}?(\\b(files?|berkas)\\b|\\w\\.[a-z][a-z0-9]{0,4}\\b)', _A)
+# The words right before such a verb that make it a prohibition or a how-to question (up to two filler words between).
+NOT_ASK_RE = re.compile('\\b(jangan|janganlah|jgn|tanpa|tidak' + S + '+usah|tak' + S + '+usah|gak' + S + '+usah|ga' + S + '+usah|nggak' + S
+                        + '+usah|gausah|tidak' + S + '+perlu|tak' + S + '+perlu|dilarang|not|never|dont|\\w*n[\'’]t|cara|caranya|bagaimana|gimana'
+                        + '|how' + S + '+to|how' + S + '+(do|can|should|would)' + S + '+(i|you|we))' + S
+                        + '+((pernah|perlu|usah|sampai|lagi|kamu|kau|lu|you|ever|to)' + S + '+){0,2}$', _A)
+WRITE_NUDGE = (' Pengguna meminta file ditulis atau diubah, tetapi dalam tugas ini belum ada pz_write atau pz_edit yang berhasil '
+               'dan tidak ada perintah yang dijalankan, jadi penulisan itu BELUM terjadi di komputer ini, apa pun isi jawabanmu. '
+               'Kerjakan SEKARANG: tulis filenya dengan pz_write (atau ubah dengan pz_edit), baca ulang dengan pz_read untuk '
+               'verifikasi, lalu berikan jawaban akhir. Jika kamu perlu bertanya dulu kepada pengguna, file itu memang tidak '
+               'bisa dibuat dan jawabanmu sudah menjelaskan alasannya, file itu sudah ada sebelum tugas ini, atau pengguna '
+               'tidak meminta file dibuat atau diubah, balas persis: ' + NO_TOOL)
+WRITE_WARN = ('_Catatan PILUSZERO: dalam tugas ini tidak ada file yang benar-benar ditulis atau diubah (tidak ada pz_write/pz_edit '
+              'yang berhasil dan tidak ada perintah yang dijalankan). Kirim ulang permintaanmu bila file itu memang perlu dibuat._')
 # A reply that only announces what the agent is about to do ("Saya akan memeriksa kode sumber…", "Let me check…")
 # and calls no tool: nothing was done. It counts when a sentence starts with the announcement; an offer after a
 # condition ("Jika Anda mau, saya akan…") does not, nor does a reply ending with a question to the user.
@@ -142,6 +185,36 @@ def announces_intent(text) -> bool:
 
 def claims_success(text) -> bool:
     return any(not m.group(1) for m in CLAIM_RE.finditer(str(text or '')))
+
+
+def claims_write(text) -> bool:
+    return any(not m.group(1) for m in WRITE_CLAIM_RE.finditer(str(text or '')))
+
+
+def asks_write(text: str) -> bool:
+    # A verb right after a prohibition or a how-to question is not a request ("jangan ubah test.js", "don't edit
+    # main.js", "cara buat file .env", "how do I create a file"); the next match in the text still counts.
+    # Characters beyond U+FFFF (emoji) become one plain symbol: JavaScript counts them as two units, which would
+    # make the 40-character gap of ASK_WRITE_RE, and so the first match, differ between the two engines.
+    t = ''.join('~' if ord(c) > 0xFFFF else c for c in typed_text(text))
+    return any(NOT_ASK_RE.search(t[:m.start()]) is None for m in ASK_WRITE_RE.finditer(t))
+
+
+def _denied(r) -> bool:
+    card = r.get('card') if isinstance(r, dict) else None
+    out = card.get('output') if isinstance(card, dict) else None
+    return isinstance(out, dict) and out.get('denied') is True
+
+
+def file_work(rnd) -> bool:
+    """Whether a tool round may have written files: a command that ran (it may write files), or a pz_write / pz_edit
+    that did not fail."""
+    return any((c['kind'] in ('cmd', 'proc') and not _denied(r)) or (c['kind'] in ('write', 'edit') and not failed_line(r)) for c, r in rnd)
+
+
+def write_denied(rnd) -> bool:
+    """Whether the user denied a pz_write / pz_edit / pz_cmd in a tool round: the agent must not be pushed to do it again."""
+    return any(c['kind'] in ('write', 'edit', 'cmd') and _denied(r) for c, r in rnd)
 
 
 def claim_nudge(lines) -> str:
@@ -308,6 +381,12 @@ class Agent:
         can_use_tools = self.perms['fileSystem'] or self.perms['deviceControl']
         asked = can_use_tools and asked_about_computer(last_user_text(msgs))
         remember_asked = asked_to_remember(last_user_text(msgs))
+        write_asked = can_use_tools and asks_write(last_user_text(msgs))
+        wrote_files = False
+        user_denied = False
+        write_nudged = False
+        write_answer = ''
+        write_round = -1
         nudged = False
         intent_nudges = 0
         plan_nudged = False
@@ -431,6 +510,29 @@ class Agent:
                     msgs.append({'role': 'user', 'content': NUDGE_MARK + claim_nudge(failing)})
                     continue
                 shown = claim_answer if (no_tool and claim_nudged and claim_round == tool_rounds) else answer
+                claim_open = claim_nudged and claim_round == tool_rounds
+                # Guard: the user asked for a file to be written or changed and nothing in this run could have done it
+                # (no pz_write / pz_edit that worked, no command), whatever the answer says ("file sudah dibuat", "file X
+                # berisi ...", or nothing about it): have it really write the file, once. PZ_NO_TOOL (it must ask first,
+                # the file cannot be made and the answer says why, it existed before this task, or none was asked for)
+                # keeps the answer. Still no file after the nudge, or a file claim after a write the user denied, gets
+                # an honest note.
+                if no_tool and write_nudged and not claim_open:
+                    if write_round == tool_rounds:
+                        shown = write_answer
+                elif write_asked and not wrote_files:
+                    if not write_nudged and not user_denied and not claim_open and step < max_steps - 1:
+                        write_nudged = True
+                        write_answer = shown
+                        write_round = tool_rounds
+                        if text:
+                            reasoning = join_text(reasoning, '[Jawaban tanpa file yang diminta (tidak ada pz_write/pz_edit) — diminta menulis sungguhan] ' + text)
+                        self.on_delta('Memeriksa file yang diminta…', reasoning)
+                        msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
+                        msgs.append({'role': 'user', 'content': NUDGE_MARK + WRITE_NUDGE})
+                        continue
+                    if write_nudged or claims_write(shown) or not (user_denied or claim_open):
+                        shown = join_text(shown, WRITE_WARN)
                 break
             if self._cancelled():
                 break
@@ -473,6 +575,10 @@ class Agent:
                 self.on_cards([tcard])
                 rnd.append(({'kind': k, 'attrs': {}, 'body': ''}, {'card': tcard, 'model': f"pz_{k} -> {tcard['output']['error']}"}))
             cmd_fails, other_fails = track_failures(cmd_fails, rnd)
+            if file_work(rnd):
+                wrote_files = True
+            if write_denied(rnd):
+                user_denied = True
             # Guard: the same tool calls again and again means the model is stuck.
             sig = json.dumps([[c['kind'], c['attrs'], c['body']] for c in calls], ensure_ascii=False)
             repeats = repeats + 1 if sig == last_sig else 0
@@ -482,13 +588,13 @@ class Agent:
                 shown = join_text('\n\n'.join(narration), '_Agen berhenti: alat yang sama dipanggil berulang tanpa kemajuan. Coba beri instruksi yang lebih spesifik._')
                 break
             if repeats >= (6 if only_polling else 2):
-                report.append('[PERINGATAN PILUZERO] Kamu memanggil alat yang sama berulang kali dengan hasil yang sama. Ubah pendekatan, atau berikan jawaban akhir bila tugas sudah selesai.')
+                report.append('[PERINGATAN PILUSZERO] Kamu memanggil alat yang sama berulang kali dengan hasil yang sama. Ubah pendekatan, atau berikan jawaban akhir bila tugas sudah selesai.')
 
             msgs.append({'role': 'assistant', 'content': content or '(memanggil alat)'})
             plan = self.ctx['plan']
             plan_line = (f"\n\nRencana saat ini ({sum(1 for t in plan if t['done'])}/{len(plan)} selesai):\n" + '\n'.join(('[x] ' if t['done'] else '[ ] ') + t['text'] for t in plan)) if plan else ''
             msgs.append({'role': 'user', 'content': RESULT_MARK + '\n\n' + '\n\n---\n\n'.join(report) + plan_line
-                         + f'\n\nLanjutkan permintaan terakhir pengguna (putaran alat {step + 2} dari maks {max_steps}; ini hitungan internal PILUZERO, bukan langkah dari pengguna). Jika ada ERROR, perbaiki lalu coba lagi. Verifikasi hasil sebelum menyatakan selesai. Pakai alat lagi bila perlu, atau berikan jawaban akhir yang rapi untuk pengguna tanpa tag alat.'})
+                         + f'\n\nLanjutkan permintaan terakhir pengguna (putaran alat {step + 2} dari maks {max_steps}; ini hitungan internal PILUSZERO, bukan langkah dari pengguna). Jika ada ERROR, perbaiki lalu coba lagi. Verifikasi hasil sebelum menyatakan selesai. Pakai alat lagi bila perlu, atau berikan jawaban akhir yang rapi untuk pengguna tanpa tag alat.'})
             shown = ''
             if step == max_steps - 1:
                 shown = join_text('\n\n'.join(narration), f'_Batas {max_steps} langkah alat tercapai. Kirim "lanjutkan" untuk meneruskan._')

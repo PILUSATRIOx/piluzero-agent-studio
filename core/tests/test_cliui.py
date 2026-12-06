@@ -20,7 +20,7 @@ class CliUiTest(unittest.TestCase):
 
     def test_logo_is_a_clean_block(self):
         self.assertEqual(len(cliui.LOGO), 6)
-        self.assertEqual({len(r) for r in cliui.LOGO}, {61})
+        self.assertEqual({len(r) for r in cliui.LOGO}, {69})  # P I L U S Z E R O
         # Only glyphs that exist in Consolas and Cascadia Mono.
         self.assertTrue(set(''.join(cliui.LOGO)) <= set('█╗╔═║╝╚ '))
         colored = cliui.logo_lines(cliui.Style(True))
@@ -141,7 +141,7 @@ class CliUiTest(unittest.TestCase):
         rows = [r for r in err.getvalue().split('\n') if r.startswith(('╭', '│', '╰'))]
         self.assertEqual(len(rows), 5)
         self.assertEqual(len({cliui.text_width(r) for r in rows}), 1)
-        self.assertIn('PILUZERO // SANG PENJAGA', rows[0])
+        self.assertIn('PILUSZERO // SANG PENJAGA', rows[0])
         self.assertIn('v1.2.3', rows[0])
         self.assertIn('TURBO · semua aksi otomatis tanpa tanya', err.getvalue())
         self.assertIn(cliui.LOGO[0], err.getvalue())

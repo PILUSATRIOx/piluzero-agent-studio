@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="build/icon-512.png" width="132" alt="PILUZERO logo" />
+  <img src="build/icon-512.png" width="132" alt="PILUSZERO logo" />
 </p>
 
-<h1 align="center">PILUZERO — Sang Penjaga Agent Studio</h1>
-<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.1.2</p>
+<h1 align="center">PILUSZERO — Sang Penjaga Agent Studio</h1>
+<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.1.3</p>
 
 <p align="center">
   <a href="#pasang-cepat"><b>Pasang cepat</b></a> ·
@@ -12,12 +12,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/app-agent-turbo.png" width="920" alt="PILUZERO: agen otonom menemukan dan memperbaiki bug sampai node test.js lulus, dengan model asli lewat 9Router" />
+  <img src="docs/screenshots/app-agent-turbo.png" width="920" alt="PILUSZERO: agen otonom menemukan dan memperbaiki bug sampai node test.js lulus, dengan model asli lewat 9Router" />
 </p>
 
 ---
 
-PILUZERO adalah AI Agent Studio desktop yang membungkus aplikasi web **Sang Penjaga** menjadi software Windows
+PILUSZERO adalah AI Agent Studio desktop yang membungkus aplikasi web **Sang Penjaga** menjadi software Windows
 produksi: berjalan **100% offline** (font, ikon, Tailwind, Mermaid semuanya lokal), punya **bridge OS native**
 untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berbasis `<webview>` yang bebas blokir
 `X-Frame-Options`, dan **Auto-Update** langsung dari GitHub Releases.
@@ -57,7 +57,7 @@ setelah agen selesai, bukan dari klaim agen.
 |---|---|
 | <img src="docs/screenshots/app-approval-tanya.png" alt="Mode Tanya: edit file menunggu persetujuan dengan diff merah/hijau" /> | <img src="docs/screenshots/cli-run.png" alt="CLI piluzero run: agen yang sama di terminal memperbaiki bug sampai tes lulus" /> |
 | **Mode Tanya** — setiap edit file dan perintah menunggu kartu persetujuan (edit tampil sebagai diff). | **CLI `piluzero run`** — agen yang sama di terminal: rencana, baca, edit, jalankan tes, verifikasi. |
-| <img src="docs/screenshots/app-start.png" alt="Layar awal PILUZERO terhubung ke 9Router" /> | <img src="docs/screenshots/cli-doctor.png" alt="piluzero doctor --ping: cek 9Router, Ollama, LM Studio dan uji model" /> |
+| <img src="docs/screenshots/app-start.png" alt="Layar awal PILUSZERO terhubung ke 9Router" /> | <img src="docs/screenshots/cli-doctor.png" alt="piluzero doctor --ping: cek 9Router, Ollama, LM Studio dan uji model" /> |
 | **Layar awal** — terhubung otomatis ke server model yang benar-benar berjalan. | **`piluzero doctor --ping`** — cek 9Router / Ollama / LM Studio lalu uji model dengan pesan sungguhan. |
 
 ## Fitur utama
@@ -76,7 +76,7 @@ setelah agen selesai, bukan dari klaim agen.
 | **Mode Tanya / Auto / Turbo** | Approval gate untuk aksi tulis/perintah; **Mission Orchestrator** 4 tahap (rencana → arsitektur → build → QA) dengan model asli berantai, cek sintaks otomatis, dan QA yang bisa menyatakan GAGAL. |
 | **Eval, Arena, Delegate, Cron** | Eval Bench & A/B Arena dengan latensi nyata, `/delegate` menjalankan sampai 6 sub-agen paralel, Cron terjadwal (format cron 5 kolom) yang benar-benar berjalan dan menulis hasilnya ke thread sendiri. |
 | **Remote dari HP (LAN)** | **Aktifkan Server LAN** → scan QR dari HP di Wi-Fi yang sama → perintah dijalankan agen di komputer, jawabannya kembali ke HP. Token pairing 96-bit, **Reset Token** langsung memutus HP lama, server mati = port ditutup. |
-| **12 bahasa** | id, en, ja, ko, zh, es, fr, de, ar, pt, ru, ms — brand *PILUZERO / POWERED BY PILUSATRIO* selalu terkunci. |
+| **12 bahasa** | id, en, ja, ko, zh, es, fr, de, ar, pt, ru, ms — brand *PILUSZERO / POWERED BY PILUSATRIO* selalu terkunci. |
 | **Auto-Update** | Tombol **Update** di header: titik notifikasi berkedip + badge versi, modal catatan rilis, progress unduhan real-time (% + MB/s), *Unduh & Pasang Update*. |
 
 ### Arsitektur: Electron di depan, core Python headless di belakang
@@ -95,9 +95,15 @@ setelah agen selesai, bukan dari klaim agen.
   guard pengulangan, guard memori
   ("tolong ingat ..." benar-benar disimpan lewat `pz_remember`, bukan hanya diiyakan), guard klaim (jawaban
   "berhasil" padahal perintah terakhir masih GAGAL dikembalikan ke agen untuk diperbaiki dan diverifikasi, atau
-  dilaporkan apa adanya), balasan kosong (hanya penalaran) diminta sekali lagi jawaban akhirnya, pemulihan tag
+  dilaporkan apa adanya), guard file (permintaan menulis atau mengubah file yang dijawab tanpa `pz_write`/`pz_edit`
+  yang berhasil dan tanpa perintah yang jalan, apa pun kata-kata jawabannya — "file sudah dibuat", "file X berisi
+  …" — membuat agen benar-benar menulis filenya; larangan seperti "jangan ubah test.js" dan pertanyaan "cara buat
+  file …" bukan permintaan; bila filenya tetap tidak ada, atau jawaban mengaku menulis file yang penulisannya ditolak
+  pengguna, jawaban diberi catatan jujur bahwa tidak ada file yang ditulis),
+  balasan kosong (hanya penalaran) diminta sekali lagi jawaban akhirnya, pemulihan tag
   terpotong, tag yang ditulis dengan spasi (`< pz_edit …>`) tetap dijalankan, dan pemanggilan alat yang ditulis
-  model dalam format internalnya sendiri (token `<|...|>`),
+  model dalam format internalnya sendiri (token `<|...|>`, JSON, atau XML seperti `<invoke name="pz_…">`) diminta
+  ditulis ulang sebagai tag sehingga alatnya benar-benar jalan,
   pemadatan konteks untuk tugas panjang, dan tombol **Stop** yang memutus request model seketika.
 - **Electron = antarmuka + jembatan OS.** Setiap alat yang diminta core (`pz_ls`, `pz_write`, `pz_cmd`, ...)
   dijalankan di jendela lewat bridge OS, dengan kartu persetujuan Tanya / Auto / Turbo dan checkpoint (undo)
@@ -105,8 +111,8 @@ setelah agen selesai, bukan dari klaim agen.
 - **Runtime Python ikut di installer** (`resources/core`, CPython resmi, terisolasi: tidak memakai atau mengubah
   Python yang mungkin terpasang di komputer). Bila core tidak bisa berjalan, studio otomatis memakai mesin
   cadangan JavaScript dan memberi tahu sekali.
-- **Paritas teruji:** parser, guard, dan system prompt core identik dengan versi JavaScript pada 52.000+ kasus
-  (`tests/core-parity.js`), plus 136 unit test Python (`core/tests`).
+- **Paritas teruji:** parser, guard, dan system prompt core identik dengan versi JavaScript pada 70.000+ kasus
+  (`tests/core-parity.js`), plus 151 unit test Python (`core/tests`).
 
 ### CLI `piluzero` — agen yang sama di terminal
 
@@ -136,9 +142,13 @@ dalam panel beserta ringkasan waktu, jumlah langkah, file yang berubah, dan peri
 mengikuti Windows (Indonesia atau Inggris); ganti dengan `piluzero config set language id|en`, `/bahasa` di
 chat, atau env `PILUZERO_LANG`. Keluaran ke pipe / file dan `--json` tetap polos tanpa kode warna.
 
+<p align="center">
+  <img src="docs/screenshots/cli-chat.png" width="760" alt="piluzero chat: logo PILUSZERO bergradasi karat ke emas, panel info, daftar perintah, dan jawaban Sang Penjaga dari model asli" />
+</p>
+
 ### Model AI asli — tanpa simulator
 
-Saat dibuka, PILUZERO memeriksa server model di komputer ini: **9Router** (`localhost:20128`), **Ollama** (`localhost:11434`) dan **LM Studio** (`localhost:1234`). Server yang berjalan langsung dipakai; model terbaik dipilih (combo 9Router lebih dulu) dan diuji dengan permintaan sungguhan. Jika server meminta API key, bar setup di atas kolom chat meminta key-nya, mengujinya tanpa memakai kuota token, lalu menyimpannya terenkripsi.
+Saat dibuka, PILUSZERO memeriksa server model di komputer ini: **9Router** (`localhost:20128`), **Ollama** (`localhost:11434`) dan **LM Studio** (`localhost:1234`). Server yang berjalan langsung dipakai; model terbaik dipilih (combo 9Router lebih dulu) dan diuji dengan permintaan sungguhan. Jika server meminta API key, bar setup di atas kolom chat meminta key-nya, mengujinya tanpa memakai kuota token, lalu menyimpannya terenkripsi.
 
 Tanpa model yang terhubung, Sang Penjaga tidak berpura-pura menjawab: ia menjelaskan apa yang terdeteksi dan cara menghubungkannya. Alat lokal (RAG, `/ls`, `/cmd`, dsb.) tetap berjalan dan hasilnya ditandai sebagai hasil alat, tanpa telemetri palsu (TTFT / tok/s hanya untuk jawaban model).
 
@@ -165,9 +175,9 @@ Perintah chat desktop: `/ls <folder>`, `/read <file>`, `/write <file> | <isi>`, 
 | Internet | web search (halaman hasil dibuka di jendela Chromium tersembunyi yang dikunci — mesin pencari memberi hasil acak ke klien HTTP biasa; hasil yang tidak berhubungan dengan kata kunci tidak pernah diteruskan ke agen), baca halaman web / API sebagai teks + daftar link |
 | Agen | rencana kerja (todo) dengan penjaga "rencana belum tuntas", memori jangka panjang lintas percakapan dengan penjaga "minta diingat = benar-benar disimpan" |
 
-Tampilan tetap rapi saat agen bekerja panjang: semua alat dalam satu balasan dikumpulkan di panel **Aktivitas agen** (satu baris per alat dengan status, rencana kerja di atasnya, bisa dibuka untuk melihat input/output lengkap). Setiap file yang ditulis, diedit, atau dihapus agen disimpan sebagai **checkpoint** — tombol **↶ Batalkan perubahan file** mengembalikan semuanya ke kondisi sebelum balasan itu. Jika tugas selesai saat Anda sedang di aplikasi lain, PILUZERO mengirim **notifikasi Windows**.
+Tampilan tetap rapi saat agen bekerja panjang: semua alat dalam satu balasan dikumpulkan di panel **Aktivitas agen** (satu baris per alat dengan status, rencana kerja di atasnya, bisa dibuka untuk melihat input/output lengkap). Setiap file yang ditulis, diedit, atau dihapus agen disimpan sebagai **checkpoint** — tombol **↶ Batalkan perubahan file** mengembalikan semuanya ke kondisi sebelum balasan itu. Jika tugas selesai saat Anda sedang di aplikasi lain, PILUSZERO mengirim **notifikasi Windows**.
 
-Optimasi agen: alat baca (folder, file, pencarian, web) berjalan **paralel**; panggilan model yang gagal sementara (429/5xx/stream putus) **dicoba ulang otomatis** tanpa membuang pekerjaan; file instruksi proyek `AGENTS.md` / `CLAUDE.md` / `PILUZERO.md` otomatis dibaca saat agen membuka foldernya.
+Optimasi agen: alat baca (folder, file, pencarian, web) berjalan **paralel**; panggilan model yang gagal sementara (429/5xx/stream putus) **dicoba ulang otomatis** tanpa membuang pekerjaan; file instruksi proyek `AGENTS.md` / `CLAUDE.md` / `PILUSZERO.md` otomatis dibaca saat agen membuka foldernya.
 
 Penjaga bawaan: agen dipaksa memverifikasi data komputer alih-alih menebak, tidak boleh menyatakan berhasil selama hasil alatnya masih GAGAL, tag yang terpotong diminta dikirim ulang, loop alat yang macet dihentikan, hasil alat lama dipadatkan untuk tugas panjang, dan Max Tokens dinaikkan ke minimal 8192 selama agen bekerja (setelan Anda tidak diubah).
 
@@ -185,24 +195,29 @@ Persetujuan muncul sebagai **kartu di atas kolom chat** (bukan pop-up Windows): 
 
 **Auto-fit monitor:** ukuran jendela dihitung dari area layar yang benar-benar terlihat (layar dikurangi taskbar) di monitor mana pun — laptop 1366x768, scaling Windows 125/150/175/200%, 4K, monitor vertikal, multi-monitor. Jendela yang di-restore, dipindah ke monitor lain, atau layar yang scaling-nya diganti otomatis ditarik kembali ke dalam layar; layar kecil mendapat zoom otomatis (minimal 75%) supaya tata letak tetap muat. Zoom manual `Ctrl +` / `Ctrl -` tetap dihormati.
 
-Di dalam jendela, PILUZERO menyesuaikan diri dengan ukuran dan panel yang terbuka: kolom chat selalu minimal 380 px (panel samping yang terlalu lebar otomatis dipersempit), header meringkas diri bertahap (status → label tombol → ikon sekunder) alih-alih menumpuk atau keluar layar, dan sidebar kiri merapat di layar pendek (laptop 768 px / zoom tinggi) sehingga tombol bawah — Audio, Export, MD, Context Window — selalu terlihat. Semua dihitung ulang dari kondisi saat ini, jadi tata letak selalu kembali normal setelah panel ditutup atau jendela dibesarkan lagi.
+Di dalam jendela, PILUSZERO menyesuaikan diri dengan ukuran dan panel yang terbuka: kolom chat selalu minimal 380 px (panel samping yang terlalu lebar otomatis dipersempit), header meringkas diri bertahap (status → label tombol → ikon sekunder) alih-alih menumpuk atau keluar layar, dan sidebar kiri merapat di layar pendek (laptop 768 px / zoom tinggi) sehingga tombol bawah — Audio, Export, MD, Context Window — selalu terlihat. Semua dihitung ulang dari kondisi saat ini, jadi tata letak selalu kembali normal setelah panel ditutup atau jendela dibesarkan lagi.
 
 ### Tanpa emoji — ikon kustom
 
-Seluruh antarmuka memakai ikon SVG bergaris Archival (Lucide lokal + set ikon PILUZERO di `renderer/desktop/icons.js`), tanpa emoji atau simbol piktograf. Agen diminta menjawab tanpa emoji, dan penjaga runtime membuang emoji yang tetap muncul (dari model, teks web, atau input) dari teks yang tampil. Blok kode, editor, dan kolom input tidak disentuh, jadi isi kode tetap utuh.
+Seluruh antarmuka memakai ikon SVG bergaris Archival (Lucide lokal + set ikon PILUSZERO di `renderer/desktop/icons.js`), tanpa emoji atau simbol piktograf. Agen diminta menjawab tanpa emoji, dan penjaga runtime membuang emoji yang tetap muncul (dari model, teks web, atau input) dari teks yang tampil. Blok kode, editor, dan kolom input tidak disentuh, jadi isi kode tetap utuh.
 
 ## Instalasi
 
 Cara tercepat: [pemasang satu baris PowerShell atau `npx piluzero`](#pasang-cepat). Cara manual:
 
 1. Buka **[GitHub Releases](https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/latest)**.
-2. Unduh `PILUZERO-Setup-<versi>.exe` (versi terbaru) dan jalankan.
-3. Ikuti setup bergaya Archival Cotton Press: pilih folder instalasi, centang shortcut Desktop, lalu **Selesai & Jalankan PILUZERO**.
+2. Unduh `PILUSZERO-Setup-<versi>.exe` (versi terbaru) dan jalankan.
+3. Ikuti setup bergaya Archival Cotton Press: pilih folder instalasi, centang shortcut Desktop, lalu **Selesai & Jalankan PILUSZERO**.
 
 > Installer belum ditandatangani sertifikat code-signing, jadi Windows SmartScreen dapat menampilkan
 > "Windows protected your PC". Pilih **More info → Run anyway**.
 
-Setelah terpasang, PILUZERO memeriksa GitHub Releases saat dibuka dan setiap kali tombol **Update** diklik.
+Setelah terpasang, PILUSZERO memeriksa GitHub Releases saat dibuka dan setiap kali tombol **Update** diklik.
+
+> Sejak v1.1.3 namanya **PILUSZERO** (sebelumnya PILUZERO). Nama teknis sengaja tidak diganti supaya update
+> otomatis dan data yang tersimpan tetap utuh: folder pemasangan (`PILUZERO`), `PILUZERO.exe`, data di
+> `%APPDATA%\PILUZERO` (termasuk `PILUZERO-MEMORY.md`), folder `PILUZERO Workspace`, variabel `PILUZERO_*`, serta
+> perintah / paket npm `piluzero`.
 
 ## Pengembangan
 
@@ -213,7 +228,7 @@ npm start                # jalankan aplikasi
 npm test                 # uji E2E Playwright terhadap tree dev (tambahkan -- --packaged untuk build)
 npm run test:core        # unit test core Python + uji paritas Python vs JavaScript
 npm run build:core       # rakit runtime Python terisolasi ke out/core-runtime (+ verifikasi)
-npm run dist             # build dist/PILUZERO-Setup-<versi>.exe (termasuk build:core)
+npm run dist             # build dist/PILUSZERO-Setup-<versi>.exe (termasuk build:core)
 ```
 
 Mode dev memakai Python sistem (3.13+, atau `PILUZERO_PYTHON`) untuk menjalankan `core/piluzero.py serve --stdio`;
@@ -228,7 +243,7 @@ installer memakai runtime bawaan.
 | `src/core-host.js` | Menjalankan core headless, meneruskan request / progres / permintaan alat, restart otomatis. |
 | `renderer/desktop/core-client.js` | Mengalihkan panggilan model & agen di jendela ke core; mesin JS sebagai cadangan. |
 | `scripts/build-core.js` | Merakit + memverifikasi runtime Python bawaan (`scripts/build_core_runtime.py`). |
-| `tests/core-parity.js` | Paritas parser/guard/system prompt Python vs JavaScript (44.000+ kasus). |
+| `tests/core-parity.js` | Paritas parser/guard/system prompt Python vs JavaScript (70.000+ kasus). |
 | `tests/run-e2e.js` | Verifikasi runtime seluruh fitur + nol error konsol (server model tiruan yang deterministik). |
 | `tests/real-ai-probe.js` | Cek di mesin nyata: deteksi server model, spesifikasi hardware, jawaban jujur tanpa model. |
 | `tests/real-9router.js` | Cek terhadap 9Router asli: chat, agen, tugas otonom, dikte suara (`--voice file.wav`). |
@@ -241,7 +256,7 @@ installer memakai runtime bawaan.
 ### Rilis
 
 Push tag `v*` → GitHub Actions (`.github/workflows/release.yml`) mem-build installer Windows dan
-mengunggah `PILUZERO-Setup-<versi>.exe`, `.blockmap`, dan `latest.yml` (feed Auto-Update) ke GitHub Releases.
+mengunggah `PILUSZERO-Setup-<versi>.exe`, `.blockmap`, dan `latest.yml` (feed Auto-Update) ke GitHub Releases.
 
 ```bash
 npm version minor

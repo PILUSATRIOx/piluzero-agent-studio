@@ -68,7 +68,7 @@ const os = require('os');
   const agent = process.argv.includes('--agent');
   const prompt = agent
     ? 'Lihat isi folder Downloads di komputerku. Sebutkan jumlah total item di dalamnya dan 3 nama item pertama sesuai urutan daftar.'
-    : 'Balas singkat satu kalimat: koneksi PILUZERO ke 9Router berhasil?';
+    : 'Balas singkat satu kalimat: koneksi PILUSZERO ke 9Router berhasil?';
   const before = await win.evaluate(() => getActiveThread().messages.length);
   await fire(prompt);
   await waitDone(before, 300000, 'CHAT');

@@ -100,7 +100,7 @@
         if (qr.isDark(r, c)) rects += `<rect x="${(c * cell).toFixed(2)}" y="${(r * cell).toFixed(2)}" width="${(cell + 0.15).toFixed(2)}" height="${(cell + 0.15).toFixed(2)}" fill="#1B130C"/>`;
       }
     }
-    box.innerHTML = `<svg id="remote-qr-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 148 148" width="148" height="148" role="img" aria-label="QR Code Remote Chat PILUZERO"><rect width="148" height="148" fill="#FAF5EC"/>${rects}</svg>`;
+    box.innerHTML = `<svg id="remote-qr-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 148 148" width="148" height="148" role="img" aria-label="QR Code Remote Chat PILUSZERO"><rect width="148" height="148" fill="#FAF5EC"/>${rects}</svg>`;
   };
 
   async function start(silent) {

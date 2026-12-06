@@ -8,7 +8,7 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..', '..');
 const v = require(path.join(root, 'package.json')).version;
-const exe = path.join(root, 'dist', `PILUZERO-Setup-${v}.exe`);
+const exe = path.join(root, 'dist', `PILUSZERO-Setup-${v}.exe`);
 const checks = [];
 const add = (name, ok) => checks.push([name, !!ok]);
 

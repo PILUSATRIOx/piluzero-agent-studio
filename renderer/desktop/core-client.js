@@ -1,5 +1,5 @@
 /**
- * PILUZERO Desktop — the agent's brain runs in the Python core (core/piluzero_core), headless behind
+ * PILUSZERO Desktop — the agent's brain runs in the Python core (core/piluzero_core), headless behind
  * Electron (src/core-host.js). This window stays the interface and the hands:
  *
  *   - every model call of the studio (chat, Orchestrator, /delegate, Eval / Arena, cron) goes through

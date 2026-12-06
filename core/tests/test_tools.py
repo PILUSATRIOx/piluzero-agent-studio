@@ -178,7 +178,7 @@ class ToolsTest(unittest.TestCase):
         r = self.run_tag(t, '<pz_remember>suka kopi tanpa gula</pz_remember>')
         self.assertIn('sudah ada di memori', r['model'])
         text = store.mem_read()['text']
-        self.assertTrue(text.startswith('# Memori Sang Penjaga (PILUZERO)'))
+        self.assertTrue(text.startswith('# Memori Sang Penjaga (PILUSZERO)'))
         self.assertIn(' · suka kopi tanpa gula\n', text)
         self.assertTrue(store.memory_file().startswith(os.environ['APPDATA']))
 
@@ -234,7 +234,7 @@ class WebSearchTest(unittest.TestCase):
         from piluzero_core.web import relevant_results
         res = [{'title': 'Kopi Nusantara', 'url': 'https://kopi.example/', 'snippet': 'Harga mulai Rp 25.000'},
                {'title': 'Hasil Kedua', 'url': 'https://kedua.example/', 'snippet': 'cuplikan dua'}]
-        self.assertEqual(relevant_results('harga kopi PILUZERO', res), res)
+        self.assertEqual(relevant_results('harga kopi PILUSZERO', res), res)
         self.assertEqual(relevant_results('AI', res), res)  # no word of 3+ letters: nothing to compare
         self.assertEqual(relevant_results('KOPI', res[1:] + res[:1]), res[1:] + res[:1])
         self.assertIsNone(relevant_results('emas antam', res))

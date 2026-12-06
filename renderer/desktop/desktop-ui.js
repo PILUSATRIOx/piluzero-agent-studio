@@ -1,5 +1,5 @@
 /**
- * PILUZERO Desktop UI add-on
+ * PILUSZERO Desktop UI add-on
  *  - syncs the Params permission policy + execution mode to the native bridge
  *  - header "Update" button, blinking notification dot, version badge
  *  - Archival Cotton Press Update modal (installed vs latest, release notes,
@@ -41,7 +41,7 @@
         <div class="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-ink bg-paper archival-grid">
           <div class="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-inkMuted">
             <span class="w-2 h-2 bg-rust border border-ink inline-block"></span>
-            <span data-no-i18n="true">PILUZERO // UPDATE CENTER</span>
+            <span data-no-i18n="true">PILUSZERO // UPDATE CENTER</span>
           </div>
           <button id="pz-update-close" class="archival-btn px-2 py-1 font-mono text-[10px] uppercase" aria-label="Tutup">
             <i data-lucide="x" class="w-3.5 h-3.5"></i>
@@ -51,7 +51,7 @@
           <div>
             <div class="font-mono text-[10px] uppercase tracking-widest text-rust mb-1">GitHub Releases · Auto-Update</div>
             <h2 id="pz-update-title" class="font-serif text-3xl leading-none text-ink">Pembaruan Software</h2>
-            <p id="pz-update-sub" class="text-sm text-inkMuted mt-1.5">Memeriksa versi terbaru PILUZERO…</p>
+            <p id="pz-update-sub" class="text-sm text-inkMuted mt-1.5">Memeriksa versi terbaru PILUSZERO…</p>
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div class="border border-borderCol bg-paper px-3 py-2.5">
@@ -140,7 +140,7 @@
       badge.classList.toggle('hidden', !hasUpdate);
       badge.textContent = hasUpdate ? 'v' + ui.latest.version : '';
     }
-    btn.title = hasUpdate ? `Update tersedia: v${ui.latest.version}` : 'Cek Update PILUZERO (GitHub Releases)';
+    btn.title = hasUpdate ? `Update tersedia: v${ui.latest.version}` : 'Cek Update PILUSZERO (GitHub Releases)';
   }
 
   function render() {
@@ -182,23 +182,23 @@
         setStatus('sparkles', `Update v${ui.latest.version} tersedia — klik "Unduh & Pasang Update".`);
         break;
       case 'downloading':
-        sub.textContent = `Mengunduh PILUZERO v${ui.latest ? ui.latest.version : ''}…`;
+        sub.textContent = `Mengunduh PILUSZERO v${ui.latest ? ui.latest.version : ''}…`;
         setStatus('download', 'Unduhan berjalan — jangan tutup aplikasi.', false);
         break;
       case 'downloaded':
         sub.textContent = 'Update selesai diunduh.';
-        setStatus('check-circle-2', 'Memasang update & memulai ulang PILUZERO…');
+        setStatus('check-circle-2', 'Memasang update & memulai ulang PILUSZERO…');
         break;
       case 'latest':
         sub.textContent = 'Tidak ada pembaruan yang tertunda.';
-        setStatus('shield-check', 'PILUZERO sudah versi terbaru.');
+        setStatus('shield-check', 'PILUSZERO sudah versi terbaru.');
         break;
       case 'error':
         sub.textContent = 'Pemeriksaan update tidak berhasil.';
         setStatus('alert-triangle', ui.error || 'Gagal menghubungi server update.');
         break;
       default:
-        sub.textContent = 'Memeriksa versi terbaru PILUZERO…';
+        sub.textContent = 'Memeriksa versi terbaru PILUSZERO…';
         setStatus('refresh-cw', 'Siap memeriksa pembaruan.');
     }
   }
@@ -230,7 +230,7 @@
     } else {
       ui.latest = res.info && res.info.version !== ui.current ? res.info : null;
       ui.phase = 'latest';
-      if (manual) toast('PILUZERO sudah versi terbaru');
+      if (manual) toast('PILUSZERO sudah versi terbaru');
     }
     render();
   }
@@ -238,7 +238,7 @@
   function announce() {
     if (!ui.latest || ui.announced === ui.latest.version) return;
     ui.announced = ui.latest.version;
-    toast(`Update PILUZERO v${ui.latest.version} tersedia — klik tombol Update di header`);
+    toast(`Update PILUSZERO v${ui.latest.version} tersedia — klik tombol Update di header`);
   }
 
   async function startDownload() {
@@ -275,7 +275,7 @@
         break;
       case 'downloaded':
         ui.phase = 'downloaded';
-        toast('Update terunduh — PILUZERO akan dimulai ulang');
+        toast('Update terunduh — PILUSZERO akan dimulai ulang');
         render();
         setTimeout(() => { desk.update.install(); }, 1400);
         return;

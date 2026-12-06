@@ -1,4 +1,4 @@
-# PILUZERO - pemasang cepat untuk Windows (PowerShell 5.1+):
+# PILUSZERO - pemasang cepat untuk Windows (PowerShell 5.1+):
 #
 #   irm https://raw.githubusercontent.com/PILUSATRIOx/piluzero-agent-studio/main/install.ps1 | iex
 #
@@ -28,7 +28,7 @@
     return $null
   }
 
-  Write-Host 'PILUZERO: memeriksa rilis terbaru di GitHub ...'
+  Write-Host 'PILUSZERO: memeriksa rilis terbaru di GitHub ...'
   $raw = (Invoke-WebRequest -UseBasicParsing -Uri "$feed/latest.yml").Content
   if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }
   $version = [regex]::Match($raw, "(?m)^version:\s*['""]?([0-9][^'""\s]*)").Groups[1].Value
@@ -39,10 +39,10 @@
 
   $have = Get-Installed
   if ($have -and $have.Version -and ([version]$have.Version -ge [version]$version) -and $env:PILUZERO_FORCE -ne '1') {
-    Write-Host "PILUZERO $($have.Version) sudah versi terbaru (terpasang di $($have.Dir))."
+    Write-Host "PILUSZERO $($have.Version) sudah versi terbaru (terpasang di $($have.Dir))."
     return
   }
-  if ($have) { Write-Host "PILUZERO: memperbarui $($have.Version) -> $version" } else { Write-Host "PILUZERO: memasang versi $version" }
+  if ($have) { Write-Host "PILUSZERO: memperbarui $($have.Version) -> $version" } else { Write-Host "PILUSZERO: memasang versi $version" }
 
   $dir = Join-Path $env:TEMP 'piluzero-install'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -66,7 +66,7 @@
   # all-users install (with a UAC prompt) whenever HKLM still holds an old InstallLocation.
   $silent = $env:PILUZERO_SILENT -eq '1'
   $machine = $have -and $have.Scope -eq 'machine'
-  if (-not $silent) { Write-Host '  membuka jendela pemasang PILUZERO ...' }
+  if (-not $silent) { Write-Host '  membuka jendela pemasang PILUSZERO ...' }
   elseif ($machine) { Write-Host '  memasang tanpa jendela untuk semua pengguna (Windows akan meminta izin admin) ...' }
   else { Write-Host '  memasang tanpa jendela (hanya untuk pengguna ini) ...' }
   $scopeArg = if ($machine) { '/allusers' } else { '/currentuser' }
@@ -77,6 +77,6 @@
   if ($p.ExitCode -ne 0 -or -not $now -or ($now.Version -and $now.Version -ne $version)) {
     throw "Pemasangan tidak selesai (kode keluar $($p.ExitCode))."
   }
-  Write-Host "PILUZERO $version terpasang di $($now.Dir)"
+  Write-Host "PILUSZERO $version terpasang di $($now.Dir)"
   Write-Host "  CLI: & `"$($now.Dir)\resources\core\piluzero.cmd`" doctor"
 }

@@ -1,5 +1,5 @@
 ; =============================================================================
-;  PILUZERO — Sang Penjaga Agent Studio · Custom NSIS theme (Archival Cotton Press)
+;  PILUSZERO — Sang Penjaga Agent Studio · Custom NSIS theme (Archival Cotton Press)
 ;  Powered by Pilusatrio
 ; =============================================================================
 
@@ -19,7 +19,7 @@
 !endif
 
 !macro customHeader
-  BrandingText "PILUZERO · POWERED BY PILUSATRIO"
+  BrandingText "PILUSZERO · POWERED BY PILUSATRIO"
 !macroend
 
 !macro customInit
@@ -30,9 +30,9 @@
 
 ; ---- Welcome page -----------------------------------------------------------
 !macro customWelcomePage
-  !define MUI_WELCOMEPAGE_TITLE "PILUZERO$\r$\nSang Penjaga Agent Studio"
+  !define MUI_WELCOMEPAGE_TITLE "PILUSZERO$\r$\nSang Penjaga Agent Studio"
   !define MUI_WELCOMEPAGE_TITLE_3LINES
-  !define MUI_WELCOMEPAGE_TEXT "Selamat datang di Setup PILUZERO ${VERSION}.$\r$\n$\r$\nAgent Studio desktop bergaya Archival Cotton Press — 80 Skill Market, Local AI Runner (WebGPU), RAG Knowledge Vault, Mission Orchestrator, Browser Bawaan, dan Auto-Update dari GitHub Releases.$\r$\n$\r$\nTahap instalasi:$\r$\n  1. Menyiapkan Direktori$\r$\n  2. Mengekstrak Paket PILUZERO$\r$\n  3. Membuat Shortcut Desktop && Start Menu$\r$\n  4. Registrasi Auto-Updater$\r$\n  5. Selesai && Jalankan PILUZERO$\r$\n$\r$\nKlik Next untuk melanjutkan."
+  !define MUI_WELCOMEPAGE_TEXT "Selamat datang di Setup PILUSZERO ${VERSION}.$\r$\n$\r$\nAgent Studio desktop bergaya Archival Cotton Press — 80 Skill Market, Local AI Runner (WebGPU), RAG Knowledge Vault, Mission Orchestrator, Browser Bawaan, dan Auto-Update dari GitHub Releases.$\r$\n$\r$\nTahap instalasi:$\r$\n  1. Menyiapkan Direktori$\r$\n  2. Mengekstrak Paket PILUSZERO$\r$\n  3. Membuat Shortcut Desktop && Start Menu$\r$\n  4. Registrasi Auto-Updater$\r$\n  5. Selesai && Jalankan PILUSZERO$\r$\n$\r$\nKlik Next untuk melanjutkan."
   !insertmacro skipPageIfUpdated
   !insertmacro MUI_PAGE_WELCOME
 !macroend
@@ -46,7 +46,7 @@
     ${if} ${isUpdated}
       Abort
     ${endif}
-    !insertmacro MUI_HEADER_TEXT "Opsi Instalasi PILUZERO" "Atur shortcut sebelum paket diekstrak."
+    !insertmacro MUI_HEADER_TEXT "Opsi Instalasi PILUSZERO" "Atur shortcut sebelum paket diekstrak."
     nsDialogs::Create 1018
     Pop $0
     ${if} $0 == error
@@ -64,7 +64,7 @@
     ${NSD_CreateLabel} 0 40u 100% 10u "SHORTCUT"
     Pop $1
     SetCtlColors $1 "B04125" "F4ECE0"
-    ${NSD_CreateCheckbox} 0 52u 100% 12u "Buat shortcut PILUZERO di Desktop"
+    ${NSD_CreateCheckbox} 0 52u 100% 12u "Buat shortcut PILUSZERO di Desktop"
     Pop $pzDesktopChk
     SetCtlColors $pzDesktopChk "1B130C" "F4ECE0"
     ${if} $pzWantDesktop != "0"
@@ -76,7 +76,7 @@
     ${NSD_Check} $1
     EnableWindow $1 0
 
-    ${NSD_CreateLabel} 0 92u 100% 30u "Auto-Update akan diregistrasi ke GitHub Releases sehingga PILUZERO dapat memperbarui dirinya langsung dari tombol Update di header aplikasi."
+    ${NSD_CreateLabel} 0 92u 100% 30u "Auto-Update akan diregistrasi ke GitHub Releases sehingga PILUSZERO dapat memperbarui dirinya langsung dari tombol Update di header aplikasi."
     Pop $1
     SetCtlColors $1 "5E4E3E" "F4ECE0"
 
@@ -97,7 +97,7 @@
 !macro customInstall
   SetDetailsPrint both
   DetailPrint "[1/5] Menyiapkan Direktori  ·  $INSTDIR"
-  DetailPrint "[2/5] Mengekstrak Paket PILUZERO  ·  selesai"
+  DetailPrint "[2/5] Mengekstrak Paket PILUSZERO  ·  selesai"
   ${if} $pzWantDesktop == "0"
     Delete "$newDesktopLink"
     DetailPrint "[3/5] Membuat Shortcut Start Menu  ·  Desktop dilewati"
@@ -105,6 +105,6 @@
     DetailPrint "[3/5] Membuat Shortcut Desktop & Start Menu"
   ${endif}
   DetailPrint "[4/5] Registrasi Auto-Updater  ·  GitHub Releases"
-  DetailPrint "[5/5] Selesai  ·  PILUZERO siap dijalankan"
+  DetailPrint "[5/5] Selesai  ·  PILUSZERO siap dijalankan"
   SetDetailsPrint none
 !macroend

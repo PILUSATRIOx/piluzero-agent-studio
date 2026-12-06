@@ -1,4 +1,4 @@
-"""The PILUZERO tool-tag protocol (model-agnostic: works with any chat model).
+"""The PILUSZERO tool-tag protocol (model-agnostic: works with any chat model).
 
     Files    <pz_ls/> <pz_read/> <pz_find/> <pz_grep/> <pz_write> <pz_edit> <pz_trash/>
     System   <pz_cmd> (cmd / PowerShell / background) <pz_proc/> <pz_launch/>

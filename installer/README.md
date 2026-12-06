@@ -1,6 +1,6 @@
 # piluzero
 
-Pemasang cepat dan peluncur CLI untuk **PILUZERO — Sang Penjaga Agent Studio**, agen AI otonom desktop untuk
+Pemasang cepat dan peluncur CLI untuk **PILUSZERO — Sang Penjaga Agent Studio**, agen AI otonom desktop untuk
 Windows: <https://github.com/PILUSATRIOx/piluzero-agent-studio>
 
 ```powershell

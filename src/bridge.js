@@ -338,7 +338,7 @@ function registerBridge(getWindow) {
     }
     const { response } = await dialog.showMessageBox(win, {
       type: 'warning',
-      title: 'PILUZERO — Konfirmasi Kontrol Device',
+      title: 'PILUSZERO — Konfirmasi Kontrol Device',
       message: title,
       detail: `${detail}\n\nMode eksekusi: ${policy.execMode.toUpperCase()}`,
       buttons: ['Izinkan', 'Tolak'],
@@ -608,7 +608,7 @@ function registerBridge(getWindow) {
     const file = memoryFile();
     let cur = '';
     try { cur = await fsp.readFile(file, 'utf8'); } catch (_) {}
-    if (!cur) cur = '# Memori Sang Penjaga (PILUZERO)\n\nFakta & preferensi pengguna yang diingat lintas percakapan. Boleh diedit manual.\n\n';
+    if (!cur) cur = '# Memori Sang Penjaga (PILUSZERO)\n\nFakta & preferensi pengguna yang diingat lintas percakapan. Boleh diedit manual.\n\n';
     if (cur.includes(clean)) return { ok: true, path: file, duplicate: true, notes: cur.split('\n').filter((l) => l.startsWith('- ')).length };
     cur += `- ${new Date().toISOString().slice(0, 10)} · ${clean}\n`;
     await fsp.mkdir(path.dirname(file), { recursive: true });

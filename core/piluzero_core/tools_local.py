@@ -156,7 +156,7 @@ class LocalTools:
 
     def _need(self, key: str, label: str):
         if not self.perms.get(key):
-            raise OSError(f'Izin {label} dinonaktifkan di konfigurasi PILUZERO (piluzero config set {key} true).')
+            raise OSError(f'Izin {label} dinonaktifkan di konfigurasi PILUSZERO (piluzero config set {key} true).')
 
     def confirm(self, title: str, detail: str, require_in_auto: bool, info: dict) -> bool:
         if self.mode == 'turbo':
@@ -535,7 +535,7 @@ class LocalTools:
                 listing = '\n'.join(('[DIR] ' if f['type'] == 'dir' else '      ') + f['name'] + ('' if f['type'] == 'dir' else '  (' + fmt_size(f['size']) + ')')
                                     + ('  ' + f['modified'][:10] if f.get('modified') else '') for f in shown)
                 project_note = ''
-                instr = next((f for f in files if f['type'] != 'dir' and re.match('(AGENTS|CLAUDE|PILUZERO)\\.md\\Z', f['name'], re.I) and f['size'] < 200000), None)
+                instr = next((f for f in files if f['type'] != 'dir' and re.match('(AGENTS|CLAUDE|PILUSZERO|PILUZERO)\\.md\\Z', f['name'], re.I) and f['size'] < 200000), None)
                 if instr and instr['path'] not in ctx.setdefault('instructions', set()):
                     ctx['instructions'].add(instr['path'])
                     try:
@@ -671,12 +671,12 @@ class LocalTools:
 
     def _need_fs(self):
         if not self.perms.get('fileSystem'):
-            raise OSError('Izin Akses File & Folder dinonaktifkan di konfigurasi PILUZERO.')
+            raise OSError('Izin Akses File & Folder dinonaktifkan di konfigurasi PILUSZERO.')
 
     def _need_dev(self):
         if not self.perms.get('deviceControl'):
-            raise OSError('Izin Operasi & Kontrol Device dinonaktifkan di konfigurasi PILUZERO.')
+            raise OSError('Izin Operasi & Kontrol Device dinonaktifkan di konfigurasi PILUSZERO.')
 
     def _need_net(self):
         if not self.perms.get('externalBrowser'):
-            raise OSError('Izin Browser & Internet dinonaktifkan di konfigurasi PILUZERO.')
+            raise OSError('Izin Browser & Internet dinonaktifkan di konfigurasi PILUSZERO.')

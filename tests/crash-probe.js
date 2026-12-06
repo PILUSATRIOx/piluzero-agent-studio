@@ -18,7 +18,7 @@ const os = require('os');
   await win.waitForFunction(() => typeof state !== 'undefined', null, { timeout: 30000 });
   const gone = await app.evaluate(({ app: a }) => new Promise((resolve) => { global.__pzGone = null; a.on('render-process-gone', (_e, _wc, d) => { global.__pzGone = d; }); resolve(true); }));
   console.log('notification permission:', await win.evaluate(() => Notification.permission));
-  await win.evaluate(() => { try { const n = new Notification('PILUZERO — probe', { body: 'uji notifikasi' }); window.__n = !!n; } catch (e) { window.__n = 'ERR ' + e.message; } });
+  await win.evaluate(() => { try { const n = new Notification('PILUSZERO — probe', { body: 'uji notifikasi' }); window.__n = !!n; } catch (e) { window.__n = 'ERR ' + e.message; } });
   await new Promise((r) => setTimeout(r, 4000));
   let alive = 'unknown';
   try { alive = await win.evaluate(() => 'alive:' + window.__n); } catch (e) { alive = 'DEAD: ' + e.message; }

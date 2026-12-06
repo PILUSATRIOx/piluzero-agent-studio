@@ -1,5 +1,5 @@
 /**
- * Real AI provider discovery for PILUZERO (main process, plain Node http).
+ * Real AI provider discovery for PILUSZERO (main process, plain Node http).
  *
  * Looks for model servers running on this computer — 9Router, Ollama, LM Studio — and
  * reports what is really there: reachable or not, the real model list with capabilities,

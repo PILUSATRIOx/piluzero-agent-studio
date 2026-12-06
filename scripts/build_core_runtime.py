@@ -1,4 +1,4 @@
-"""Assembles the Python runtime that ships inside the PILUZERO installer (resources/core).
+"""Assembles the Python runtime that ships inside the PILUSZERO installer (resources/core).
 
     python scripts/build_core_runtime.py <output-dir>
 
@@ -45,7 +45,7 @@ def compile_to(src: str, dst: str, display: str):
 
 def build(out: str):
     if sys.platform != 'win32' or sys.maxsize <= 2 ** 32:
-        raise SystemExit('Runtime PILUZERO dibangun dari CPython Windows 64-bit.')
+        raise SystemExit('Runtime PILUSZERO dibangun dari CPython Windows 64-bit.')
     if sys.version_info < (3, 13):
         raise SystemExit('Butuh Python 3.13+ (ssl.get_unverified_chain untuk verifikasi TLS lewat Windows).')
     base = sys.base_prefix

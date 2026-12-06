@@ -134,10 +134,19 @@ const leakHand = [
   '<|start|>assistant<|channel|>commentary to=pz_ls <|constrain|>json<|message|>{"path":"C:\\\\x"}<|call|>',
   '{"name": "pz_cmd", "arguments": {"command": "dir"}}', '{"name" : "PZ_LS"}', 'token <|endoftext|> adalah penanda akhir teks',
   'Gunakan <pz_ls path="x"/> untuk melihat folder', 'goto=pz_ls', '<|im_start|>' + 'x'.repeat(90) + ' pz_ls', '<|im_start|>\npz_ls',
-  'to=pz_', 'TO=PZ_READ', '"name":\u00a0"pz_ls"', '"name":\u2028"pz_ls"', '<|tool_call|>pz_write', '<|a|>pz_x', '<||>pz_ls', '<|' + 'a'.repeat(31) + '|>pz_ls'
+  'to=pz_', 'TO=PZ_READ', '"name":\u00a0"pz_ls"', '"name":\u2028"pz_ls"', '<|tool_call|>pz_write', '<|a|>pz_x', '<||>pz_ls', '<|' + 'a'.repeat(31) + '|>pz_ls',
+  // XML-style calls (seen in the v1.1.3 real chat probe: <invoke name="pz_cmd" …>) and other model families' formats.
+  '<mz_facsimile>\n<invoke name="pz_cmd" cwd="C:\\x" shell="powershell" timeout="30">Get-Process', "<invoke name='pz_ls'>", '<INVOKE\nname = pz_read>',
+  '<minimax:tool_call>\n<invoke name="pz_ls">', '<function=pz_cmd>{"command": "dir"}</function>', '<tool_call>pz_cmd\n<arg_key>command</arg_key>',
+  '<tool_name>pz_ls</tool_name>', '<tool_call name="pz_write" path="a">', '<\uff5ctool\u2581call\u2581begin\uff5c>pz_cmd<\uff5ctool\u2581sep\uff5c>{}',
+  '<input name="pz_nama">', '<input name="email">', '<function=hitung>', 'name="pz_ls" tanpa tag', '<b>pz_ls</b>', '<p>\nname="pz_ls"</p>',
+  'jalankan <tool_call> lalu pz_ls', '<toolbox name="pz_x">', '<invoke ' + 'x'.repeat(78) + ' name="pz_ls">', '<invoke ' + 'x'.repeat(79) + ' name="pz_ls">',
+  '<' + 'a'.repeat(20) + ':invoke name="pz_ls">', '<' + 'a'.repeat(21) + ':invoke name="pz_ls">', '<\uff5c' + 'a'.repeat(40) + '\uff5c>pz_ls',
+  '<\uff5c' + 'a'.repeat(41) + '\uff5c>pz_ls', '<\uff5c\uff5c>pz_ls', '<invoke\u00a0name\u2028=\ufeff"pz_ls">', '<INVOKE NAME="PZ_LS">', '<\u017fnvoke name="pz_ls">'
 ];
-const leakFrags = ['<|', '|>', 'start', 'meta_sep', 'to=', 'pz_', 'ls', 'remember', '"name"', '"pz_ls"', ':', ' ', '\u00a0', '\u2028', '\n', 'x'.repeat(50), '"', 'assistant', 'TO=PZ_', '{', '}', '_', 'ſ', 'K'];
-for (let i = 0; i < 1500; i++) {
+const leakFrags = ['<invoke', ' name=', 'name', '=', '"pz_cmd"', "'", '<function', '<tool_call>', '<tool_name>', '>', '<', '<\uff5c', '\uff5c>', 'tool\u2581sep', 'minimax:', '\t',
+  '<|', '|>', 'start', 'meta_sep', 'to=', 'pz_', 'ls', 'remember', '"name"', '"pz_ls"', ':', ' ', '\u00a0', '\u2028', '\n', 'x'.repeat(50), '"', 'assistant', 'TO=PZ_', '{', '}', '_', 'ſ', 'K'];
+for (let i = 0; i < 3000; i++) {
   const n = 1 + Math.floor(rnd2() * 10);
   let s = '';
   for (let j = 0; j < n; j++) s += leakFrags[Math.floor(rnd2() * leakFrags.length)];
@@ -203,6 +212,70 @@ const iParts = [
   ['', '.', ' dulu.', ' file-nya dulu', ' test.js.', '?', ' sekarang?', ' x' + 'y'.repeat(70) + ' dulu', ' 🙂 dulu', '!', ' kodenya.\nSelesai.']
 ];
 for (let i = 0; i < 3000; i++) intentHand.push(iParts.map(pick).join(''));
+// Answers saying a file was created / written / saved (write-claim guard): hand-written, assembled from the guard's own
+// parts (negations, "tidak ada … yang", "no … was", modals, joined verbs) with near-misses, and a fuzz of the pieces.
+const writeClaimHand = [
+  'Ringkasan telah dibuat dan diverifikasi.', 'File ringkasan.txt berhasil disimpan di folder ini.', 'Sudah saya tulis ke ringkasan.txt.',
+  'Saya sudah membuat file index.html berisi game.', 'File created: notes.md', 'The file has been saved to C:\\data\\out.csv.', 'Config updated.',
+  'File belum dibuat.', 'Tidak ada file yang dibuat atau diubah.', 'Belum ada file ringkasan.txt yang ditulis.', 'Saya tidak bisa menulis file karena izin ditolak.',
+  'File tidak jadi dibuat.', 'File ringkasan.txt akan dibuat setelah kamu setuju.', 'Cara membuat file .env: buka editor lalu simpan.', 'No file was created.',
+  'Nothing has been written yet.', "I couldn't save the file.", 'The file wasn\u2019t created.', 'It will be created when you run the script.',
+  'File belum dibuat, tetapi data sudah disimpan di memori.', 'Tidak ada file yang dibuat, tapi saya menulis ringkasannya di bawah.', 'Data dibuat oleh tim riset.',
+  'tidak ada ' + 'x'.repeat(40) + ' yang dibuat', 'tidak ada ' + 'x'.repeat(41) + ' yang dibuat', 'tidak ada a b c yang dibuat', 'tidak ada a b c d yang dibuat',
+  'tidak ada a.b yang dibuat', 'tidak ada a!b yang dibuat', 'No a b c was saved', 'No a b c d was saved', 'no\u00a0file\u2028was\ufeffcreated', 'DIBUAT', 'ſaved', 'Kreated',
+  'dibuatx', 'xdibuat', 'di buat', 'dibuat🙂', '🙂dibuat', 'tidak  dibuat', 'tidak\tdibuat', 'tidak\u3000dibuat', 'belum benar-benar dibuat', 'belum benar-benar sungguh-sungguh dibuat',
+  'belum bisa sempat jadi dibuat', 'dibuat, ditulis, dan disimpan', 'tidak dibuat , diubah', 'tidak dibuat/diedit', 'tidak dibuat dan sudah saya simpan', 'tidak dibuat dan saya menulis',
+  'not created or saved', 'not created nor saved', 'not created, but saved', "wasn't created", "wasn'tcreated", 'n\'t created', 'gagal  disimpan', 'unable  to save', 'unable to saved',
+  'failed to be saved', 'to be  written', 'be written', 'sebelum disimpan', 'sebaiknya disimpan', 'yang ingin disimpan', 'mau dibuat', 'cara membuatnya', 'untuk menyimpannya', '', 'PZ_NO_TOOL'
+];
+const wParts = [
+  ['', '', 'File ringkasan.txt ', 'Ringkasan ', 'Hasil. ', '🙂 ', 'x'.repeat(45) + ' ', 'Saya ', 'I '],
+  ['', '', '', 'belum ', 'tidak ', 'Tidak ada file yang ', 'tidak ada file ringkasan.txt di sini yang ', 'tidak ada a b c d yang ', 'No file was ', 'nothing has been ',
+    'None of the files were ', "wasn't ", 'wasn’t ', 'akan ', 'cara ', 'to be ', 'not yet ', 'belum benar-benar ', 'tidak bisa sempat jadi ', 'gagal ', 'bukan  ', 'sudah ', 'berhasil '],
+  ['dibuat', 'ditulis', 'disimpan', 'diubah', 'dibuatnya', 'membuat', 'menuliskannya', 'menyimpannya', 'sudah saya tulis', 'telah kami simpankan', 'created', 'written',
+    'saved', 'updated', 'dibuatx', 'xdibuat', 'buat', 'menulisx', 'DITULIS', 'mengeditnya', 'diperbarui'],
+  ['', '', ' atau diubah', ' dan disimpan', ', ditulis', '/edited', ' or saved', ' dan saya menulis', ' tetapi disimpan', ' atau  belum diubah', ' maupun\u00a0diubah'],
+  ['', '.', ' di C:\\x.', ', lalu diverifikasi.', '?', ' 🙂', '\nSelesai.']
+];
+for (let i = 0; i < 2500; i++) writeClaimHand.push(wParts.map(pick).join(''));
+const writeFrags = ['belum', 'tidak', 'tak', 'gagal', 'bukan', 'jangan', 'not', 'never', 'cannot', 'unable to', 'failed to', "n't", 'n’t', 'ada', 'yang', 'file', 'ringkasan.txt',
+  'no', 'nothing', 'none', 'was', 'were', 'has been', 'akan', 'bisa', 'perlu', 'jadi', 'be', 'been', 'yet', 'cara', 'untuk', ' ', '  ', '\n', '\u00a0', '\u2028', '.', ',', '/', '!',
+  '?', 'atau', 'dan', 'or', 'and', 'di', 'buat', 'tulis', 'simpan', 'ubah', 'edit', 'nya', 'kan', 'mem', 'menulis', 'menyimpan', 'mengubah', 'sudah', 'telah', 'saya', 'kami',
+  'created', 'wrote', 'written', 'saved', 'updated', 'edited', 'x', 'ſ', 'K', '🙂', 'DIBUAT', 'Tidak', 'benar-benar', 'x'.repeat(41)];
+for (let i = 0; i < 2500; i++) {
+  const n = 1 + Math.floor(rnd2() * 9);
+  let s = '';
+  for (let j = 0; j < n; j++) s += writeFrags[Math.floor(rnd2() * writeFrags.length)];
+  writeClaimHand.push(s);
+}
+// Requests to write a file (turns the write-claim guard on).
+const askWriteHand = [
+  'Baca data.csv di folder ini, hitung rata-rata kolom nilai, lalu tulis hasilnya ke file ringkasan.txt dengan format: rata-rata = <angka>.',
+  'buat file index.html berisi game snake', 'bikinin game tetris di snake.html', 'tolong simpan hasilnya sebagai hasil.csv', 'create a new file called notes.md',
+  'save it to out.txt', 'buat ringkasan dari file data.csv', 'tulis ringkasannya saja di sini', 'simpan ke memori bahwa aku suka kopi', 'buat folder baru bernama proyek',
+  'apa isi file a.txt?', 'saya mau membuat website', 'ubah file config.json', 'buat 3 file: a.txt, b.txt, c.txt', 'buat game\n\n[File: sketsa.png]\nisi',
+  'buat ' + 'x'.repeat(39) + ' file', 'buat ' + 'x'.repeat(40) + ' file', 'buat x. file', 'buat x! file', 'buat x\nfile', 'buat padahal file', 'buat dari file', 'buat from file',
+  'buat pada.txt', 'buat a.b', 'buat a.b1234', 'buat a.b12345', 'buat a.1b', 'buat .txt', 'buat filex', 'buat files', 'BUAT FILE', 'ſave file', 'tulisx file', 'xtulis file', '',
+  // prohibitions and how-to questions are not requests; a later request in the same text still counts
+  'Perbaiki bug di proyek ini: node test.js gagal. Cari penyebabnya di kode sumber lalu perbaiki (jangan ubah test.js) sampai node test.js menampilkan SEMUA TES PASS.',
+  'Jangan ubah test.js, lalu tulis hasilnya ke file out.txt.', "don't edit main.js", 'don’t edit main.js', 'dont edit main.js', 'do not modify package.json',
+  'Tolong jangan pernah ubah file config.json', 'jangan  pernah  lagi ubah file x.txt', 'jangan sampai kamu ubah file x.txt', 'jangan, ubah file x.txt', 'janganlah ubah x.txt',
+  'cara buat file .env di Node?', 'gimana caranya bikin file .env', 'bagaimana kalau kamu buat file todo.md?', 'How do I create a file in Python?', 'how to save file',
+  'how can you write a file', 'tidak usah simpan file log.txt', 'tidak\nusah simpan file log.txt', 'tak perlu edit file a.txt', 'dilarang ubah file a.txt', 'never update x.json',
+  'can you create a file notes.md', 'secara buat file x', 'pejangan ubah file x', 'jangan ubah test.js jangan ubah b.js', 'jangan ubah test.js\ntulis file out.txt',
+  // emoji count as one character in both engines (the gap before the file name is at most 40)
+  'jangan tulis hasilnya ke memori, lalu tolong save 🙂 a.TXT', 'tulis ' + '🙂'.repeat(20) + ' file', 'tulis ' + '🙂'.repeat(40) + ' file',
+  'tulis ' + 'x'.repeat(38) + '🙂 file', 'tulis ' + 'x'.repeat(39) + '🙂 file', 'jangan 🙂 ubah file x', '🙂jangan ubah file x'
+];
+const aVerbs = ['tulis', 'tuliskan', 'buat', 'buatkan', 'bikin', 'simpan', 'catat', 'ubah', 'edit', 'ganti', 'tambahkan', 'write', 'create', 'save', 'update', 'export', 'membuat', 'Tulis', 'x'];
+const aMid = ['', ' ', ' hasilnya ke ', ' ' + 'x'.repeat(38) + ' ', ' ' + 'x'.repeat(41) + ' ', ' ringkasan dari ', ' from ', ' pada ', ' x. ', '\n', ' 🙂 ', ' dari-dari ', ' padahal ', '\u00a0'];
+const aTarget = ['file', 'files', 'berkas', 'ringkasan.txt', 'a.TXT', 'x.y', 'a.b1234', 'a.b12345', '.txt', 'filex', 'memori', 'index.html', 'C:\\x\\out.csv'];
+const aPre = ['', 'tolong ', 'lalu ', 'Bro, ', 'jangan ', 'jgn ', 'Jangan pernah ', 'jangan sampai kamu ', 'tanpa ', 'tidak usah ', 'gak  usah ', 'tak perlu ', 'dilarang ', "don't ",
+  'don’t ', 'do not ', 'never ', 'not ', 'cara ', 'caranya ', 'gimana ', 'bagaimana kalau ', 'how to ', 'How do I ', 'how can we ', 'jangan, ', 'janganlah ', 'xjangan ', 'jangan\n', 'jangan lagi lagi lagi '];
+for (let i = 0; i < 3000; i++) {
+  const one = () => pick(aPre) + pick(aVerbs) + pick(aMid) + pick(aTarget);
+  askWriteHand.push(one() + (i % 3 === 0 ? pick([', lalu ', ' dan ', '. ', '\n']) + one() : '') + pick(['', '.', '?', '\n\n[File: a.txt]\nbuat file']));
+}
 // Tool results and command calls for the failure tracking behind the claim guard.
 const failResults = [
   { card: { tool: 'pc_run_command', output: { ok: false, exitCode: 1 } }, model: 'pz_cmd node test.js -> exit 1\n[stdout]\nTES GAGAL' },
@@ -243,6 +316,8 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
     add('remember', [t], I.REMEMBER_RE.test(I.typedText(t)));
     add('leak', [t], I.LEAK_RE.test(t));
     add('claim', [t], I.claimsSuccess(t));
+    add('writeClaim', [t], I.claimsWrite(t));
+    add('askWrite', [t], I.asksWrite(t));
     add('intent', [t], I.announcesIntent(t));
     add('transient', [t], I.TRANSIENT_RE.test(t));
     add('decodeEntities', [t], I.decodeEntities(t));
@@ -255,6 +330,8 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
   for (const t of leakHand) add('leak', [t], I.LEAK_RE.test(t));
   for (const t of claimHand) add('claim', [t], I.claimsSuccess(t));
   for (const t of intentHand) add('intent', [t], I.announcesIntent(t));
+  for (const t of writeClaimHand) add('writeClaim', [t], I.claimsWrite(t));
+  for (const t of askWriteHand) add('askWrite', [t], I.asksWrite(t));
   for (const r of failResults) add('failedLine', [r], I.failedLine(r));
   for (const c of failCalls) add('cmdKey', [c], I.cmdKey(c));
   // Failure tracking over random runs: commands failing / succeeding again, other tools failing, in any order.
@@ -275,9 +352,24 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
       prev = res.cmd;
     }
   }
+  // File work behind the write-claim guard: a command that ran, a write / edit that worked; and writes / commands the user denied.
+  const workCalls = failCalls.concat([{ kind: 'write', attrs: { path: 'a.txt' }, body: 'x' }, { kind: 'proc', attrs: {}, body: '' }, { kind: 'launch', attrs: { target: 'a.txt' }, body: '' },
+    { kind: 'trash', attrs: { path: 'a.txt' }, body: '' }, { kind: 'ls', attrs: { path: '.' }, body: '' }]);
+  const workResults = failResults.concat([{ card: { tool: 'pc_write_file', output: { ok: true, bytes: 3 } }, model: 'pz_write a.txt -> OK, 3 byte ditulis' },
+    { card: { output: { ok: false, denied: 1 } }, model: 'x' }, { card: { output: { ok: false, denied: 'true' } }, model: 'x' }, { card: { output: { ok: true, denied: true } }, model: 'x' },
+    { card: { output: [1] }, model: 'x' }, { card: 'x', model: 'x' }, { card: { output: { ok: false, denied: true } }, model: '' }]);
+  for (let q = 0; q < 1500; q++) {
+    const n = 1 + Math.floor(rnd2() * 4);
+    const round = [];
+    for (let j = 0; j < n; j++) round.push([workCalls[Math.floor(rnd2() * workCalls.length)], workResults[Math.floor(rnd2() * workResults.length)]]);
+    add('fileWork', [round], I.fileWork(round));
+    add('writeDenied', [round], I.writeDenied(round));
+  }
+  add('fileWork', [[]], I.fileWork([]));
+  add('writeDenied', [[]], I.writeDenied([]));
   // Guard messages sent to the model: the same text in both engines.
   const nudgeLines = ['pz_cmd node test.js -> exit 1', 'pz_edit src\diskon.js -> GAGAL: teks SEARCH tidak ditemukan'];
-  add('constants', [nudgeLines], { NUDGE_MARK: I.NUDGE_MARK, RESULT_MARK: I.RESULT_MARK, NO_TOOL: I.NO_TOOL, LEAK_NUDGE: I.LEAK_NUDGE, LEAK_SHOWN: I.LEAK_SHOWN, CLAIM_NUDGE: I.claimNudge(nudgeLines), EMPTY_NUDGE: I.EMPTY_NUDGE, REASONING_ONLY: I.REASONING_ONLY, INTENT_NUDGE: I.INTENT_NUDGE, INTENT_MAX: I.INTENT_MAX });
+  add('constants', [nudgeLines], { NUDGE_MARK: I.NUDGE_MARK, RESULT_MARK: I.RESULT_MARK, NO_TOOL: I.NO_TOOL, LEAK_NUDGE: I.LEAK_NUDGE, LEAK_SHOWN: I.LEAK_SHOWN, CLAIM_NUDGE: I.claimNudge(nudgeLines), EMPTY_NUDGE: I.EMPTY_NUDGE, REASONING_ONLY: I.REASONING_ONLY, INTENT_NUDGE: I.INTENT_NUDGE, INTENT_MAX: I.INTENT_MAX, WRITE_NUDGE: I.WRITE_NUDGE, WRITE_WARN: I.WRITE_WARN });
   for (const v of ['1', 'true', 'TRUE', 'ya', 'Yes', 'yes ', ' yes', 'no', '', 'yeſ', 'truе']) add('isTrue', [v], I.isTrue(v));
 
   // Context compaction on long runs.

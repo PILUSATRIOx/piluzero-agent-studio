@@ -1,4 +1,4 @@
-"""PILUZERO CLI — Sang Penjaga in the terminal.
+"""PILUSZERO CLI — Sang Penjaga in the terminal.
 
     piluzero                         interactive chat with the autonomous agent
     piluzero run "tugas ..."         one task, prints the final answer (scripts: --json)
@@ -400,7 +400,7 @@ def cmd_doctor(args, cfg) -> int:
         out(json.dumps(results, ensure_ascii=False, indent=2))
         return 0
     width = min(cliui.term_width(sys.stdout), cliui.WIDTH_CAP) - 1
-    out(co('●', EYE) + ' ' + co('PILUZERO', RUST_B) + co(' // ', MUTED) + co('DOCTOR', GOLD_B)
+    out(co('●', EYE) + ' ' + co('PILUSZERO', RUST_B) + co(' // ', MUTED) + co('DOCTOR', GOLD_B)
         + co(f" · v{__version__} · {L('cek server model & konfigurasi CLI', 'model servers & CLI configuration')}", MUTED))
     out('')
     out(co(L('Server model', 'Model servers'), GOLD_B))
@@ -598,7 +598,7 @@ def build_parser():
     p = _Parser(
         prog='piluzero', add_help=False, formatter_class=_HelpFormat,
         usage='piluzero [' + L('perintah', 'command') + '] [' + L('opsi', 'options') + ']',
-        description=L('PILUZERO CLI — agen otonom Sang Penjaga di terminal.', 'PILUZERO CLI — Sang Penjaga, the autonomous agent in your terminal.'),
+        description=L('PILUSZERO CLI — agen otonom Sang Penjaga di terminal.', 'PILUSZERO CLI — Sang Penjaga, the autonomous agent in your terminal.'),
         epilog=L('contoh:\n'
                  '  piluzero                                 ngobrol & beri tugas secara interaktif\n'
                  '  piluzero run "rapikan folder ini"        satu tugas lalu keluar\n'
@@ -673,7 +673,7 @@ def main(argv=None) -> int:
     _COLOR_OUT = _enable_color(sys.stdout)
     if args.command == 'version':
         import platform
-        out(f'PILUZERO Core {__version__} (Python {platform.python_version()}, {sys.executable})')
+        out(f'PILUSZERO Core {__version__} (Python {platform.python_version()}, {sys.executable})')
         return 0
     if args.command is None:
         args = parser.parse_args(['chat'] + argv)

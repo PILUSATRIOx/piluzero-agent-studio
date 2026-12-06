@@ -1,4 +1,4 @@
-/* PILUZERO Desktop add-on styles — Archival Cotton Press */
+/* PILUSZERO Desktop add-on styles — Archival Cotton Press */
 @keyframes pz-update-blink {
   0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(57, 255, 20, 0.0); }
   50% { opacity: 0.35; transform: scale(0.82); box-shadow: 0 0 0 4px rgba(57, 255, 20, 0.25); }

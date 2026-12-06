@@ -32,7 +32,7 @@ CLI="dist/win-unpacked/resources/core/piluzero.cmd"
 # A spoken dictation sample made by the Windows speech synthesizer (English sentence, ~5 s).
 VOICE="$OUT/voice-sample.wav"
 make_voice() {
-  powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.Speech; \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \$s.SetOutputToWaveFile('$(cygpath -w "$VOICE")'); \$s.Speak('Hello PILUZERO, please open the downloads folder and list the newest files.'); \$s.Dispose()"
+  powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.Speech; \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \$s.SetOutputToWaveFile('$(cygpath -w "$VOICE")'); \$s.Speak('Hello PILUSZERO, please open the downloads folder and list the newest files.'); \$s.Dispose()"
   [ -s "$VOICE" ] && echo "voice sample: $(wc -c < "$VOICE") bytes"
 }
 

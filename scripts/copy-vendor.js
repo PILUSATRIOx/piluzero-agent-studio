@@ -1,5 +1,5 @@
 /**
- * Copies every runtime dependency PILUZERO used to pull from a CDN into
+ * Copies every runtime dependency PILUSZERO used to pull from a CDN into
  * renderer/assets so the desktop build works 100% offline.
  *   - lucide.min.js, qrcode.min.js, mermaid.min.js  -> renderer/assets/vendor
  *   - Instrument Serif / Jost / JetBrains Mono woff2 -> renderer/assets/fonts (+ fonts.css)

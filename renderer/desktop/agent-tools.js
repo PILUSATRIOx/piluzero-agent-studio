@@ -1,5 +1,5 @@
 /**
- * PILUZERO Desktop Agent — autonomous agent loop with real computer + internet tools.
+ * PILUSZERO Desktop Agent — autonomous agent loop with real computer + internet tools.
  *
  * Model-agnostic tag protocol (works with any OpenAI-compatible model, 9Router combos, Ollama ...),
  * executed by the native bridge. Permissions (Params -> Izin Akses Komputer) and the
@@ -53,9 +53,9 @@
     if (!enabled()) return '';
     const p = perms();
     const lines = [];
-    lines.push('[PILUZERO DESKTOP AGENT — AGEN OTONOM DENGAN AKSES NYATA KE KOMPUTER PENGGUNA]');
-    lines.push('Gaya jawaban: JANGAN memakai emoji atau simbol piktograf apa pun (centang, roket, folder, panah bergambar, dll.) — UI PILUZERO memakai ikon kustom sendiri. Tulis dengan teks biasa, heading, daftar, dan tabel markdown.');
-    lines.push('Kamu berjalan di dalam aplikasi desktop PILUZERO di komputer ' + (info && info.platform === 'win32' ? 'Windows' : 'milik') + ' pengguna' + (info && info.user ? ` (user: ${info.user})` : '') + '. Kamu BENAR-BENAR bisa mengakses komputer ini' + (p.externalBrowser ? ' dan internet' : '') + ' memakai alat di bawah. Jangan pernah menjawab bahwa kamu tidak punya akses — langsung gunakan alatnya.');
+    lines.push('[PILUSZERO DESKTOP AGENT — AGEN OTONOM DENGAN AKSES NYATA KE KOMPUTER PENGGUNA]');
+    lines.push('Gaya jawaban: JANGAN memakai emoji atau simbol piktograf apa pun (centang, roket, folder, panah bergambar, dll.) — UI PILUSZERO memakai ikon kustom sendiri. Tulis dengan teks biasa, heading, daftar, dan tabel markdown.');
+    lines.push('Kamu berjalan di dalam aplikasi desktop PILUSZERO di komputer ' + (info && info.platform === 'win32' ? 'Windows' : 'milik') + ' pengguna' + (info && info.user ? ` (user: ${info.user})` : '') + '. Kamu BENAR-BENAR bisa mengakses komputer ini' + (p.externalBrowser ? ' dan internet' : '') + ' memakai alat di bawah. Jangan pernah menjawab bahwa kamu tidak punya akses — langsung gunakan alatnya.');
     const tools = [];
     if (p.fileSystem) {
       tools.push('<pz_ls path="C:\\Users\\nama\\Downloads"/> — isi folder (nama, tipe, ukuran, tanggal)');
@@ -84,11 +84,11 @@
     if (!p.fileSystem) lines.push('- (Akses File & Folder DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)');
     if (!p.deviceControl) lines.push('- (Operasi & Kontrol Device DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)');
     if (!p.externalBrowser) lines.push('- (Browser & Internet DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)');
-    lines.push('Cara pakai: tulis tag persis seperti format di atas (boleh beberapa sekaligus), JANGAN dibungkus code block, lalu berhenti menulis (cukup tag-nya; jangan menulis bahwa kamu belum menerima hasil). PILUZERO menjalankannya dan mengirim hasilnya pada pesan berikutnya. Jangan mengarang isi folder/file/output/halaman sebelum menerima hasil alat. Path relatif mengarah ke folder Workspace.');
-    lines.push('Cara kerja agen otonom: (1) Untuk tugas multi-langkah, buat rencana dengan pz_todo lalu kerjakan sampai semua langkah selesai, perbarui todo setiap ada kemajuan. (2) Kumpulkan konteks dulu (ls/find/grep/read) sebelum mengubah apa pun. (3) Untuk mengubah file yang sudah ada, pakai pz_edit (bukan menulis ulang seluruh file). (4) Setelah membuat/mengubah sesuatu, VERIFIKASI: jalankan, tes, atau baca ulang hasilnya. Jika ada error, analisis dan perbaiki sendiri lalu ulangi sampai berhasil. (5) Bekerja mandiri sampai tugas tuntas; hanya berhenti untuk bertanya bila butuh keputusan atau data yang hanya dimiliki pengguna. (6) Untuk informasi terkini atau di luar pengetahuanmu, gunakan pz_search lalu pz_fetch dan sebutkan sumbernya. (7) Jawaban akhir (tanpa tag): ringkas apa yang dikerjakan, hasil verifikasi, dan lokasi file yang dibuat/diubah.');
+    lines.push('Cara pakai: tulis tag persis seperti format di atas (boleh beberapa sekaligus), JANGAN dibungkus code block, lalu berhenti menulis (cukup tag-nya; jangan menulis bahwa kamu belum menerima hasil). PILUSZERO menjalankannya dan mengirim hasilnya pada pesan berikutnya. Jangan mengarang isi folder/file/output/halaman sebelum menerima hasil alat. Path relatif mengarah ke folder Workspace.');
+    lines.push('Cara kerja agen otonom: (1) Untuk tugas multi-langkah, buat rencana dengan pz_todo lalu kerjakan sampai semua langkah selesai, perbarui todo setiap ada kemajuan. (2) Kumpulkan konteks dulu (ls/find/grep/read) sebelum mengubah apa pun. (3) Untuk mengubah file yang sudah ada, pakai pz_edit (bukan menulis ulang seluruh file). Isi file yang kamu tulis sendiri (kode, teks, hasil hitungan) selalu lewat pz_write/pz_edit, bukan lewat perintah (>, Out-File, Set-Content, echo): hanya perubahan lewat pz_write/pz_edit yang tersimpan sebagai checkpoint dan bisa dibatalkan pengguna. (4) Setelah membuat/mengubah sesuatu, VERIFIKASI: jalankan, tes, atau baca ulang hasilnya. Jika ada error, analisis dan perbaiki sendiri lalu ulangi sampai berhasil. (5) Bekerja mandiri sampai tugas tuntas; hanya berhenti untuk bertanya bila butuh keputusan atau data yang hanya dimiliki pengguna. (6) Untuk informasi terkini atau di luar pengetahuanmu, gunakan pz_search lalu pz_fetch dan sebutkan sumbernya. (7) Jawaban akhir (tanpa tag): ringkas apa yang dikerjakan, hasil verifikasi, dan lokasi file yang dibuat/diubah.');
     if (info && info.paths) {
       const pp = info.paths;
-      const named = [['Home', pp.home], ['Desktop', pp.desktop], ['Documents', pp.documents], ['Downloads', pp.downloads], ['Pictures', pp.pictures], ['Music', pp.music], ['Videos', pp.videos], ['Workspace PILUZERO', pp.workspace]]
+      const named = [['Home', pp.home], ['Desktop', pp.desktop], ['Documents', pp.documents], ['Downloads', pp.downloads], ['Pictures', pp.pictures], ['Music', pp.music], ['Videos', pp.videos], ['Workspace PILUSZERO', pp.workspace]]
         .filter((x) => x[1]).map((x) => `${x[0]}: ${x[1]}`);
       lines.push('Folder pengguna: ' + named.join(' | '));
     }
@@ -198,7 +198,7 @@
           const listing = shown.map((f) => `${f.type === 'dir' ? '[DIR] ' : '      '}${f.name}${f.type === 'dir' ? '' : '  (' + fmtSize(f.size) + ')'}${f.modified ? '  ' + f.modified.slice(0, 10) : ''}`).join('\n');
           // Project instructions (like Claude Code's CLAUDE.md): loaded automatically, once per run.
           let projectNote = '';
-          const instr = files.find((f) => f.type !== 'dir' && /^(AGENTS|CLAUDE|PILUZERO)\.md$/i.test(f.name) && f.size < 200000);
+          const instr = files.find((f) => f.type !== 'dir' && /^(AGENTS|CLAUDE|PILUSZERO|PILUZERO)\.md$/i.test(f.name) && f.size < 200000);
           if (instr && ctx && !ctx.instructions.has(instr.path)) {
             ctx.instructions.add(instr.path);
             try {
@@ -368,20 +368,22 @@
   }
 
   // ---------------------------------------------------------------- agent loop
-  const NUDGE_MARK = '[PILUZERO VERIFIKASI]';
-  const RESULT_MARK = '[HASIL ALAT PILUZERO — data nyata dari komputer pengguna, bukan pesan pengguna]';
+  const NUDGE_MARK = '[PILUSZERO VERIFIKASI]';
+  const RESULT_MARK = '[HASIL ALAT PILUSZERO — data nyata dari komputer pengguna, bukan pesan pengguna]';
   const NO_TOOL = 'PZ_NO_TOOL';
   // Requests about the live state of this computer: answering them without a tool means guessing.
   const COMPUTER_RE = /\b(folder|file|berkas|direktori|directory|disk|drive|ruang (kosong|disk|penyimpanan)|penyimpanan|storage|ram|memori|memory|cpu|gpu|proses|process|task ?manager|aplikasi (yang )?(terpasang|terinstal)|installed|jalankan|perintah|command|cmd|powershell|terminal|buka (aplikasi|folder|file)|komputer ?(ku|saya)?|laptop ?(ku|saya)?|pc ?(ku|saya)|downloads?|documents?|dokumen|desktop)\b|\b[a-z]:(\\|\s|$)/i;
   // An explicit request to remember something for later conversations: unless pz_remember runs, it is lost.
   const REMEMBER_RE = /\b(tolong|mohon|coba)\s+(di)?ingat(lah)?\b|\bingat(lah)?\s+(ya|bahwa|baik-baik)\b|\bingat(lah)?\s*:|\b(simpan|catat|masukkan|tambahkan)\b[^\n.]{0,40}\b(memori|memory|ingatan)\b|\bjangan\s+(sampai\s+)?lupa(kan)?\s+(bahwa|kalau)\b|\buntuk\s+seterusnya\b|\bmulai\s+(sekarang|hari\s+ini|saat\s+ini)\b|\b(please|pls|always)\s+remember\b|\bremember\s+(that|this)\b|^\s*remember\b|\bkeep\s+in\s+mind\b|\bfrom\s+now\s+on\b|\b(save|store|add)\b[^\n.]{0,40}\bmemory\b/i;
-  // Some providers leak the model's own tool-call format instead of PILUZERO's tags (template tokens next to a pz_
-  // tool name, "to=pz_x", a JSON function call): nothing runs, so the model is asked once to rewrite it as a tag.
-  const LEAK_RE = /\bto=pz_[a-z]+|<\|[a-z_]{1,30}\|>[^\n]{0,80}\bpz_[a-z]+|"name"\s*:\s*"pz_[a-z]+"/i;
-  const LEAK_NUDGE = ' Balasanmu memakai format pemanggilan alat internal model (token seperti <|...|> atau "to=pz_..."), bukan tag ' +
-    'PILUZERO, jadi TIDAK ada yang dijalankan. Tulis ulang persis dalam format tag dari daftar alat, mis. ' +
+  // Some providers leak the model's own tool-call format instead of PILUSZERO's tags (template tokens next to a pz_
+  // tool name, "to=pz_x", a JSON function call, an XML call such as <invoke name="pz_x"> / <function=pz_x> /
+  // <tool_call>pz_x, DeepSeek's <｜…｜> tokens): nothing runs, so the model is asked once to rewrite it as a tag.
+  const LEAK_RE = /\bto=pz_[a-z]+|<\|[a-z_]{1,30}\|>[^\n]{0,80}\bpz_[a-z]+|"name"\s*:\s*"pz_[a-z]+"|<\s*(?:[a-z_]{1,20}:)?(?:invoke|tool_call|tool_use|tool|function_call|function|call)\b[^<>]{0,80}?\bname\s*=\s*["']?pz_[a-z]+|<\s*function\s*=\s*["']?pz_[a-z]+|<\s*tool_(?:call|name)\s*>\s*pz_[a-z]+|<\uff5c[^\uff5c\n]{1,40}\uff5c>[^\n]{0,80}\bpz_[a-z]+/i;
+  const LEAK_NUDGE = ' Balasanmu memakai format pemanggilan alat internal model (token seperti <|...|>, "to=pz_..." atau ' +
+    '<invoke name="pz_...">), bukan tag ' +
+    'PILUSZERO, jadi TIDAK ada yang dijalankan. Tulis ulang persis dalam format tag dari daftar alat, mis. ' +
     '<pz_remember>isi</pz_remember> atau <pz_ls path="C:\\folder"/>, atau berikan jawaban akhir biasa tanpa token khusus.';
-  const LEAK_SHOWN = '_Model mengirim pemanggilan alat dalam format internalnya sendiri (bukan tag PILUZERO), jadi tidak ada yang ' +
+  const LEAK_SHOWN = '_Model mengirim pemanggilan alat dalam format internalnya sendiri (bukan tag PILUSZERO), jadi tidak ada yang ' +
     'dijalankan. Kirim ulang pesanmu, atau pilih model/combo lain._';
   // A reply with no answer and no tool call (only a reasoning trace, or nothing): asked once for the final answer.
   const EMPTY_NUDGE = ' Balasanmu barusan tidak berisi jawaban untuk pengguna (hanya jejak penalaran atau kosong) dan tidak memanggil ' +
@@ -393,6 +395,39 @@
   // A success claim ("berhasil", "semua tes lulus", "fixed"); group 1 is a negation right before it ("belum berhasil").
   const CLAIM_RE = /((\b(belum|tidak|tak|not|never)|n't)\s+(lagi\s+|sepenuhnya\s+|sempat\s+|pernah\s+|yet\s+|been\s+)?)?\b(berhasil|sukses|lulus|beres|tuntas|selesai|(sudah|telah|kini|sekarang)\s+(di)?(perbaiki|betulkan|benar|jalan|berjalan|berfungsi|bekerja|normal|teratasi|selesai|bisa)|pass(es|ed|ing)?|fixed|resolved|succeeded|successful(ly)?|works)\b/i;
   const CLAIM_ALL = new RegExp(CLAIM_RE.source, 'gi');
+  // A reply saying a file was created / written / saved / changed ("telah dibuat", "berhasil disimpan", "sudah saya
+  // tulis", "created"). Group 1 makes it no claim: a negation or modal right before it ("belum dibuat", "tidak bisa
+  // menulis", "akan dibuat", "to be saved"), "tidak ada file yang dibuat" or "no file was created". Verbs joined by
+  // "atau" / "dan" / "or" share it ("tidak dibuat atau diubah").
+  const WRITE_MID = '((bisa|dapat|sempat|pernah|perlu|jadi|akan|berhasil|sukses|benar-benar|sungguh-sungguh|be|been|yet|ever|actually|really' +
+    '|successfully|properly)\\s+){0,2}';
+  const WRITE_VERB = '(di(buat|buatkan|bikin|tulis|tuliskan|simpan|simpankan|perbarui|ubah|edit)(nya)?|mem(buat|buatkan|perbarui)(nya)?' +
+    '|menulis(kan)?(nya)?|menyimpan(nya)?|mengubah(nya)?|mengedit(nya)?' +
+    '|(sudah|telah)\\s+(saya|aku|kami)\\s+(buat|tulis|simpan|perbarui|ubah|edit)(kan)?' +
+    '|created|wrote|written|saved|updated|modified|edited)\\b';
+  const WRITE_NOT = "(\\b(belum|tidak|tak|gagal|bukan|jangan|not|never|cannot|unable\\s+to|failed\\s+to)|n['’]t)\\s+" + WRITE_MID +
+    '|\\b(akan|bakal|harus|wajib|perlu|bisa|dapat|boleh|ingin|mau|hendak|sebaiknya|cara|untuk|agar|supaya|sebelum|jika|kalau' +
+    '|bila|apabila|will|would|should|must|can|could|may|might|to|be|if|before|until)\\s+' + WRITE_MID +
+    '|\\b(tidak|tak|belum)\\s+ada\\s+([^\\s!?]{1,40}\\s+){0,3}?yang\\s+' + WRITE_MID +
+    '|\\b(no|nothing|none)\\s+([^\\s!?]{1,40}\\s+){0,3}?(was|were|is|are|has\\s+been|have\\s+been|had\\s+been|got|gets|get)\\s+' + WRITE_MID;
+  const WRITE_CLAIM_RE = new RegExp('(' + WRITE_NOT + ')?\\b' + WRITE_VERB + '(\\s*(,|/)\\s*' + WRITE_MID + WRITE_VERB +
+    '|\\s+(atau|maupun|ataupun|dan|serta|or|and|nor)\\s+' + WRITE_MID + WRITE_VERB + ')*', 'i');
+  const WRITE_CLAIM_ALL = new RegExp(WRITE_CLAIM_RE.source, 'gi');
+  // A request to create / write / save / change a file ("tulis hasilnya ke file ringkasan.txt", "buat file HTML", "ubah
+  // config.json"); a file named after "dari" / "from" is the source, not the target ("buat ringkasan dari file data.csv").
+  const ASK_WRITE_RE = /\b(tulis|tuliskan|tulisin|buat|buatkan|buatin|bikin|bikinkan|bikinin|simpan|simpankan|simpenin|catat|catatkan|ubah|ubahlah|edit|perbarui|tambahkan|ganti|ekspor|export|write|create|save|generate|update|modify)\b((?!\b(dari|from|pada)\b)[^\n.!?]){0,40}?(\b(files?|berkas)\b|\w\.[a-z][a-z0-9]{0,4}\b)/i;
+  const ASK_WRITE_ALL = new RegExp(ASK_WRITE_RE.source, 'gi');
+  // The words right before such a verb that make it a prohibition or a how-to question (up to two filler words between).
+  const NOT_ASK_RE = new RegExp('\\b(jangan|janganlah|jgn|tanpa|tidak\\s+usah|tak\\s+usah|gak\\s+usah|ga\\s+usah|nggak\\s+usah|gausah|tidak\\s+perlu|tak\\s+perlu|dilarang|not|never|dont|\\w*n[\'’]t|cara|caranya|bagaimana|gimana' +
+    '|how\\s+to|how\\s+(do|can|should|would)\\s+(i|you|we))\\s+((pernah|perlu|usah|sampai|lagi|kamu|kau|lu|you|ever|to)\\s+){0,2}$', 'i');
+  const WRITE_NUDGE = ' Pengguna meminta file ditulis atau diubah, tetapi dalam tugas ini belum ada pz_write atau pz_edit yang berhasil ' +
+    'dan tidak ada perintah yang dijalankan, jadi penulisan itu BELUM terjadi di komputer ini, apa pun isi jawabanmu. ' +
+    'Kerjakan SEKARANG: tulis filenya dengan pz_write (atau ubah dengan pz_edit), baca ulang dengan pz_read untuk ' +
+    'verifikasi, lalu berikan jawaban akhir. Jika kamu perlu bertanya dulu kepada pengguna, file itu memang tidak ' +
+    'bisa dibuat dan jawabanmu sudah menjelaskan alasannya, file itu sudah ada sebelum tugas ini, atau pengguna ' +
+    'tidak meminta file dibuat atau diubah, balas persis: ' + NO_TOOL;
+  const WRITE_WARN = '_Catatan PILUSZERO: dalam tugas ini tidak ada file yang benar-benar ditulis atau diubah (tidak ada pz_write/pz_edit ' +
+    'yang berhasil dan tidak ada perintah yang dijalankan). Kirim ulang permintaanmu bila file itu memang perlu dibuat._';
   // A reply that only announces what the agent is about to do ("Saya akan memeriksa kode sumber…", "Let me check…")
   // and calls no tool: nothing was done. It counts when a sentence starts with the announcement; an offer after a
   // condition ("Jika Anda mau, saya akan…") does not, nor does a reply ending with a question to the user.
@@ -438,6 +473,19 @@
     for (const m of String(text || '').matchAll(CLAIM_ALL)) if (!m[1]) return true;
     return false;
   }
+  function claimsWrite(text) {
+    for (const m of String(text || '').matchAll(WRITE_CLAIM_ALL)) if (!m[1]) return true;
+    return false;
+  }
+  function asksWrite(text) {
+    // A verb right after a prohibition or a how-to question is not a request ("jangan ubah test.js", "don't edit
+    // main.js", "cara buat file .env", "how do I create a file"); the next match in the text still counts.
+    // Characters beyond U+FFFF (emoji) become one plain symbol: JavaScript counts them as two units, which would
+    // make the 40-character gap of ASK_WRITE_RE, and so the first match, differ between the two engines.
+    const t = Array.from(typedText(text), (c) => (c.length > 1 ? '~' : c)).join('');
+    for (const m of t.matchAll(ASK_WRITE_ALL)) if (!NOT_ASK_RE.test(t.slice(0, m.index))) return true;
+    return false;
+  }
   function claimNudge(lines) {
     return ' Jawaban akhirmu menyatakan berhasil, tetapi hasil alat berikut masih GAGAL dan belum disusul hasil yang berhasil:\n' +
       lines.map((l) => '- ' + l).join('\n') +
@@ -466,6 +514,19 @@
       } else if (line) other.push(line);
     }
     return { cmd, other };
+  }
+  function deniedResult(r) {
+    const out = r && r.card && r.card.output;
+    return !!out && typeof out === 'object' && out.denied === true;
+  }
+  // Whether a tool round may have written files: a command that ran (it may write files), or a pz_write / pz_edit
+  // that did not fail.
+  function fileWork(round) {
+    return round.some(([c, r]) => ((c.kind === 'cmd' || c.kind === 'proc') && !deniedResult(r)) || ((c.kind === 'write' || c.kind === 'edit') && !failedLine(r)));
+  }
+  // Whether the user denied a pz_write / pz_edit / pz_cmd in a tool round: the agent must not be pushed to do it again.
+  function writeDenied(round) {
+    return round.some(([c, r]) => (c.kind === 'write' || c.kind === 'edit' || c.kind === 'cmd') && deniedResult(r));
   }
   // A user message may carry images (OpenAI multimodal array); only its text parts count here.
   const textOf = (c) => (Array.isArray(c) ? c.map((p) => (p && p.type === 'text' ? p.text : '')).join('\n') : String(c || ''));
@@ -527,9 +588,9 @@
       if (!rounds || (document.hasFocus() && !document.hidden)) return;
       const n = (asstMsg && asstMsg.tools ? asstMsg.tools.filter((t) => t.tool !== 'auto_context_skill').length : rounds);
       const body = `${n} alat dijalankan dalam ${Math.max(1, Math.round(ms / 1000))} detik. Klik untuk melihat hasilnya.`;
-      const note = new Notification('PILUZERO — tugas agen selesai', { body, silent: false });
+      const note = new Notification('PILUSZERO — tugas agen selesai', { body, silent: false });
       note.onclick = () => { try { window.focus(); } catch (_) {} };
-      window.pzLastNotification = { title: 'PILUZERO — tugas agen selesai', body };
+      window.pzLastNotification = { title: 'PILUSZERO — tugas agen selesai', body };
     } catch (_) {}
   }
 
@@ -553,6 +614,12 @@
     const canUseTools = !!(p0.fileSystem || p0.deviceControl);
     const askedAboutComputer = canUseTools && COMPUTER_RE.test(typedText(lastUserText(msgs)));
     const askedToRemember = REMEMBER_RE.test(typedText(lastUserText(msgs)));
+    const askedToWrite = canUseTools && asksWrite(lastUserText(msgs));
+    let wroteFiles = false;
+    let userDenied = false;
+    let writeNudged = false;
+    let writeAnswer = '';
+    let writeRound = -1;
     let nudged = false;
     let intentNudges = 0;
     let planNudged = false;
@@ -671,6 +738,28 @@
             continue;
           }
           shown = noTool && claimNudged && claimRound === toolRounds ? claimAnswer : answer;
+          const claimOpen = claimNudged && claimRound === toolRounds;
+          // Guard: the user asked for a file to be written or changed and nothing in this run could have done it
+          // (no pz_write / pz_edit that worked, no command), whatever the answer says ("file sudah dibuat", "file X
+          // berisi ...", or nothing about it): have it really write the file, once. PZ_NO_TOOL (it must ask first,
+          // the file cannot be made and the answer says why, it existed before this task, or none was asked for)
+          // keeps the answer. Still no file after the nudge, or a file claim after a write the user denied, gets
+          // an honest note.
+          if (noTool && writeNudged && !claimOpen) {
+            if (writeRound === toolRounds) shown = writeAnswer;
+          } else if (askedToWrite && !wroteFiles) {
+            if (!writeNudged && !userDenied && !claimOpen && step < MAX_STEPS - 1) {
+              writeNudged = true;
+              writeAnswer = shown;
+              writeRound = toolRounds;
+              if (text) reasoning = joinText(reasoning, '[Jawaban tanpa file yang diminta (tidak ada pz_write/pz_edit) — diminta menulis sungguhan] ' + text);
+              onDelta({ content: 'Memeriksa file yang diminta…', reasoning });
+              msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
+              msgs.push({ role: 'user', content: NUDGE_MARK + WRITE_NUDGE });
+              continue;
+            }
+            if (writeNudged || claimsWrite(shown) || !(userDenied || claimOpen)) shown = joinText(shown, WRITE_WARN);
+          }
           break;
         }
         if (cancelled()) break;
@@ -713,6 +802,8 @@
           round.push([{ kind: k, attrs: {}, body: '' }, { card: tcard, model: `pz_${k} -> ${tcard.output.error}` }]);
         }
         ({ cmd: cmdFails, other: otherFails } = trackFailures(cmdFails, round));
+        if (fileWork(round)) wroteFiles = true;
+        if (writeDenied(round)) userDenied = true;
         // Guard: the same tool calls again and again means the model is stuck.
         const sig = JSON.stringify(calls.map((c) => [c.kind, c.attrs, c.body]));
         repeats = sig === lastSig ? repeats + 1 : 0;
@@ -722,14 +813,14 @@
           shown = joinText(narration.join('\n\n'), '_Agen berhenti: alat yang sama dipanggil berulang tanpa kemajuan. Coba beri instruksi yang lebih spesifik._');
           break;
         }
-        if (repeats >= (onlyPolling ? 6 : 2)) report.push('[PERINGATAN PILUZERO] Kamu memanggil alat yang sama berulang kali dengan hasil yang sama. Ubah pendekatan, atau berikan jawaban akhir bila tugas sudah selesai.');
+        if (repeats >= (onlyPolling ? 6 : 2)) report.push('[PERINGATAN PILUSZERO] Kamu memanggil alat yang sama berulang kali dengan hasil yang sama. Ubah pendekatan, atau berikan jawaban akhir bila tugas sudah selesai.');
 
         msgs.push({ role: 'assistant', content: last.content || '(memanggil alat)' });
         const planLine = ctx.plan ? `\n\nRencana saat ini (${ctx.plan.filter((t) => t.done).length}/${ctx.plan.length} selesai):\n` + ctx.plan.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.text}`).join('\n') : '';
         msgs.push({
           role: 'user',
           content: RESULT_MARK + '\n\n' + report.join('\n\n---\n\n') + planLine +
-            `\n\nLanjutkan permintaan terakhir pengguna (putaran alat ${step + 2} dari maks ${MAX_STEPS}; ini hitungan internal PILUZERO, bukan langkah dari pengguna). Jika ada ERROR, perbaiki lalu coba lagi. Verifikasi hasil sebelum menyatakan selesai. Pakai alat lagi bila perlu, atau berikan jawaban akhir yang rapi untuk pengguna tanpa tag alat.`
+            `\n\nLanjutkan permintaan terakhir pengguna (putaran alat ${step + 2} dari maks ${MAX_STEPS}; ini hitungan internal PILUSZERO, bukan langkah dari pengguna). Jika ada ERROR, perbaiki lalu coba lagi. Verifikasi hasil sebelum menyatakan selesai. Pakai alat lagi bila perlu, atau berikan jawaban akhir yang rapi untuk pengguna tanpa tag alat.`
         });
         shown = '';
         if (step === MAX_STEPS - 1) shown = joinText(narration.join('\n\n'), `_Batas ${MAX_STEPS} langkah alat tercapai. Kirim "lanjutkan" untuk meneruskan._`);
@@ -760,6 +851,6 @@
   window.pzAgentTools = {
     systemBlock, parseCalls, parseEditBlocks, parseTodo, findTruncated, stripTags, execCall, call, compactContext, notifyDone,
     ready: infoReady, MAX_STEPS, AGENT_MIN_TOKENS,
-    internals: { COMPUTER_RE, REMEMBER_RE, INTENT_RE, INTENT_NUDGE, INTENT_MAX, announcesIntent, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
+    internals: { COMPUTER_RE, REMEMBER_RE, INTENT_RE, INTENT_NUDGE, INTENT_MAX, announcesIntent, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, WRITE_CLAIM_RE, ASK_WRITE_RE, WRITE_NUDGE, WRITE_WARN, claimsWrite, asksWrite, fileWork, writeDenied, TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
   };
 })();

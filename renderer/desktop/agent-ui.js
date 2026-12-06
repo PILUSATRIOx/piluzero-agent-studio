@@ -1,5 +1,5 @@
 /**
- * PILUZERO Agent UI — keeps the chat tidy no matter how many tools the agent runs.
+ * PILUSZERO Agent UI — keeps the chat tidy no matter how many tools the agent runs.
  *
  *  - Layout guard: long paths / URLs / inline code / tables wrap or scroll inside their own box,
  *    so the chat column never grows wider than the window (no more "terpotong" chat).

@@ -79,7 +79,7 @@ def user_name() -> str:
 
 
 def app_data_dir() -> str:
-    """Electron's userData for PILUZERO (%APPDATA%\\PILUZERO): memory and checkpoints are shared
+    """Electron's userData for PILUSZERO (%APPDATA%\\PILUZERO): memory and checkpoints are shared
     between the desktop app and the CLI."""
     if IS_WIN:
         base = os.environ.get('APPDATA') or os.path.join(home_dir(), 'AppData', 'Roaming')
@@ -93,7 +93,7 @@ def app_data_dir() -> str:
 def move_to_trash(path: str) -> None:
     """Recycle Bin (asks Windows to warn before a permanent delete if the drive has no Recycle Bin)."""
     if not IS_WIN:
-        raise OSError('Recycle Bin hanya tersedia di Windows pada PILUZERO CLI.')
+        raise OSError('Recycle Bin hanya tersedia di Windows pada PILUSZERO CLI.')
     FO_DELETE = 3
     FOF_SILENT, FOF_NOCONFIRMATION, FOF_ALLOWUNDO, FOF_NOERRORUI, FOF_WANTNUKEWARNING = 0x4, 0x10, 0x40, 0x400, 0x4000
     op = _SHFILEOPSTRUCTW()

@@ -1,5 +1,5 @@
 /**
- * PILUZERO Layout Guard — nothing gets clipped, whatever the window size or open panels.
+ * PILUSZERO Layout Guard — nothing gets clipped, whatever the window size or open panels.
  *
  *  - Side panels (Hub, Params, Artifact, Browser) are re-fitted whenever one opens/closes, the
  *    window resizes, the sidebar toggles or a drawer is dragged: the chat column always keeps at

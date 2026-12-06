@@ -153,6 +153,9 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(any(m.get('method') == 'agent.delta' and m['params']['content'].startswith('Langkah 1 · ') for m in seen))
         sys_prompt = [r for r in self.mock.requests if r['body'].get('model') == 'agent'][0]['body']['messages'][0]['content']
         self.assertIn('(user: nama)', sys_prompt)
+        # files the agent writes go through pz_write/pz_edit (seen in v1.1.3: a file made with a PowerShell command
+        # had no checkpoint, so "piluzero undo" could not remove it)
+        self.assertIn('selalu lewat pz_write/pz_edit, bukan lewat perintah (>, Out-File, Set-Content, echo)', sys_prompt)
         self.assertEqual([r['body']['max_tokens'] for r in self.mock.requests if r['body'].get('model') == 'agent'], [8192, 8192])
 
     def test_agent_tool_error_from_host(self):

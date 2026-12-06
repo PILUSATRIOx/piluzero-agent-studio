@@ -129,7 +129,7 @@ class Peer:
             with self._plock:
                 pending, self._pending = self._pending, {}
             for slot in pending.values():
-                slot['error'] = {'code': -32003, 'message': 'Host PILUZERO ditutup.'}
+                slot['error'] = {'code': -32003, 'message': 'Host PILUSZERO ditutup.'}
                 slot['ev'].set()
             self.eof = True
 
