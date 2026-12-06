@@ -114,10 +114,13 @@
       temperature: c.temperature,
       topP: c.topP,
       maxTokens: c.maxTokens,
-      streaming: !!c.streaming
+      streaming: !!c.streaming,
+      // Tests shorten the 90 s no-response limit (window.pzNoResponseMs); unset = core default.
+      noResponseMs: Number(window.pzNoResponseMs) > 0 ? Number(window.pzNoResponseMs) : undefined
     };
   }
   const fallbackToast = (model) => { try { showToast(`Fallback otomatis ke ${model}...`); } catch (_) {} };
+  const noResponseToast = (p) => { try { showToast(`${p.model} belum mulai menjawab dalam ${p.seconds} detik, dikirim ulang...`); } catch (_) {} };
 
   // ------------------------------------------------------------------ model calls -> core llm.chat
   window.callLiveHttpsModel = async function (messagesPayload, onDelta, overrideModel) {
@@ -139,6 +142,7 @@
         onNotify: (method, p) => {
           if (method === 'llm.delta' && wantDeltas) onDelta({ content: p.content || '', reasoning: p.reasoning || '', usedModel: p.usedModel });
           else if (method === 'llm.fallback') fallbackToast(p.model);
+          else if (method === 'llm.noresponse') noResponseToast(p);
         }
       });
       usedPython();
@@ -193,6 +197,7 @@
             if (asstMsg && Array.isArray(asstMsg.tools)) (p.cards || []).forEach((card) => asstMsg.tools.push(card));
             try { renderChat(); } catch (_) {}
           } else if (method === 'llm.fallback') fallbackToast(p.model);
+          else if (method === 'llm.noresponse') noResponseToast(p);
         },
         onTool: (call) => T.execCall(call, ctx)
       });

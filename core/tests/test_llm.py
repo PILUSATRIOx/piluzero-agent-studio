@@ -179,6 +179,80 @@ class LLMTest(unittest.TestCase):
         self.assertTrue(got.is_set())
         self.assertLess(time.monotonic() - t0, 5)
 
+    # ---- a streaming request the server takes but never starts answering (router stuck on one provider)
+    def no_response_chat(self, model, **kw):
+        self.mock.calls.clear()
+        seen = []
+        t0 = time.monotonic()
+        out = chat(self.conn(model, noResponseMs=500), [{'role': 'user', 'content': 'x'}], kw.pop('on_delta', lambda d: None),
+                   on_no_response=lambda m, s: seen.append((m, s)), **kw)
+        return out, seen, time.monotonic() - t0
+
+    def test_no_response_is_sent_again(self):
+        out, seen, took = self.no_response_chat('mute')
+        self.assertEqual(out['content'], 'dijawab ulang')
+        self.assertEqual(seen, [('mute', 1)])
+        self.assertEqual(len(self.mock.requests), 2)
+        self.assertEqual(self.mock.requests[0]['body'], self.mock.requests[1]['body'])
+        self.assertLess(took, 3)
+
+    def test_second_attempt_may_take_longer(self):
+        # A local model that is still loading: the re-sent request gets no 0.5 s limit.
+        out, seen, took = self.no_response_chat('mute-late')
+        self.assertEqual(out['content'], 'akhirnya')
+        self.assertEqual(seen, [('mute-late', 1)])
+        self.assertEqual(len(self.mock.requests), 2)
+        self.assertGreater(took, 1.6)
+
+    def test_no_limit_for_non_streaming_answers(self):
+        # Non-streaming answers start only once complete, so a long one must not be cut.
+        out, seen, _ = self.no_response_chat('latejson', stream=False)
+        self.assertEqual(out['content'], 'json lambat')
+        self.assertEqual((seen, len(self.mock.requests)), ([], 1))
+
+    def test_headers_in_time_then_slow_data_is_fine(self):
+        out, seen, took = self.no_response_chat('headslow')
+        self.assertEqual(out['content'], 'data lambat')
+        self.assertEqual((seen, len(self.mock.requests)), ([], 1))
+        self.assertGreater(took, 1.1)
+
+    def test_default_limit_is_90_seconds(self):
+        from piluzero_core.llm import NO_RESPONSE_MS, no_response_ms
+        self.assertEqual(NO_RESPONSE_MS, 90000)
+        self.assertEqual(no_response_ms({}), 90000)
+        self.assertEqual(no_response_ms({'noResponseMs': None}), 90000)
+        self.assertEqual(no_response_ms({'noResponseMs': '0'}), 90000)
+        self.assertEqual(no_response_ms({'noResponseMs': 'x'}), 90000)
+        self.assertEqual(no_response_ms({'noResponseMs': 2500}), 2500)
+
+    def test_stop_while_waiting_for_the_first_byte(self):
+        tok = CancelToken()
+        threading.Timer(0.3, tok.cancel).start()
+        self.mock.calls.clear()
+        t0 = time.monotonic()
+        with self.assertRaises(Cancelled):
+            chat(self.conn('deaf', noResponseMs=5000), [{'role': 'user', 'content': 'x'}], lambda d: None, token=tok)
+        self.assertLess(time.monotonic() - t0, 2)
+        self.assertEqual(len(self.mock.requests), 1)
+
+    def test_request_level_no_response(self):
+        from piluzero_core.net import NoResponse, request
+        srv = socket.socket()
+        srv.bind(('127.0.0.1', 0))
+        srv.listen(1)
+        held = []
+        threading.Thread(target=lambda: held.append(srv.accept()), daemon=True).start()
+        t0 = time.monotonic()
+        try:
+            with self.assertRaises(NoResponse) as cm:
+                request('POST', f'http://127.0.0.1:{srv.getsockname()[1]}/v1/chat/completions', body=b'{}', first_byte_timeout=0.4)
+            self.assertIn('belum mulai menjawab', str(cm.exception))
+            self.assertLess(time.monotonic() - t0, 3)
+        finally:
+            for c, _ in held:
+                c.close()
+            srv.close()
+
     def test_normalize_chat_url(self):
         self.assertEqual(normalize_chat_url(' http://localhost:20128/v1/ '), 'http://localhost:20128/v1/chat/completions')
         self.assertEqual(normalize_chat_url('http://h/v1/chat/completions'), 'http://h/v1/chat/completions')

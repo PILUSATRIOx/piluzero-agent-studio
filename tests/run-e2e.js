@@ -277,6 +277,19 @@ function startMockRuntime() {
           const dir = ([...allText.matchAll(/FLAKY_DIR=(\S+)/g)].pop() || [])[1] || '.';
           return sse([{ content: rounds === 0 ? `<pz_ls path="${dir}"/>` : 'FLAKY-FINAL ' + /flaky\.txt/.test(allText) }]);
         }
+        // A router stuck on one provider (seen on a real 9Router combo): the first request for each MUTE_ID
+        // gets nothing at all, not even headers; the request sent again is answered.
+        if (reqJson.model === 'mock-mute') {
+          const id = ([...allText.matchAll(/MUTE_ID=(\S+)/g)].pop() || [])[1] || '-';
+          mockLog.mute = mockLog.mute || {};
+          mockLog.mute[id] = (mockLog.mute[id] || 0) + 1;
+          if (mockLog.mute[id] === 1) {
+            res.on('close', () => { if (!res.writableEnded) mockLog.muteClosed = (mockLog.muteClosed || 0) + 1; });
+            setTimeout(() => { if (!res.writableEnded && !res.destroyed) { res.writeHead(503); res.end(); } }, 30000);
+            return;
+          }
+          return sse([{ content: 'MUTE-RETRY-OK ' + mockLog.mute[id] }]);
+        }
         // A model that starts answering and then hangs: only the Stop button can end it.
         if (reqJson.model === 'mock-slow') {
           mockLog.slowCalls = (mockLog.slowCalls || 0) + 1;
@@ -1203,6 +1216,33 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       assert(/\[Instruksi proyek dari AGENTS\.md/.test(a.content) && /ATURAN-PROYEK-XYZ/.test(a.content), a.content.slice(0, 600));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
     return `3 fetch @900ms selesai bersamaan (selisih mulai ${spread}ms, total ${ms}ms) · urutan hasil terjaga · 503 -> retry -> lanjut (${mockLog.flakyCalls} request) · AGENTS.md otomatis dibaca`;
+  });
+
+  await check('04 Model diam (router macet di satu provider): dibatalkan setelah batas tunggu, dikirim ulang, jawaban tetap datang', async () => {
+    const id = 'm' + Date.now();
+    mockLog.muteClosed = 0;
+    // The real limit is 90 s; the test shortens it (same knob for the core and the JavaScript engine).
+    await ev(() => {
+      window.pzNoResponseMs = 1500;
+      window.__pzToasts = [];
+      window.__pzToastObs = new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => window.__pzToasts.push(n.textContent || ''))));
+      window.__pzToastObs.observe(document.getElementById('toast-container'), { childList: true });
+    });
+    const t0 = Date.now();
+    try {
+      const r = await withProvider('mock-mute', () => chatOnce('uji model diam MUTE_ID=' + id, 30000));
+      const ms = Date.now() - t0;
+      const toasts = await ev(() => window.__pzToasts.slice());
+      const toast = toasts.find((t) => /belum mulai menjawab/.test(t)) || '';
+      assert(/MUTE-RETRY-OK 2/.test(r.content), r.content.slice(0, 300));
+      assert(mockLog.mute[id] === 2, 'request: ' + mockLog.mute[id]);
+      assert(mockLog.muteClosed === 1, 'request pertama tidak ditutup: ' + mockLog.muteClosed);
+      assert(toast === 'mock-mute belum mulai menjawab dalam 2 detik, dikirim ulang...', JSON.stringify(toasts));
+      assert(ms >= 1400 && ms < 15000, 'durasi ' + ms);
+      return `request 1 diam -> ditutup setelah 1,5 dtk -> dikirim ulang -> "${r.content.trim().slice(0, 40)}" (${ms}ms) · toast: "${toast}"`;
+    } finally {
+      await ev(() => { delete window.pzNoResponseMs; if (window.__pzToastObs) window.__pzToastObs.disconnect(); });
+    }
   });
 
   await check('04 Agen otonom: atribut tanpa kutip tetap jalan · tag rusak dilaporkan "format tidak valid" (bukan "terpotong")', async () => {

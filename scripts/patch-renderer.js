@@ -398,16 +398,39 @@ patch('chat live call -> desktop agent loop',
 "          const liveRes = await callLiveHttpsModel(payload, (partial) => {",
 "          const liveRes = await (window.pzAgentTools ? (fn) => window.pzAgentTools.call(payload, asstMsg, fn) : (fn) => callLiveHttpsModel(payload, fn))((partial) => {");
 
+// A streaming request the server takes but never starts answering (a router stuck on one provider) fails
+// after pzNoResponseMs with err.pzNoResponse; callLiveHttpsModel then sends it once more without that limit
+// (same as no_response_ms in core/piluzero_core/llm.py). Non-streaming answers start only once fully
+// written, so they never get the limit.
+patch('model request: no-response limit parameter',
+"    async function callSingleModelRequest(url, modelName, messagesPayload, onDelta) {",
+"    async function callSingleModelRequest(url, modelName, messagesPayload, onDelta, pzNoResponseMs) {");
+
 patch('retry without sampling params when a reasoning model rejects them',
 "      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });",
 [
-  "      let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });",
+  "      const pzPost = async () => {",
+  "        if (!(wantStream && pzNoResponseMs > 0)) return fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });",
+  "        const pzFuse = new AbortController();",
+  "        const pzTimer = setTimeout(() => pzFuse.abort(), pzNoResponseMs);",
+  "        try {",
+  "          return await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.any([streamAbortController.signal, pzFuse.signal]) });",
+  "        } catch (pzE) {",
+  "          if (pzFuse.signal.aborted && !streamAbortController.signal.aborted) {",
+  "            const pzErr = new Error(`timeout: server belum mulai menjawab dalam ${Math.round(pzNoResponseMs / 1000)} detik`);",
+  "            pzErr.pzNoResponse = true;",
+  "            throw pzErr;",
+  "          }",
+  "          throw pzE;",
+  "        } finally { clearTimeout(pzTimer); }",
+  "      };",
+  "      let res = await pzPost();",
   "      if (res.status === 400) {",
   "        const pzBadTxt = await res.clone().text().catch(() => '');",
   "        if (/temperature|top_p|max_tokens|unsupported|not supported/i.test(pzBadTxt)) {",
   "          delete body.temperature; delete body.top_p;",
   "          if (/max_tokens/i.test(pzBadTxt)) { body.max_completion_tokens = body.max_tokens; delete body.max_tokens; }",
-  "          res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });",
+  "          res = await pzPost();",
   "        }",
   "      }",
   // Images go only to models that report vision support; if the server still refuses them,
@@ -416,9 +439,22 @@ patch('retry without sampling params when a reasoning model rejects them',
   "        const pzImgTxt = await res.clone().text().catch(() => '');",
   "        if (res.status === 413 || /image|vision|multimodal|image_url|content.*(type|array)|too large|payload/i.test(pzImgTxt)) {",
   "          body.messages = body.messages.map((pzM) => Array.isArray(pzM.content) ? { ...pzM, content: pzM.content.map((pzP) => pzP.type === 'text' ? pzP.text : '[gambar terlampir - model ini tidak menerima input gambar]').join('\\n') } : pzM);",
-  "          res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });",
+  "          res = await pzPost();",
   "        }",
   "      }"
+].join('\n'));
+
+patch('fallback chain: send again once when the server does not start answering',
+"          return await callSingleModelRequest(chatUrl, candidateModel, messagesPayload, onDelta);",
+[
+  "          const pzFuseMs = Number(window.pzNoResponseMs) > 0 ? Number(window.pzNoResponseMs) : 90000;",
+  "          try {",
+  "            return await callSingleModelRequest(chatUrl, candidateModel, messagesPayload, onDelta, pzFuseMs);",
+  "          } catch (pzE) {",
+  "            if (!pzE || !pzE.pzNoResponse) throw pzE;",
+  "            showToast(`${candidateModel} belum mulai menjawab dalam ${Math.round(pzFuseMs / 1000)} detik, dikirim ulang...`);",
+  "            return await callSingleModelRequest(chatUrl, candidateModel, messagesPayload, onDelta);",
+  "          }"
 ].join('\n'));
 
 patch('SSE: track stream error events',

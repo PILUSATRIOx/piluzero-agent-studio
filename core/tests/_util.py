@@ -33,6 +33,7 @@ class MockModels:
 
     def __init__(self):
         self.requests = []
+        self.calls = {}
         self.release = threading.Event()  # lets the 'slow' model finish
         mock = self
 
@@ -129,6 +130,21 @@ class MockModels:
                     return self._send(200, json.dumps({'choices': [{'message': {'content': reply}}]}).encode())
                 if model == 'echo':
                     return self._send(200, json.dumps({'choices': [{'message': {'content': json.dumps(body)}}]}).encode())
+                # A router stuck on one provider: takes the request, sends nothing (not even headers).
+                n = mock.calls[model] = mock.calls.get(model, 0) + 1
+                if model in ('mute', 'mute-late') and n % 2 == 1 or model == 'deaf':
+                    mock.release.wait(4)
+                    return None
+                if model == 'mute':
+                    return self._send(200, b'', 'text/event-stream', chunks=[(sse([delta(content='dijawab ulang')]), 0)])
+                if model == 'mute-late':  # the second attempt is slow too, but it does answer
+                    time.sleep(1.2)
+                    return self._send(200, b'', 'text/event-stream', chunks=[(sse([delta(content='akhirnya')]), 0)])
+                if model == 'latejson':  # a non-streaming answer is only sent once it is complete
+                    time.sleep(1.2)
+                    return self._send(200, json.dumps({'choices': [{'message': {'content': 'json lambat'}}]}).encode())
+                if model == 'headslow':  # headers at once, first data later
+                    return self._send(200, b'', 'text/event-stream', chunks=[(sse([delta(content='data lambat')]), 1.2)])
                 return self._send(404, b'unknown mock model')
 
         class Server(ThreadingHTTPServer):

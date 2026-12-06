@@ -4981,7 +4981,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       return { reasoning: '', content: String(text || '') };
     }
 
-    async function callSingleModelRequest(url, modelName, messagesPayload, onDelta) {
+    async function callSingleModelRequest(url, modelName, messagesPayload, onDelta, pzNoResponseMs) {
       streamAbortController = new AbortController();
       const activeProv = getAllProviders().find(p => p.id === state.config.provider);
       const isAnthropic = (activeProv && activeProv.protocol === 'anthropic') || url.includes('api.anthropic.com');
@@ -5028,20 +5028,35 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         stream: wantStream
       };
 
-      let res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });
+      const pzPost = async () => {
+        if (!(wantStream && pzNoResponseMs > 0)) return fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });
+        const pzFuse = new AbortController();
+        const pzTimer = setTimeout(() => pzFuse.abort(), pzNoResponseMs);
+        try {
+          return await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.any([streamAbortController.signal, pzFuse.signal]) });
+        } catch (pzE) {
+          if (pzFuse.signal.aborted && !streamAbortController.signal.aborted) {
+            const pzErr = new Error(`timeout: server belum mulai menjawab dalam ${Math.round(pzNoResponseMs / 1000)} detik`);
+            pzErr.pzNoResponse = true;
+            throw pzErr;
+          }
+          throw pzE;
+        } finally { clearTimeout(pzTimer); }
+      };
+      let res = await pzPost();
       if (res.status === 400) {
         const pzBadTxt = await res.clone().text().catch(() => '');
         if (/temperature|top_p|max_tokens|unsupported|not supported/i.test(pzBadTxt)) {
           delete body.temperature; delete body.top_p;
           if (/max_tokens/i.test(pzBadTxt)) { body.max_completion_tokens = body.max_tokens; delete body.max_tokens; }
-          res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });
+          res = await pzPost();
         }
       }
       if (!res.ok && [400, 413, 415, 422].includes(res.status) && Array.isArray(body.messages) && body.messages.some((pzM) => Array.isArray(pzM.content))) {
         const pzImgTxt = await res.clone().text().catch(() => '');
         if (res.status === 413 || /image|vision|multimodal|image_url|content.*(type|array)|too large|payload/i.test(pzImgTxt)) {
           body.messages = body.messages.map((pzM) => Array.isArray(pzM.content) ? { ...pzM, content: pzM.content.map((pzP) => pzP.type === 'text' ? pzP.text : '[gambar terlampir - model ini tidak menerima input gambar]').join('\n') } : pzM);
-          res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });
+          res = await pzPost();
         }
       }
       if (!res.ok) {
@@ -5149,7 +5164,14 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         const candidateModel = candidates[i];
         try {
           if (i > 0) showToast(`Fallback otomatis ke ${candidateModel}...`);
-          return await callSingleModelRequest(chatUrl, candidateModel, messagesPayload, onDelta);
+          const pzFuseMs = Number(window.pzNoResponseMs) > 0 ? Number(window.pzNoResponseMs) : 90000;
+          try {
+            return await callSingleModelRequest(chatUrl, candidateModel, messagesPayload, onDelta, pzFuseMs);
+          } catch (pzE) {
+            if (!pzE || !pzE.pzNoResponse) throw pzE;
+            showToast(`${candidateModel} belum mulai menjawab dalam ${Math.round(pzFuseMs / 1000)} detik, dikirim ulang...`);
+            return await callSingleModelRequest(chatUrl, candidateModel, messagesPayload, onDelta);
+          }
         } catch (err) {
           lastErr = err;
           if (err.name === 'AbortError') throw err;

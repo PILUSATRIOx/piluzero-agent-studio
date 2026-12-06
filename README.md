@@ -46,7 +46,9 @@ untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berb
 
 - **Otak agen = `core/piluzero_core` (Python).** Semua panggilan model (chat, Orchestrator, `/delegate`,
   Eval/Arena, Cron) dan seluruh loop agen berjalan di core: fallback chain, streaming + jejak penalaran,
-  retry untuk provider yang sedang gagal, guard anti-menebak, guard rencana, guard pengulangan, guard memori
+  retry untuk provider yang sedang gagal, request yang tidak mulai dijawab dalam 90 detik (router macet di satu
+  provider) dibatalkan lalu dikirim ulang sekali secara otomatis, guard anti-menebak, guard rencana, guard
+  pengulangan, guard memori
   ("tolong ingat ..." benar-benar disimpan lewat `pz_remember`, bukan hanya diiyakan), guard klaim (jawaban
   "berhasil" padahal perintah terakhir masih GAGAL dikembalikan ke agen untuk diperbaiki dan diverifikasi, atau
   dilaporkan apa adanya), balasan kosong (hanya penalaran) diminta sekali lagi jawaban akhirnya, pemulihan tag
@@ -59,7 +61,7 @@ untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berb
   Python yang mungkin terpasang di komputer). Bila core tidak bisa berjalan, studio otomatis memakai mesin
   cadangan JavaScript dan memberi tahu sekali.
 - **Paritas teruji:** parser, guard, dan system prompt core identik dengan versi JavaScript pada 44.000+ kasus
-  (`tests/core-parity.js`), plus 100 unit test Python (`core/tests`).
+  (`tests/core-parity.js`), plus 109 unit test Python (`core/tests`).
 
 ### CLI `piluzero` — agen yang sama di terminal
 
@@ -172,6 +174,7 @@ installer memakai runtime bawaan.
 | `tests/real-ai-probe.js` | Cek di mesin nyata: deteksi server model, spesifikasi hardware, jawaban jujur tanpa model. |
 | `tests/real-9router.js` | Cek terhadap 9Router asli: chat, agen, tugas otonom, dikte suara (`--voice file.wav`). |
 | `tests/update-flow.js` | Uji alur update nyata terhadap feed GitHub Releases. |
+| `tests/release/run-all.sh` | Verifikasi akhir sebelum rilis: build terpaket, pemindai rahasia, dan uji agen nyata ke 9Router lokal (log di `tests/artifacts/release/`). |
 
 ### Rilis
 

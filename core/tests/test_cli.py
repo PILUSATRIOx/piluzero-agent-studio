@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 import _util
@@ -40,7 +41,8 @@ class CliTest(unittest.TestCase):
     def test_version_and_config(self):
         r = self.cli('version')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue(r.stdout.startswith('PILUZERO Core 1.1.0'))
+        from piluzero_core import __version__
+        self.assertTrue(r.stdout.startswith('PILUZERO Core ' + __version__ + ' '))
         r = self.cli('config', 'set', 'maxTokens', '8000')
         self.assertEqual(r.returncode, 0, r.stderr)
         with open(os.path.join(self.env['APPDATA'], 'PILUZERO', 'core-config.json'), encoding='utf-8') as f:
@@ -58,6 +60,32 @@ class CliTest(unittest.TestCase):
         self.assertIn('9Router', r.stdout)
         self.assertNotIn('\x1b[', r.stdout)
         self.assertEqual(r.stderr, '')
+
+    def doctor_in_process(self, model, **patches):
+        import argparse
+        import contextlib
+        import io
+        from unittest import mock
+        from piluzero_core import cli, config, llm
+        buf = io.StringIO()
+        self.mock.calls.clear()
+        with mock.patch.dict(os.environ, dict(self.env, PILUZERO_MODEL=model)),                 mock.patch.object(llm, 'NO_RESPONSE_MS', patches.get('no_response_ms', llm.NO_RESPONSE_MS)),                 mock.patch.object(cli, 'PING_LIMIT_S', patches.get('limit', cli.PING_LIMIT_S)), contextlib.redirect_stdout(buf):
+            code = cli.cmd_doctor(argparse.Namespace(json=False, ping=True), config.load())
+        return code, buf.getvalue()
+
+    def test_doctor_ping_resends_when_the_model_does_not_start(self):
+        code, text = self.doctor_in_process('mute', no_response_ms=500)
+        self.assertEqual(code, 0, text)
+        self.assertIn('mute belum mulai menjawab dalam 1 detik, dikirim ulang', text)
+        self.assertIn('uji model mute: OK', text)
+        self.assertIn('dijawab ulang', text)
+
+    def test_doctor_ping_never_hangs(self):
+        t0 = time.monotonic()
+        code, text = self.doctor_in_process('deaf', limit=1)
+        self.assertEqual(code, 1, text)
+        self.assertIn('uji model deaf: GAGAL -> model tidak menjawab dalam 1 detik', text)
+        self.assertLess(time.monotonic() - t0, 30)  # detect() probes the real local ports first
 
     def test_run_writes_a_real_file_and_undo_restores(self):
         r = self.cli('run', '--json', '--yes', 'tulis file hasil.txt')

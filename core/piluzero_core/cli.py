@@ -24,9 +24,11 @@ from . import __version__, config, store, winapi
 from .agent import Agent, run_parallel
 from .jsutil import js_slice
 from .llm import LLMError, chat
-from .net import CancelToken
+from .net import Cancelled, CancelToken
 from .prompt import PERSONA
 from .tools_local import LocalTools
+
+PING_LIMIT_S = 150
 
 # ---------------------------------------------------------------- terminal output
 _COLOR = False
@@ -208,7 +210,8 @@ class Session:
 
         agent = Agent(
             llm=lambda msgs, on_p, min_tokens: chat(conn, msgs, on_p, min_tokens=min_tokens, token=token,
-                                                    on_fallback=lambda m: err(c(f'  · fallback otomatis ke {m}', '33'))),
+                                                    on_fallback=lambda m: err(c(f'  · fallback otomatis ke {m}', '33')),
+                                                    on_no_response=lambda m, sec: err(c(f'  · {m} belum mulai menjawab dalam {sec} detik, dikirim ulang', '33'))),
             execute=lambda calls, parallel: run_parallel(lambda call: self.tools.exec_call(call, ctx), calls, parallel),
             on_delta=on_delta, on_partial=on_partial, on_cards=on_cards, token=token,
             perms=self.tools.perms, mode=self.mode, info=self.info(), memory_text=store.mem_read()['text'],
@@ -374,13 +377,25 @@ def cmd_doctor(args, cfg) -> int:
         if live:
             out(co(f"pilih model, mis.: piluzero config set endpoint {live['baseUrl']}  lalu  piluzero config set model {live['models'][0]['id']}", '33'))
     if args.ping and cfg['model']:
+        # Same path as the agent (streaming, re-sent once when the server does not start answering),
+        # but never longer than PING_LIMIT_S in total: this is a quick check.
         t0 = time.monotonic()
+        token = CancelToken()
+        timer = threading.Timer(PING_LIMIT_S, token.cancel)
+        timer.daemon = True
+        timer.start()
         try:
-            r = chat(config.conn_from(cfg, key), [{'role': 'user', 'content': 'Balas dengan satu kata: OK'}], None, stream=False)
+            r = chat(config.conn_from(cfg, key), [{'role': 'user', 'content': 'Balas dengan satu kata: OK'}], None, stream=True, token=token,
+                     on_no_response=lambda m, sec: out(co(f'  · {m} belum mulai menjawab dalam {sec} detik, dikirim ulang', '33')))
             out(co(f"uji model {cfg['model']}: OK ({int((time.monotonic() - t0) * 1000)} ms) -> {js_slice(r['content'].strip(), 0, 60)}", '32'))
+        except Cancelled:
+            out(co(f"uji model {cfg['model']}: GAGAL -> model tidak menjawab dalam {PING_LIMIT_S} detik", '31'))
+            return 1
         except LLMError as e:
             out(co(f"uji model {cfg['model']}: GAGAL -> {e}", '31'))
             return 1
+        finally:
+            timer.cancel()
     return 0
 
 

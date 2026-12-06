@@ -31,6 +31,10 @@ class NetError(Exception):
     """The server could not be reached or the connection broke (no HTTP status)."""
 
 
+class NoResponse(NetError):
+    """The server took the request but did not start its response within first_byte_timeout."""
+
+
 class CancelToken:
     def __init__(self):
         self._ev = threading.Event()
@@ -283,8 +287,11 @@ class Response:
 
 
 def request(method: str, url: str, *, headers=None, body: bytes | None = None, token: CancelToken | None = None,
-            connect_timeout: float = 30.0, read_timeout: float = 600.0) -> Response:
-    """Sends one request and returns the response with its body still unread."""
+            connect_timeout: float = 30.0, read_timeout: float = 600.0, first_byte_timeout: float | None = None) -> Response:
+    """Sends one request and returns the response with its body still unread.
+
+    first_byte_timeout: how long the server may take to start its response (status line + headers)
+    after the request is sent; past it NoResponse is raised. read_timeout then applies to the body."""
     token = token or NEVER
     token.check()
     u = urlsplit(url)
@@ -323,13 +330,22 @@ def request(method: str, url: str, *, headers=None, body: bytes | None = None, t
     for k, v in (headers or {}).items():
         hdrs[k] = v
     token._add(conn)
+    fuse = first_byte_timeout if first_byte_timeout and first_byte_timeout < read_timeout else None
+    waiting = False
     try:
         conn.connect()
         token.check()
-        if conn.sock is not None:
-            conn.sock.settimeout(read_timeout)
+        sock = conn.sock
+        if sock is not None:
+            sock.settimeout(fuse or read_timeout)
+        waiting = True
         conn.request(method, target, body=body, headers=hdrs)
         resp = conn.getresponse()
+        waiting = False
+        if fuse and sock is not None:
+            # getresponse() may already have detached the socket from conn (Connection: close); the
+            # response still reads through it.
+            sock.settimeout(read_timeout)
     except Cancelled:
         token._remove(conn)
         conn.close()
@@ -339,6 +355,8 @@ def request(method: str, url: str, *, headers=None, body: bytes | None = None, t
         conn.close()
         if token.cancelled:
             raise Cancelled() from None
+        if fuse and waiting and isinstance(e, (socket.timeout, TimeoutError)):
+            raise NoResponse(f'timeout: server belum mulai menjawab dalam {int(fuse + 0.5)} detik') from None
         raise NetError(f'Failed to fetch — {describe_os_error(e)} [{scheme}://{host}:{port}]') from None
     token.check()
     r = Response(conn, resp, token, read_timeout)

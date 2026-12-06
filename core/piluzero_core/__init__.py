@@ -13,5 +13,5 @@ Only the Python standard library is used, so the core runs on the CPython runtim
 the app and needs no packages from the internet.
 """
 
-__version__ = '1.1.0'
+__version__ = '1.1.1'
 PROTOCOL_VERSION = 1

@@ -7,7 +7,10 @@ Anthropic, with the behaviour PILUZERO relies on:
   (and with ``max_completion_tokens`` when ``max_tokens`` is refused),
 * models without vision: retried with the images replaced by a note,
 * routers that answer SSE even when ``stream:false`` (labelled JSON),
-* ``<think>`` blocks, stream errors from combos, cancellation.
+* ``<think>`` blocks, stream errors from combos, cancellation,
+* a streaming request the server takes but never starts answering (a router stuck on one provider):
+  after ``NO_RESPONSE_MS`` it is sent once more, and that second attempt may take as long as it needs
+  (a local model that is still loading answers then).
 
 ``conn`` (what the desktop sends from Providers & Deploy, or the CLI config):
     url          full chat URL (…/v1/chat/completions)
@@ -16,6 +19,7 @@ Anthropic, with the behaviour PILUZERO relies on:
     model        active model / combo
     fallbackChain  "a, b, c" (or a list)
     temperature, topP, maxTokens, streaming
+    noResponseMs   optional override of NO_RESPONSE_MS
 """
 from __future__ import annotations
 
@@ -24,10 +28,11 @@ import re
 
 from .jsutil import (S, js_get, js_json, js_json_pretty, js_number, js_or_num, js_slice, js_string, js_trim,
                      js_truthy, json_parse)
-from .net import Cancelled, CancelToken, NetError, request
+from .net import Cancelled, CancelToken, NetError, NoResponse, request
 from .protocol import parse_think_blocks
 
 FALLBACK_STATUSES = (404, 429, 500, 502, 503, 504)
+NO_RESPONSE_MS = 90000
 _SAMPLING_RE = re.compile('temperature|top_p|max_tokens|unsupported|not supported', re.I)
 _MAXTOK_RE = re.compile('max_tokens', re.I)
 _IMAGE_RE = re.compile('image|vision|multimodal|image_url|content[^\n\r  ]*(type|array)|too large|payload', re.I)
@@ -125,8 +130,11 @@ def _content_text(c) -> str:
 
 
 def single_request(conn: dict, url: str, model, messages: list, on_delta=None, *, min_tokens=0, stream=None,
-                   token: CancelToken | None = None) -> dict:
-    """One model, one answer (port of callSingleModelRequest)."""
+                   token: CancelToken | None = None, no_response_ms=None) -> dict:
+    """One model, one answer (port of callSingleModelRequest).
+
+    no_response_ms: for a streaming request, how long the server may take to start answering
+    (NoResponse past it). Non-streaming answers only start once fully written, so they never get it."""
     token = token or CancelToken()
     api_key = js_trim(str(conn.get('apiKey') or ''))
     is_anthropic = conn.get('protocol') == 'anthropic' or 'api.anthropic.com' in url
@@ -177,9 +185,10 @@ def single_request(conn: dict, url: str, model, messages: list, on_delta=None, *
     if mt is not _MISSING:
         body['max_tokens'] = mt
     body['stream'] = want_stream
+    fuse = no_response_ms / 1000.0 if want_stream and no_response_ms else None
 
     def post():
-        return request('POST', url, headers=headers, body=json.dumps(body).encode('utf-8'), token=token)
+        return request('POST', url, headers=headers, body=json.dumps(body).encode('utf-8'), token=token, first_byte_timeout=fuse)
 
     res = post()
     try:
@@ -323,20 +332,35 @@ def _read_body(raw: str, model, on_delta) -> dict:
     return out
 
 
+def no_response_ms(conn: dict) -> int:
+    n = js_number(conn.get('noResponseMs'))
+    return n if isinstance(n, (int, float)) and n > 0 else NO_RESPONSE_MS
+
+
 def chat(conn: dict, messages: list, on_delta=None, *, model=None, min_tokens=0, stream=None,
-         token: CancelToken | None = None, on_fallback=None) -> dict:
-    """The model with its fallback chain (port of callLiveHttpsModel)."""
+         token: CancelToken | None = None, on_fallback=None, on_no_response=None) -> dict:
+    """The model with its fallback chain (port of callLiveHttpsModel).
+
+    on_no_response(model, seconds) is called when a streaming request is sent again because the server
+    did not start answering it within no_response_ms(conn)."""
     url = conn.get('url') or normalize_chat_url(conn.get('endpointUrl'))
     if not url:
         raise LLMError('URL endpoint belum diisi. Buka tab Providers & Deploy untuk mengatur URL 9Router / Ollama / API.')
     primary = model or conn.get('model')
     candidates = [primary] + [m for m in fallback_list(conn) if m != primary]
+    fuse = no_response_ms(conn)
     last = None
     for i, cand in enumerate(candidates):
         try:
             if i > 0 and on_fallback:
                 on_fallback(cand)
-            return single_request(conn, url, cand, messages, on_delta, min_tokens=min_tokens, stream=stream, token=token)
+            try:
+                return single_request(conn, url, cand, messages, on_delta, min_tokens=min_tokens, stream=stream, token=token,
+                                      no_response_ms=fuse)
+            except NoResponse:
+                if on_no_response:
+                    on_no_response(cand, int(fuse / 1000 + 0.5))
+                return single_request(conn, url, cand, messages, on_delta, min_tokens=min_tokens, stream=stream, token=token)
         except Cancelled:
             raise
         except NetError as e:

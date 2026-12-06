@@ -3,10 +3,11 @@
 Methods (host -> core):
     core.hello                 version / runtime info
     llm.chat     {callId, conn, messages, model?, minTokens?, stream?}
-                 -> {content, reasoning, usedModel}; notifications llm.delta, llm.fallback
+                 -> {content, reasoning, usedModel}; notifications llm.delta, llm.fallback,
+                 llm.noresponse {model, seconds} (sent again: the server did not start answering)
     agent.run    {callId, conn, messages, agent:{enabled, permissions, mode, info, memoryText, retryWaitMs}}
                  -> {content, reasoning, usedModel, steps}; notifications agent.delta, agent.cards,
-                 llm.fallback; requests tool.exec {callId, call} -> {model, card} | {error}
+                 llm.fallback, llm.noresponse; requests tool.exec {callId, call} -> {model, card} | {error}
     cancel       {callId}      (request or notification) — the Stop button
     core.shutdown
 
@@ -122,7 +123,8 @@ class CoreServer:
             stream = p.get('stream')
             out = chat(conn, p.get('messages') or [], on_delta, model=p.get('model') or None, min_tokens=p.get('minTokens') or 0,
                        stream=None if stream is None else bool(stream), token=token,
-                       on_fallback=lambda m: self.peer.notify('llm.fallback', {'callId': cid, 'model': m}))
+                       on_fallback=lambda m: self.peer.notify('llm.fallback', {'callId': cid, 'model': m}),
+                       on_no_response=lambda m, sec: self.peer.notify('llm.noresponse', {'callId': cid, 'model': m, 'seconds': sec}))
             em.close(flush=True)
             return out
         except BaseException as e:
@@ -148,8 +150,10 @@ class CoreServer:
         token = self._token(cid)
         em = Emitter(lambda d: self.peer.notify('agent.delta', dict(d, callId=cid)))
         fallback = lambda m: self.peer.notify('llm.fallback', {'callId': cid, 'model': m})
+        no_response = lambda m, sec: self.peer.notify('llm.noresponse', {'callId': cid, 'model': m, 'seconds': sec})
         agent = Agent(
-            llm=lambda msgs, on_partial, min_tokens: chat(conn, msgs, on_partial, min_tokens=min_tokens, token=token, on_fallback=fallback),
+            llm=lambda msgs, on_partial, min_tokens: chat(conn, msgs, on_partial, min_tokens=min_tokens, token=token, on_fallback=fallback,
+                                                         on_no_response=no_response),
             execute=lambda calls, parallel: run_parallel(lambda c: self._host_exec(cid, c), calls, parallel),
             on_delta=lambda content, reasoning: em.now({'content': content, 'reasoning': reasoning}),
             on_partial=lambda make: em.partial(lambda: dict(zip(('content', 'reasoning'), make()))),
