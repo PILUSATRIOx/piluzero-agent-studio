@@ -35,6 +35,18 @@ mengunduh installer-nya, mencocokkan **ukuran + sha512**, lalu menjalankannya. F
 tidak dijalankan; versi yang sudah terbaru tidak diunduh ulang. Tanpa jendela pemasang:
 `$env:PILUZERO_SILENT = '1'` sebelum baris di atas (`$env:PILUZERO_FORCE = '1'` untuk memasang ulang).
 
+Atau lewat **npm** (Node.js 18+), paket [`piluzero`](https://www.npmjs.com/package/piluzero) — pemasang + peluncur
+CLI tanpa dependensi, dengan verifikasi yang sama:
+
+```powershell
+npx piluzero                                  # pasang / perbarui aplikasi desktop
+npx piluzero doctor --ping                    # cek 9Router / Ollama / LM Studio + uji model
+npx piluzero run "rapikan folder Downloads"   # agen otonom mengerjakan tugas di folder ini
+```
+
+`npm install -g piluzero` memasang perintah `piluzero` secara permanen (`piluzero chat`, `piluzero undo`, ...).
+Opsi `--silent` (tanpa jendela pemasang) dan `--force` (pasang ulang).
+
 ## Tampilan
 
 Semua gambar diambil dari aplikasi dan CLI asli dengan model sungguhan lewat 9Router
@@ -109,6 +121,8 @@ checkpoint dengan aplikasi desktop:
 
 Path di atas untuk pemasangan per pengguna (bawaan). Bila dipasang untuk semua pengguna, `piluzero.cmd` ada di
 `C:\Program Files\PILUZERO\resources\core\`; pemasang cepat menampilkan path yang tepat setelah selesai.
+Paling ringkas lewat npm: `npx piluzero doctor`, `npx piluzero chat`, dst. — menemukan aplikasi terpasang sendiri
+di lokasi mana pun.
 
 Mode izin sama seperti di aplikasi (`--mode ask|auto|turbo`, `--yes`); API key hanya dibaca dari
 `PILUZERO_API_KEY` atau disimpan terenkripsi untuk user Windows ini, tidak pernah sebagai teks biasa.
@@ -170,7 +184,7 @@ Seluruh antarmuka memakai ikon SVG bergaris Archival (Lucide lokal + set ikon PI
 
 ## Instalasi
 
-Cara tercepat: [pemasang satu baris PowerShell](#pasang-cepat). Cara manual:
+Cara tercepat: [pemasang satu baris PowerShell atau `npx piluzero`](#pasang-cepat). Cara manual:
 
 1. Buka **[GitHub Releases](https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/latest)**.
 2. Unduh `PILUZERO-Setup-<versi>.exe` (versi terbaru) dan jalankan.
