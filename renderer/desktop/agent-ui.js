@@ -113,7 +113,9 @@
     tools.forEach((t) => { counts[status(t)[0]]++; });
     const plans = tools.filter((t) => t.tool === 'agent_plan' && t.output && Array.isArray(t.output.rencana));
     const plan = plans.length ? plans[plans.length - 1].output : null;
-    const changed = tools.filter((t) => ['pc_write_file', 'pc_edit_file', 'pc_trash'].includes(t.tool) && t.output && t.output.ok);
+    // Files the agent wrote / edited / deleted, plus new files its commands created: all are in the checkpoint.
+    const changed = tools.filter((t) => ['pc_write_file', 'pc_edit_file', 'pc_trash'].includes(t.tool) && t.output && t.output.ok).length +
+      tools.reduce((n, t) => n + (t.tool === 'pc_run_command' && t.output && Array.isArray(t.output.newFiles) ? t.output.newFiles.length : 0), 0);
     const dur = m.pzDurationMs ? ` · ${Math.max(1, Math.round(m.pzDurationMs / 1000))} dtk` : '';
     const key = 'tl:' + m.id;
     const open = isOpen(key, live || (agentTools.length > 0 && agentTools.length <= 3));
@@ -137,10 +139,10 @@
     }).join('')}</div>` : '';
 
     let foot = '';
-    if (!live && changed.length && m.pzRun) {
+    if (!live && changed && m.pzRun) {
       foot = m.pzUndone
         ? `<div class="pz-tl-foot"><span>${window.pzIcon ? window.pzIcon('undo') : ''} Perubahan file sudah dibatalkan (${esc(m.pzUndone)})</span></div>`
-        : `<div class="pz-tl-foot"><span>${changed.length} perubahan file tersimpan sebagai checkpoint</span><button class="pz-tl-undo" data-pz-undo="${esc(m.id)}" title="Kembalikan semua file yang ditulis/diedit agen di balasan ini ke kondisi sebelumnya">${window.pzIcon ? window.pzIcon('undo') : ''} Batalkan perubahan file</button></div>`;
+        : `<div class="pz-tl-foot"><span>${changed} perubahan file tersimpan sebagai checkpoint</span><button class="pz-tl-undo" data-pz-undo="${esc(m.id)}" title="Kembalikan semua file yang ditulis/diedit agen di balasan ini ke kondisi sebelumnya">${window.pzIcon ? window.pzIcon('undo') : ''} Batalkan perubahan file</button></div>`;
     }
 
     const stats = `<span>${agentTools.length} alat</span>${counts.ok ? `<span style="color:#5E8C4A">${window.pzIcon ? window.pzIcon('check') : ''} ${counts.ok}</span>` : ''}${counts.fail ? `<span style="color:rgb(var(--rust-rgb))">${window.pzIcon ? window.pzIcon('x') : ''} ${counts.fail}</span>` : ''}${counts.deny ? `<span style="color:rgb(var(--rust-rgb))">${window.pzIcon ? window.pzIcon('ban') : ''} ${counts.deny}</span>` : ''}${plan ? `<span>rencana ${esc(plan.selesai)}</span>` : ''}${dur ? `<span>${esc(dur.slice(3))}</span>` : ''}`;

@@ -207,6 +207,61 @@ async function checkpointPath(target, kind) {
   activeRun.entries.push(entry);
   await saveManifest(activeRun);
 }
+// Files an agent command creates can be undone too (seen in the v1.1.4 release run: the model computed and wrote
+// ringkasan.txt in one PowerShell command, so undo had nothing to restore). The command's work folder is listed
+// before and after it runs, a few levels deep and without dependency / version-control folders; a file that is new
+// afterwards, in a folder that was already there, is recorded as new, so undo deletes it. A file a command changes
+// cannot be restored (no copy was made before), folders a command creates are left alone (deleting whole folders is
+// too risky), and a folder too big to list completely records nothing. Same rules as core/piluzero_core/store.py.
+const TREE_SKIP = new Set(['node_modules', '.git', '.hg', '.svn', '__pycache__', '.venv', 'venv', '.tox', '.mypy_cache', '.pytest_cache',
+  '.next', '.nuxt', '.cache', '.gradle']);
+const TREE_DEPTH = 3;      // folders opened up to this many levels below the work folder
+const TREE_MAX = 5000;     // entries listed at most; more means the listing is incomplete
+const NEW_FILES_MAX = 200; // more new files than this (a generator or an install) records nothing
+// { files, opened, complete } under root. With onlyDirs, only folders in that set are opened.
+async function listTree(root, onlyDirs) {
+  const files = new Set();
+  const opened = new Set();
+  if (onlyDirs && !onlyDirs.has(root)) return { files, opened, complete: false };
+  const stack = [[root, 0]];
+  let seen = 0;
+  while (stack.length) {
+    const [d, depth] = stack.pop();
+    let entries;
+    try { entries = await fsp.readdir(d, { withFileTypes: true }); } catch (_) { continue; }
+    opened.add(d);
+    for (const e of entries) {
+      if (++seen > TREE_MAX) return { files, opened, complete: false };
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (TREE_SKIP.has(e.name.toLowerCase()) || depth >= TREE_DEPTH || (onlyDirs && !onlyDirs.has(p))) continue;
+        stack.push([p, depth + 1]);
+      } else if (e.isFile()) files.add(p);
+    }
+  }
+  return { files, opened, complete: true };
+}
+// Files under root that were not there when `before` (listTree(root)) was taken, in folders that were.
+async function newFiles(before, root) {
+  if (!before.complete || !before.opened.has(root)) return [];
+  const after = await listTree(root, before.opened);
+  if (!after.complete) return [];
+  const cp = path.join(checkpointRoot(), path.sep);
+  const made = [...after.files].filter((p) => !before.files.has(p) && !p.startsWith(cp)).sort();
+  return made.length <= NEW_FILES_MAX ? made : [];
+}
+// Records files a command created during the run (undo deletes them); returns the paths recorded.
+async function checkpointNew(run, paths) {
+  const out = [];
+  for (const p of paths) {
+    if (run.seen.has(p)) continue;
+    run.seen.add(p);
+    run.entries.push({ path: p, existed: false, backup: null, trashed: false });
+    out.push(p);
+  }
+  if (out.length) await saveManifest(run);
+  return out;
+}
 async function pruneCheckpoints(keep) {
   try {
     const dirs = (await fsp.readdir(checkpointRoot(), { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort();
@@ -657,7 +712,10 @@ function registerBridge(getWindow) {
       return { ok: rec.exitCode === null || rec.exitCode === 0, background: true, ...procInfo(rec, 8000) };
     }
 
-    return new Promise((resolve) => {
+    // Files an agent command creates in its work folder are recorded for undo (see listTree).
+    const run = o.agent ? activeRun : null;
+    const before = run ? await listTree(workDir) : null;
+    const res = await new Promise((resolve) => {
       const started = Date.now();
       const out = { stdout: [], stderr: [], size: 0 };
       let timedOut = false;
@@ -702,6 +760,11 @@ function registerBridge(getWindow) {
       child.on('error', (e) => finish(null, e));
       child.on('close', (code) => finish(code));
     });
+    if (before) {
+      const made = await checkpointNew(run, await newFiles(before, workDir));
+      if (made.length) res.newFiles = made;
+    }
+    return res;
   });
 
   // Background processes: list / output / stop.

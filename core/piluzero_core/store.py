@@ -95,10 +95,83 @@ class Checkpoints:
         r['entries'].append(entry)
         self._save()
 
+    def keep_new(self, paths) -> list:
+        """Records files a command created during this run (undo deletes them); returns the paths recorded."""
+        r = self.run
+        out = []
+        if not r:
+            return out
+        for p in paths:
+            if p in r['seen']:
+                continue
+            r['seen'].add(p)
+            r['entries'].append({'path': p, 'existed': False, 'backup': None, 'trashed': False})
+            out.append(p)
+        if out:
+            self._save()
+        return out
+
     def end(self) -> dict:
         r, self.run = self.run, None
         prune(40)
         return {'id': r['id'] if r else None, 'changes': len(r['entries']) if r else 0}
+
+
+# Files an agent command creates can be undone too (seen in the v1.1.4 release run: the model computed and wrote
+# ringkasan.txt in one PowerShell command, so `piluzero undo` had nothing to restore). The command's work folder is
+# listed before and after it runs, a few levels deep and without dependency / version-control folders; a file that is
+# new afterwards, in a folder that was already there, is recorded as new, so undo deletes it. A file a command changes
+# cannot be restored (no copy was made before), folders a command creates are left alone (deleting whole folders is
+# too risky), and a folder too big to list completely records nothing. Same rules as src/bridge.js.
+TREE_SKIP = {'node_modules', '.git', '.hg', '.svn', '__pycache__', '.venv', 'venv', '.tox', '.mypy_cache', '.pytest_cache',
+             '.next', '.nuxt', '.cache', '.gradle'}
+TREE_DEPTH = 3       # folders opened up to this many levels below the work folder
+TREE_MAX = 5000      # entries listed at most; more means the listing is incomplete
+NEW_FILES_MAX = 200  # more new files than this (a generator or an install) records nothing
+
+
+def list_tree(root: str, only_dirs=None) -> tuple:
+    """(files, folders listed, complete) under root. With only_dirs, only folders in that set are opened."""
+    files, opened = set(), set()
+    if only_dirs is not None and root not in only_dirs:
+        return files, opened, False
+    stack = [(root, 0)]
+    seen = 0
+    while stack:
+        d, depth = stack.pop()
+        try:
+            with os.scandir(d) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        opened.add(d)
+        for e in entries:
+            seen += 1
+            if seen > TREE_MAX:
+                return files, opened, False
+            try:
+                if e.is_dir(follow_symlinks=False) and not getattr(e, 'is_junction', bool)():
+                    if e.name.lower() in TREE_SKIP or depth >= TREE_DEPTH or (only_dirs is not None and e.path not in only_dirs):
+                        continue
+                    stack.append((e.path, depth + 1))
+                elif e.is_file(follow_symlinks=False):
+                    files.add(e.path)
+            except OSError:
+                continue
+    return files, opened, True
+
+
+def new_files(before: tuple, root: str) -> list:
+    """Files under root that were not there when `before` (list_tree(root)) was taken, in folders that were."""
+    files, opened, complete = before
+    if not complete or root not in opened:
+        return []
+    after, _, done = list_tree(root, opened)
+    if not done:
+        return []
+    cp = os.path.join(checkpoint_root(), '')
+    made = sorted(p for p in after - files if not p.startswith(cp))
+    return made if len(made) <= NEW_FILES_MAX else []
 
 
 def prune(keep: int = 40):

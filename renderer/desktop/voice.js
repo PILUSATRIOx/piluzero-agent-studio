@@ -124,6 +124,7 @@
     } finally { to.done(); }
   }
 
+  const NO_AUDIO_RE = /\[audio omitted|no audio support/i;
   async function viaAudioChat(p, model, wav) {
     const data = await b64(wav);
     const body = {
@@ -145,6 +146,10 @@
       const j = await res.json();
       const m = (j.choices && j.choices[0] && j.choices[0].message) || {};
       const text = (typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.map((x) => x.text || '').join('') : '').trim();
+      // The server dropped the recording before it reached the model (seen in the v1.1.4 release run: 9Router's
+      // best-fast combo routed to a text-only model answered "PZ_NO_SPEECH[audio omitted: model has no audio
+      // support]"). That is not silence: the next model is tried, and the user is told the real reason.
+      if (NO_AUDIO_RE.test(text)) throw new Error('model ini tidak menerima audio, rekaman tidak sampai ke model (' + text.slice(0, 120) + ')');
       if (/PZ_NO_SPEECH/.test(text)) return '';
       return text.replace(/^["'“]+|["'”]+$/g, '').trim();
     } finally { to.done(); }

@@ -3,9 +3,10 @@
 </p>
 
 <h1 align="center">PILUSZERO — Sang Penjaga Agent Studio</h1>
-<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.1.3</p>
+<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.1.4</p>
 
 <p align="center">
+  <a href="#video-kenalan-dengan-piluszero"><b>Tonton video</b></a> ·
   <a href="#pasang-cepat"><b>Pasang cepat</b></a> ·
   <a href="https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/latest"><b>Unduh installer terbaru</b></a> ·
   <a href="https://pilusprofile.web.app">Portofolio Pilusatrio</a>
@@ -21,6 +22,21 @@ PILUSZERO adalah AI Agent Studio desktop yang membungkus aplikasi web **Sang Pen
 produksi: berjalan **100% offline** (font, ikon, Tailwind, Mermaid semuanya lokal), punya **bridge OS native**
 untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berbasis `<webview>` yang bebas blokir
 `X-Frame-Options`, dan **Auto-Update** langsung dari GitHub Releases.
+
+## Video: kenalan dengan PILUSZERO
+
+<p align="center">
+  <a href="https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/download/v1.1.4/PILUSZERO-explainer.mp4">
+    <img src="docs/video/preview.webp" width="760" alt="Cuplikan video penjelasan PILUSZERO: Sang Penjaga mengajar, agen membangun game Dial Defender, kotak alat, mode eksekusi" />
+  </a>
+</p>
+
+Sang Penjaga jadi guru dan menjelaskan semua fitur dan 14 alat agen (bahasa Inggris, 3:40). Klik gambar untuk
+menonton (MP4, 72,3 MB). Semua rekaman di dalamnya asli dari aplikasi PILUSZERO v1.1.4 (build rilis ini, file yang sama dengan installer)
+dengan model sungguhan lewat 9Router:
+agen PILUSZERO membangun game [Dial Defender](showcase/dial-defender/) dari folder kosong, dan kodenya tidak
+disentuh manusia (prompt, setiap panggilan alat, dan hash file ada di
+[`BUILD-LOG.md`](showcase/dial-defender/BUILD-LOG.md)).
 
 ## Pasang cepat
 
@@ -93,14 +109,18 @@ setelah agen selesai, bukan dari klaim agen.
   provider) dibatalkan lalu dikirim ulang sekali secara otomatis, guard anti-menebak, guard niat (balasan yang
   hanya mengumumkan "Saya akan memeriksa…" tanpa memanggil alat diminta langsung mengerjakannya), guard rencana,
   guard pengulangan, guard memori
-  ("tolong ingat ..." benar-benar disimpan lewat `pz_remember`, bukan hanya diiyakan), guard klaim (jawaban
+  ("tolong ingat ..." benar-benar disimpan lewat `pz_remember`, bukan hanya diiyakan; bila tetap tidak tersimpan,
+  jawaban diberi catatan jujur), guard klaim (jawaban
   "berhasil" padahal perintah terakhir masih GAGAL dikembalikan ke agen untuk diperbaiki dan diverifikasi, atau
   dilaporkan apa adanya), guard file (permintaan menulis atau mengubah file yang dijawab tanpa `pz_write`/`pz_edit`
   yang berhasil dan tanpa perintah yang jalan, apa pun kata-kata jawabannya — "file sudah dibuat", "file X berisi
   …" — membuat agen benar-benar menulis filenya; larangan seperti "jangan ubah test.js" dan pertanyaan "cara buat
   file …" bukan permintaan; bila filenya tetap tidak ada, atau jawaban mengaku menulis file yang penulisannya ditolak
-  pengguna, jawaban diberi catatan jujur bahwa tidak ada file yang ditulis),
-  balasan kosong (hanya penalaran) diminta sekali lagi jawaban akhirnya, pemulihan tag
+  pengguna, jawaban diberi catatan jujur bahwa tidak ada file yang ditulis), guard perintah (permintaan
+  menjalankan perintah, skrip, atau tes — mis. `run node --check game.js`, `jalankan npm test` — yang dijawab
+  tanpa `pz_cmd` sama sekali membuat agen benar-benar menjalankannya dan menjawab dari output aslinya; bila tetap
+  tidak ada perintah yang jalan, jawaban diberi catatan jujur bahwa hasil perintah yang disebut bukan hasil nyata),
+  balasan kosong (hanya penalaran, atau hanya tag seperti `</final>`) diminta sekali lagi jawaban akhirnya, pemulihan tag
   terpotong, tag yang ditulis dengan spasi (`< pz_edit …>`) tetap dijalankan, dan pemanggilan alat yang ditulis
   model dalam format internalnya sendiri (token `<|...|>`, JSON, atau XML seperti `<invoke name="pz_…">`) diminta
   ditulis ulang sebagai tag sehingga alatnya benar-benar jalan,
@@ -112,7 +132,7 @@ setelah agen selesai, bukan dari klaim agen.
   Python yang mungkin terpasang di komputer). Bila core tidak bisa berjalan, studio otomatis memakai mesin
   cadangan JavaScript dan memberi tahu sekali.
 - **Paritas teruji:** parser, guard, dan system prompt core identik dengan versi JavaScript pada 70.000+ kasus
-  (`tests/core-parity.js`), plus 151 unit test Python (`core/tests`).
+  (`tests/core-parity.js`), plus 165 unit test Python (`core/tests`).
 
 ### CLI `piluzero` — agen yang sama di terminal
 
@@ -175,7 +195,7 @@ Perintah chat desktop: `/ls <folder>`, `/read <file>`, `/write <file> | <isi>`, 
 | Internet | web search (halaman hasil dibuka di jendela Chromium tersembunyi yang dikunci — mesin pencari memberi hasil acak ke klien HTTP biasa; hasil yang tidak berhubungan dengan kata kunci tidak pernah diteruskan ke agen), baca halaman web / API sebagai teks + daftar link |
 | Agen | rencana kerja (todo) dengan penjaga "rencana belum tuntas", memori jangka panjang lintas percakapan dengan penjaga "minta diingat = benar-benar disimpan" |
 
-Tampilan tetap rapi saat agen bekerja panjang: semua alat dalam satu balasan dikumpulkan di panel **Aktivitas agen** (satu baris per alat dengan status, rencana kerja di atasnya, bisa dibuka untuk melihat input/output lengkap). Setiap file yang ditulis, diedit, atau dihapus agen disimpan sebagai **checkpoint** — tombol **↶ Batalkan perubahan file** mengembalikan semuanya ke kondisi sebelum balasan itu. Jika tugas selesai saat Anda sedang di aplikasi lain, PILUSZERO mengirim **notifikasi Windows**.
+Tampilan tetap rapi saat agen bekerja panjang: semua alat dalam satu balasan dikumpulkan di panel **Aktivitas agen** (satu baris per alat dengan status, rencana kerja di atasnya, bisa dibuka untuk melihat input/output lengkap). Setiap file yang ditulis, diedit, atau dihapus agen disimpan sebagai **checkpoint** — tombol **↶ Batalkan perubahan file** mengembalikan semuanya ke kondisi sebelum balasan itu. File baru yang dibuat perintah agen (`pz_cmd`) di folder kerjanya juga tercatat dan ikut dihapus saat dibatalkan; isi file lama yang diubah lewat perintah tidak bisa dikembalikan, karena itu agen diarahkan menulis isi file lewat `pz_write`/`pz_edit`. Jika tugas selesai saat Anda sedang di aplikasi lain, PILUSZERO mengirim **notifikasi Windows**.
 
 Optimasi agen: alat baca (folder, file, pencarian, web) berjalan **paralel**; panggilan model yang gagal sementara (429/5xx/stream putus) **dicoba ulang otomatis** tanpa membuang pekerjaan; file instruksi proyek `AGENTS.md` / `CLAUDE.md` / `PILUSZERO.md` otomatis dibaca saat agen membuka foldernya.
 

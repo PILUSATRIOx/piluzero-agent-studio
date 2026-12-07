@@ -3,7 +3,8 @@ import time
 import unittest
 
 import _util  # noqa: F401  (import path)
-from piluzero_core.agent import NO_TOOL, NUDGE_MARK, RESULT_MARK, WRITE_NUDGE, WRITE_WARN, Agent, run_parallel
+from piluzero_core.agent import (EMPTY_NUDGE, MEM_WARN, NO_TOOL, NUDGE_MARK, RESULT_MARK, RUN_NUDGE, RUN_WARN, WRITE_NUDGE, WRITE_WARN, Agent,
+                                 run_parallel)
 from piluzero_core.llm import LLMError
 from piluzero_core.net import Cancelled, CancelToken
 
@@ -285,11 +286,39 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(len(m.calls), 2)
 
     def test_memory_guard_asks_only_once(self):
+        # Asked once; still nothing saved: the answer says so honestly (v1.1.4), never a second push.
         m = FakeModel('Siap.', 'Oke.')
         a, _ = make(m)
         out = a.run(ask('ingat: aku vegetarian'))
-        self.assertEqual(out['content'], 'Oke.')
+        self.assertEqual(out['content'], 'Oke.\n\n' + MEM_WARN)
         self.assertEqual(len(m.calls), 2)
+
+    def test_tag_only_reply_after_the_memory_check_is_asked_again(self):
+        # Seen in the v1.1.4 release run (best-reasoning): the memory check was answered with "</final>" alone,
+        # which was shown as the answer and nothing was saved. Now it counts as no answer: asked once more.
+        host = Host()
+        m = FakeModel('Siap bro, mulai sekarang aku jawab santai.', '</final>', '<pz_remember>Pengguna ingin dipanggil "bro".</pz_remember>', 'Tersimpan, bro.')
+        a, ev = make(m, host)
+        out = a.run(ask('Tolong ingat untuk seterusnya: panggil aku "bro".'))
+        self.assertEqual(len(m.calls), 4)
+        self.assertIn('pz_remember', m.calls[1]['msgs'][-1]['content'])
+        self.assertEqual(m.calls[2]['msgs'][-2], {'role': 'assistant', 'content': '</final>'})
+        self.assertEqual(m.calls[2]['msgs'][-1]['content'], NUDGE_MARK + EMPTY_NUDGE)
+        self.assertEqual(host.batches, [([('remember', {})], False)])
+        self.assertEqual(out['content'], 'Tersimpan, bro.')
+        # Tags only again: no raw "</final>" for the user, only the honest note.
+        m = FakeModel('Siap bro.', '</final>', '<final></final>')
+        a, _ = make(m)
+        out = a.run(ask('Tolong ingat untuk seterusnya: panggil aku "bro".'))
+        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(out['content'], MEM_WARN)
+
+    def test_tag_only_replies_detected(self):
+        from piluzero_core.agent import tag_only
+        for text in ('</final>', '<final></final>', '  </final>\n', '</FINAL>', '<final/>', '</answer></final>\n\n', '</thinking\t>'):
+            self.assertTrue(tag_only(text), repr(text))
+        for text in ('</final>x', 'x</final>', '</finale>', '</div>', '', '<final>ok</final>', '<analysis', 'final>', 'Siap, bro.'):
+            self.assertFalse(tag_only(text), repr(text))
 
     def test_memory_guard_after_guess_guard_keeps_first_answer(self):
         # "memori" also looks like a computer question: both guards ask once; PZ_NO_TOOL twice keeps the first answer.
@@ -822,12 +851,122 @@ class AgentTest(unittest.TestCase):
                      NO_TOOL, ''):
             self.assertFalse(claims_write(text), text)
         for text in (self.WRITE_TASK, 'buat file index.html berisi game snake', 'save it to out.txt', 'ubah file config.json',
-                     'Jangan ubah test.js, lalu tulis hasilnya ke file out.txt.', 'bagaimana kalau kamu buat file todo.md?', 'can you create a file notes.md'):
+                     'Jangan ubah test.js, lalu tulis hasilnya ke file out.txt.', 'bagaimana kalau kamu buat file todo.md?', 'can you create a file notes.md',
+                     # v1.1.4 release run: a long drive path puts the file name more than 40 characters after the verb
+                     r'Cari di internet versi stabil terbaru dari Electron. Simpan ke C:\Data\Proyek\arsip-panjang\piluzero-real-auto\riset\electron-versi.txt dua baris.',
+                     r'save the report to D:\proyek\laporan-bulanan-lengkap-untuk-tim-keuangan-2026\ringkasan-akhir.md'):
             self.assertTrue(asks_write(text), text)
         for text in ('buat ringkasan dari file data.csv', 'simpan ke memori bahwa aku suka kopi', 'apa isi file a.txt?', 'buat game\n\n[File: sketsa.png]\nisi',
                      self.BUG_TASK, "don't edit main.js", 'Tolong jangan pernah ubah file config.json', 'cara buat file .env di Node?',
-                     'gimana caranya bikin file .env', 'How do I create a file in Python?', 'do not modify package.json', 'tidak usah simpan file log.txt'):
+                     'gimana caranya bikin file .env', 'How do I create a file in Python?', 'do not modify package.json', 'tidak usah simpan file log.txt',
+                     r'buat ringkasan dari C:\data\laporan-bulanan-lengkap\penjualan.csv', r'jangan ubah C:\proyek\src\main.js'):
             self.assertFalse(asks_write(text), text)
+
+    # ---------------------------------------------------------------- requested-command guard
+    RUN_TASK = 'Create game.js, then check your work: run node --check game.js and fix anything that is wrong.'
+    WRITE_GAME = '<pz_write path="game.js">console.log(1)</pz_write>'
+    FAKE_CHECK = 'game.js created. `node --check game.js` reported no syntax errors.'
+
+    def test_requested_command_is_pushed_until_it_runs(self):
+        # Seen while recording the v1.1.3 explainer (best-reasoning): the files were written, then the answer said
+        # "node --check game.js reported no syntax errors" without any pz_cmd.
+        host = Host()
+        m = FakeModel(self.WRITE_GAME, self.FAKE_CHECK, '<pz_cmd>node --check game.js</pz_cmd>', 'node --check game.js: exit 0, no errors.')
+        a, ev = make(m, host)
+        out = a.run(ask(self.RUN_TASK))
+        self.assertEqual(len(m.calls), 4)
+        self.assertEqual(m.calls[2]['msgs'][-1]['content'], NUDGE_MARK + RUN_NUDGE)
+        self.assertIn('Memeriksa perintah yang diminta…', ev['delta'])
+        self.assertEqual([b[0][0][0] for b in host.batches], ['write', 'cmd'])
+        self.assertEqual(out['content'], 'node --check game.js: exit 0, no errors.')
+        self.assertIn('[Jawaban tanpa perintah yang diminta (tidak ada pz_cmd) — diminta menjalankan sungguhan] game.js created.', out['reasoning'])
+
+    def test_requested_command_that_never_runs_gets_an_honest_note(self):
+        m = FakeModel(self.WRITE_GAME, self.FAKE_CHECK, 'node --check passed, all good.')
+        a, _ = make(m)
+        out = a.run(ask(self.RUN_TASK))
+        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(out['content'], 'node --check passed, all good.\n\n' + RUN_WARN)
+
+    def test_requested_command_answered_with_no_tool_keeps_the_answer(self):
+        m = FakeModel(self.WRITE_GAME, 'game.js created. Node.js is not installed on this PC, so node --check cannot run here.', NO_TOOL)
+        a, _ = make(m)
+        out = a.run(ask(self.RUN_TASK))
+        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(m.calls[2]['msgs'][-1]['content'], NUDGE_MARK + RUN_NUDGE)
+        self.assertEqual(out['content'], 'game.js created. Node.js is not installed on this PC, so node --check cannot run here.')
+
+    def test_no_command_check_after_a_real_command_even_a_failing_one(self):
+        for results in ([], [(True, 'pz_write -> OK'), (False, 'pz_cmd node --check game.js -> exit 1: SyntaxError')]):
+            m = FakeModel(self.WRITE_GAME, '<pz_cmd>node --check game.js</pz_cmd>', 'node --check game.js fails with a SyntaxError on line 1.')
+            a, ev = make(m, ScriptHost(results))
+            out = a.run(ask(self.RUN_TASK))
+            self.assertEqual(len(m.calls), 3)
+            self.assertEqual(out['content'], 'node --check game.js fails with a SyntaxError on line 1.')
+            self.assertNotIn('Memeriksa perintah yang diminta…', ev['delta'])
+
+    def test_no_command_check_without_a_run_request_or_without_device_control(self):
+        m = FakeModel(self.WRITE_GAME, self.FAKE_CHECK)
+        a, ev = make(m)
+        out = a.run(ask('Create game.js in the empty folder.'))
+        self.assertEqual((len(m.calls), out['content']), (2, self.FAKE_CHECK))
+        self.assertNotIn('Memeriksa perintah yang diminta…', ev['delta'])
+        m = FakeModel(self.WRITE_GAME, self.FAKE_CHECK)
+        a, ev = make(m, perms={'fileSystem': True, 'externalBrowser': True, 'deviceControl': False})
+        out = a.run(ask(self.RUN_TASK))
+        self.assertEqual((len(m.calls), out['content']), (2, self.FAKE_CHECK))
+
+    def test_command_denied_by_the_user_is_not_pushed_again(self):
+        class DenyCmd(Host):
+            def __call__(self, calls, parallel):
+                out = super().__call__(calls, parallel)
+                return [{'card': {'tool': 'pc_cmd', 'input': {}, 'output': {'ok': False, 'denied': True}}, 'model': 'pz_cmd -> DITOLAK pengguna'}
+                        if c['kind'] == 'cmd' else r for c, r in zip(calls, out)]
+        host = DenyCmd()
+        m = FakeModel(self.WRITE_GAME, '<pz_cmd>node --check game.js</pz_cmd>', 'game.js created; you denied node --check, so it was not run.')
+        a, _ = make(m, host)
+        out = a.run(ask(self.RUN_TASK))
+        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(out['content'], 'game.js created; you denied node --check, so it was not run.')
+
+    def test_missing_file_comes_first_then_the_command(self):
+        # Nothing written and nothing run: the file guard pushes first, then the command guard.
+        host = Host()
+        m = FakeModel(self.FAKE_CHECK, self.WRITE_GAME, 'game.js written; node --check found nothing.', '<pz_cmd>node --check game.js</pz_cmd>',
+                      'game.js written, node --check game.js: exit 0.')
+        a, _ = make(m, host)
+        out = a.run(ask(self.RUN_TASK))
+        self.assertEqual(len(m.calls), 5)
+        self.assertEqual(m.calls[1]['msgs'][-1]['content'], NUDGE_MARK + WRITE_NUDGE)
+        self.assertEqual(m.calls[3]['msgs'][-1]['content'], NUDGE_MARK + RUN_NUDGE)
+        self.assertEqual([b[0][0][0] for b in host.batches], ['write', 'cmd'])
+        self.assertEqual(out['content'], 'game.js written, node --check game.js: exit 0.')
+        # Still no file after the push: one honest note (the file's), no second push for the command.
+        m = FakeModel(self.FAKE_CHECK, 'All done, node --check passed.')
+        a, _ = make(m)
+        out = a.run(ask(self.RUN_TASK))
+        self.assertEqual(len(m.calls), 2)
+        self.assertEqual(out['content'], 'All done, node --check passed.\n\n' + WRITE_WARN)
+
+    def test_cut_off_command_does_not_count_as_run(self):
+        m = FakeModel(self.WRITE_GAME, '<pz_cmd>node --check game.js', self.FAKE_CHECK, '<pz_cmd>node --check game.js</pz_cmd>', 'exit 0.')
+        a, _ = make(m)
+        out = a.run(ask(self.RUN_TASK))
+        self.assertEqual(len(m.calls), 5)
+        self.assertEqual(m.calls[3]['msgs'][-1]['content'], NUDGE_MARK + RUN_NUDGE)
+        self.assertEqual(out['content'], 'exit 0.')
+
+    def test_run_requests_detected(self):
+        from piluzero_core.agent import asks_run
+        for text in (self.RUN_TASK, 'jalankan npm test', 'run the tests', 'Run `python main.py`', 'write unit tests and run them', 'jalanin tesnya',
+                     'run the file main.py with python', 'Kalau sudah, jalankan npm test', 'setelah itu jalankan npm test', 'Can you run npm test?',
+                     'I want you to run the tests', 'jangan jalankan npm install, lalu jalankan npm test'):
+            self.assertTrue(asks_run(text), text)
+        for text in ('saya sudah jalankan npm test tapi error', 'when I run npm test it fails', 'kalau kamu jalankan npm test apa hasilnya?',
+                     'buat script untuk run test', 'jangan jalankan npm install', "don't run the tests", 'cara jalankan npm test?', 'how to run tests',
+                     'jalankan aplikasinya', 'run it in the browser', 'the player can run and jump', 'the tests run slowly', 'Create game.js.',
+                     'baca a.txt\n\n[File: a.txt]\nrun npm test', ''):
+            self.assertFalse(asks_run(text), text)
 
     def test_run_parallel_keeps_order(self):
         def slow(c):

@@ -56,7 +56,11 @@ LEAK_NUDGE = (' Balasanmu memakai format pemanggilan alat internal model (token 
 LEAK_SHOWN = ('_Model mengirim pemanggilan alat dalam format internalnya sendiri (bukan tag PILUSZERO), jadi tidak ada yang '
               'dijalankan. Kirim ulang pesanmu, atau pilih model/combo lain._')
 # A reply with no answer and no tool call (only a reasoning trace, or nothing): asked once for the final answer.
-EMPTY_NUDGE = (' Balasanmu barusan tidak berisi jawaban untuk pengguna (hanya jejak penalaran atau kosong) dan tidak memanggil '
+# A reply that is only a wrapper tag of the model's own answer format ("</final>", "<answer></answer>") has no answer
+# either (seen in the v1.1.4 release run: best-reasoning answered the memory check with "</final>" alone).
+TAG_ONLY_RE = re.compile('^' + S + '*(</?' + S + '*(final|answer|response|output|result|reply|assistant|message|analysis|commentary'
+                         '|reasoning|thinking|think|solution)' + S + '*/?>' + S + '*)+$', _A)
+EMPTY_NUDGE = (' Balasanmu barusan tidak berisi jawaban untuk pengguna (hanya jejak penalaran, tag kosong seperti </final>, atau kosong) dan tidak memanggil '
                'alat. Tulis sekarang jawaban akhir untuk permintaan terakhir pengguna berdasarkan informasi yang sudah ada, '
                'singkat dan jelas, atau panggil alat bila masih perlu.')
 # Shown when the model still sent only a reasoning trace; the cause is unknown, so none is claimed.
@@ -87,9 +91,11 @@ WRITE_CLAIM_RE = re.compile('(' + _WRITE_NOT + ')?\\b' + _WRITE_VERB + '(' + S +
                             + '|' + S + '+(atau|maupun|ataupun|dan|serta|or|and|nor)' + S + '+' + _WRITE_MID + _WRITE_VERB + ')*', _A)
 # A request to create / write / save / change a file ("tulis hasilnya ke file ringkasan.txt", "buat file HTML", "ubah
 # config.json"); a file named after "dari" / "from" is the source, not the target ("buat ringkasan dari file data.csv").
+# A drive path counts too, however long ("Simpan ke C:\...\riset\electron-versi.txt": the file name itself can be more
+# than 40 characters away; seen in the v1.1.4 release run, where the model then answered without writing anything).
 ASK_WRITE_RE = re.compile('\\b(tulis|tuliskan|tulisin|buat|buatkan|buatin|bikin|bikinkan|bikinin|simpan|simpankan|simpenin|catat|catatkan'
                           '|ubah|ubahlah|edit|perbarui|tambahkan|ganti|ekspor|export|write|create|save|generate|update|modify)\\b'
-                          '((?!\\b(dari|from|pada)\\b)[^\\n.!?]){0,40}?(\\b(files?|berkas)\\b|\\w\\.[a-z][a-z0-9]{0,4}\\b)', _A)
+                          '((?!\\b(dari|from|pada)\\b)[^\\n.!?]){0,40}?(\\b(files?|berkas)\\b|\\w\\.[a-z][a-z0-9]{0,4}\\b|\\b[a-z]:\\\\)', _A)
 # The words right before such a verb that make it a prohibition or a how-to question (up to two filler words between).
 NOT_ASK_RE = re.compile('\\b(jangan|janganlah|jgn|tanpa|tidak' + S + '+usah|tak' + S + '+usah|gak' + S + '+usah|ga' + S + '+usah|nggak' + S
                         + '+usah|gausah|tidak' + S + '+perlu|tak' + S + '+perlu|dilarang|not|never|dont|\\w*n[\'’]t|cara|caranya|bagaimana|gimana'
@@ -103,6 +109,28 @@ WRITE_NUDGE = (' Pengguna meminta file ditulis atau diubah, tetapi dalam tugas i
                'tidak meminta file dibuat atau diubah, balas persis: ' + NO_TOOL)
 WRITE_WARN = ('_Catatan PILUSZERO: dalam tugas ini tidak ada file yang benar-benar ditulis atau diubah (tidak ada pz_write/pz_edit '
               'yang berhasil dan tidak ada perintah yang dijalankan). Kirim ulang permintaanmu bila file itu memang perlu dibuat._')
+# A request to run a command, a script or the tests ("run node --check game.js", "jalankan npm test", "run the tests",
+# "eksekusi `python main.py`", "write unit tests and run them"). A dot inside a word ("game.js") does not end the gap.
+ASK_RUN_RE = re.compile('\\b(run|execute|jalankan|jalanin|eksekusi|eksekusikan)\\b(([^\\n.!?]|\\.(?=[^' + WS + '])){0,40}?)'
+                        '(`[^`\\n]+`|\\b(node|npm|npx|yarn|pnpm|bun|deno|python3?|py|pip3?|pytest|git|powershell|pwsh|cmd|bash|dotnet|cargo'
+                        '|gradle|mvn|tsc|eslint|vitest|jest|mocha|php|ruby|java|javac|gcc|perintah(nya)?|commands?|scripts?|skrip(nya)?'
+                        '|(unit' + S + '+)?(tests?|tes|testing)(nya)?|them)\\b)', _A)
+# The words right before such a verb that make it a report or a condition, not a request ("saya sudah jalankan npm
+# test", "when I run npm test", "kalau kamu jalankan", "script untuk run test"), up to three filler words between.
+NOT_RUN_RE = re.compile('\\b(i|we|they|he|she|saya|aku|kami|gue|gua|gw|dia|mereka|sudah|telah|udah|pernah|sempat|already|when|whenever'
+                        '|if|kalau|kalo|jika|bila|ketika|saat|waktu|setelah|habis|untuk|for)' + S + '+((you|kamu|anda|lu|sudah|telah'
+                        '|udah|pernah|coba|baru|just|already|also|then|tried|try|to)' + S + '+){0,3}$', _A)
+RUN_NUDGE = (' Pengguna meminta perintah, skrip, atau tes dijalankan (mis. `node --check`, `npm test`), tetapi dalam tugas ini '
+             'belum ada pz_cmd yang dijalankan, jadi hasil perintah apa pun yang kamu tulis BUKAN hasil nyata dari komputer ini. '
+             'Kerjakan SEKARANG: jalankan perintah yang diminta dengan pz_cmd, baca output aslinya, perbaiki bila ada error, '
+             'lalu berikan jawaban akhir berdasarkan output itu. Jika kamu perlu bertanya dulu kepada pengguna, perintah itu '
+             'memang tidak bisa dijalankan di komputer ini dan jawabanmu sudah menjelaskan alasannya, atau pengguna tidak '
+             'meminta perintah dijalankan (mis. hanya menceritakan perintah yang sudah ia jalankan sendiri), balas persis: ' + NO_TOOL)
+MEM_WARN = ('_Catatan PILUSZERO: permintaanmu untuk diingat BELUM tersimpan ke memori jangka panjang (tidak ada pz_remember '
+            'yang dijalankan), jadi tidak akan terbawa ke percakapan berikutnya. Kirim ulang permintaanmu untuk menyimpannya._')
+RUN_WARN = ('_Catatan PILUSZERO: kamu meminta perintah dijalankan, tetapi dalam tugas ini tidak ada perintah yang benar-benar '
+            'dijalankan (tidak ada pz_cmd), jadi hasil perintah atau tes yang disebut di atas bukan hasil nyata. Kirim ulang '
+            'permintaanmu bila perintah itu memang perlu dijalankan._')
 # A reply that only announces what the agent is about to do ("Saya akan memeriksa kode sumber…", "Let me check…")
 # and calls no tool: nothing was done. It counts when a sentence starts with the announcement; an offer after a
 # condition ("Jika Anda mau, saya akan…") does not, nor does a reply ending with a question to the user.
@@ -183,6 +211,10 @@ def announces_intent(text) -> bool:
     return bool(t) and not t.endswith('?') and INTENT_RE.search(t) is not None
 
 
+def tag_only(text) -> bool:
+    return TAG_ONLY_RE.search(str(text or '')) is not None
+
+
 def claims_success(text) -> bool:
     return any(not m.group(1) for m in CLAIM_RE.finditer(str(text or '')))
 
@@ -198,6 +230,17 @@ def asks_write(text: str) -> bool:
     # make the 40-character gap of ASK_WRITE_RE, and so the first match, differ between the two engines.
     t = ''.join('~' if ord(c) > 0xFFFF else c for c in typed_text(text))
     return any(NOT_ASK_RE.search(t[:m.start()]) is None for m in ASK_WRITE_RE.finditer(t))
+
+
+def asks_run(text: str) -> bool:
+    # Same rules as asks_write, plus a report or a condition right before the verb ("saya sudah jalankan npm test").
+    t = ''.join('~' if ord(c) > 0xFFFF else c for c in typed_text(text))
+    return any(NOT_ASK_RE.search(t[:m.start()]) is None and NOT_RUN_RE.search(t[:m.start()]) is None for m in ASK_RUN_RE.finditer(t))
+
+
+def ran_command(rnd) -> bool:
+    """Whether a tool round ran a command (pz_cmd, also one that failed; not one the user denied)."""
+    return any(c['kind'] == 'cmd' and not _denied(r) for c, r in rnd)
 
 
 def _denied(r) -> bool:
@@ -387,6 +430,11 @@ class Agent:
         write_nudged = False
         write_answer = ''
         write_round = -1
+        run_asked = self.perms['deviceControl'] and asks_run(last_user_text(msgs))
+        ran_cmd = False
+        run_nudged = False
+        run_answer = ''
+        run_round = -1
         nudged = False
         intent_nudges = 0
         plan_nudged = False
@@ -431,6 +479,8 @@ class Agent:
             calls = parse_calls(content)
             truncated = find_truncated(content)
             text = strip_tags(content)
+            if tag_only(text):
+                text = ''
             shown = text
             if not calls and not truncated:
                 if self._cancelled():
@@ -517,6 +567,7 @@ class Agent:
                 # the file cannot be made and the answer says why, it existed before this task, or none was asked for)
                 # keeps the answer. Still no file after the nudge, or a file claim after a write the user denied, gets
                 # an honest note.
+                noted = False
                 if no_tool and write_nudged and not claim_open:
                     if write_round == tool_rounds:
                         shown = write_answer
@@ -533,6 +584,33 @@ class Agent:
                         continue
                     if write_nudged or claims_write(shown) or not (user_denied or claim_open):
                         shown = join_text(shown, WRITE_WARN)
+                        noted = True
+                # Guard: the user asked for a command, a script or the tests to be run and no command ran in this task,
+                # whatever the answer says (seen while recording the v1.1.3 explainer: "node --check game.js reported no
+                # syntax errors" without any pz_cmd). Asked once to really run it; PZ_NO_TOOL (it must ask first, the
+                # command cannot run here and the answer says why, or none was asked for) keeps the answer. Still no
+                # command after the nudge gets an honest note (one note at most: a missing file comes first).
+                if no_tool and run_nudged and not claim_open:
+                    if run_round == tool_rounds:
+                        shown = run_answer
+                elif run_asked and not ran_cmd and not noted:
+                    if not run_nudged and not user_denied and not claim_open and step < max_steps - 1:
+                        run_nudged = True
+                        run_answer = shown
+                        run_round = tool_rounds
+                        if text:
+                            reasoning = join_text(reasoning, '[Jawaban tanpa perintah yang diminta (tidak ada pz_cmd) — diminta menjalankan sungguhan] ' + text)
+                        self.on_delta('Memeriksa perintah yang diminta…', reasoning)
+                        msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
+                        msgs.append({'role': 'user', 'content': NUDGE_MARK + RUN_NUDGE})
+                        continue
+                    if run_nudged or not (user_denied or claim_open):
+                        shown = join_text(shown, RUN_WARN)
+                        noted = True
+                # Still nothing saved after the memory check, and the model did not answer that nothing was to be saved
+                # (PZ_NO_TOOL): say so, instead of letting the user believe it will be remembered.
+                if remember_asked and mem_nudged and not remembered and not no_tool and not noted:
+                    shown = join_text(shown, MEM_WARN)
                 break
             if self._cancelled():
                 break
@@ -564,6 +642,9 @@ class Agent:
                 rnd.extend(zip(b['items'], results))
             tool_rounds += 1
             self.steps = tool_rounds
+            # before the cut-off tag is added below: a pz_cmd that was cut off never ran
+            if ran_command(rnd):
+                ran_cmd = True
             if truncated:
                 k = truncated['kind']
                 if truncated['malformed']:

@@ -281,7 +281,7 @@
         case 'cmd': {
           needDev(p);
           const command = trimBody(c.body) || a.command || '';
-          const opts = { shell: a.shell, timeoutSec: a.timeout, background: isTrue(a.background), waitSec: a.wait };
+          const opts = { shell: a.shell, timeoutSec: a.timeout, background: isTrue(a.background), waitSec: a.wait, agent: true };
           const out = (await D.runCommand(command, a.cwd || '', opts)) || {};
           if (out.background) {
             return {
@@ -290,7 +290,7 @@
             };
           }
           return {
-            card: { tool: CARD.cmd, input: { command, mode: mode(), shell: out.shell, cwd: out.cwd }, output: { ok: out.ok, denied: out.denied, exitCode: out.exitCode, cwd: out.cwd, stdout: String(out.stdout || '').slice(0, 1500), stderr: String(out.stderr || '').slice(0, 600), error: out.error } },
+            card: { tool: CARD.cmd, input: { command, mode: mode(), shell: out.shell, cwd: out.cwd }, output: { ok: out.ok, denied: out.denied, exitCode: out.exitCode, cwd: out.cwd, stdout: String(out.stdout || '').slice(0, 1500), stderr: String(out.stderr || '').slice(0, 600), error: out.error, newFiles: out.newFiles } },
             model: out.denied
               ? `pz_cmd ${command} -> DITOLAK pengguna`
               : `pz_cmd ${command} -> exit ${out.exitCode}${out.error ? ' (' + out.error + ')' : ''}\n[stdout]\n${String(out.stdout || '').slice(0, 20000) || '(kosong)'}${out.stderr ? '\n[stderr]\n' + String(out.stderr).slice(0, 6000) : ''}`
@@ -386,7 +386,12 @@
   const LEAK_SHOWN = '_Model mengirim pemanggilan alat dalam format internalnya sendiri (bukan tag PILUSZERO), jadi tidak ada yang ' +
     'dijalankan. Kirim ulang pesanmu, atau pilih model/combo lain._';
   // A reply with no answer and no tool call (only a reasoning trace, or nothing): asked once for the final answer.
-  const EMPTY_NUDGE = ' Balasanmu barusan tidak berisi jawaban untuk pengguna (hanya jejak penalaran atau kosong) dan tidak memanggil ' +
+  // A reply that is only a wrapper tag of the model's own answer format ("</final>", "<answer></answer>") has no answer
+  // either (seen in the v1.1.4 release run: best-reasoning answered the memory check with "</final>" alone).
+  const TAG_ONLY_RE = new RegExp('^\\s*(<\\/?\\s*(final|answer|response|output|result|reply|assistant|message|analysis|commentary' +
+    '|reasoning|thinking|think|solution)\\s*\\/?>\\s*)+$', 'i');
+  const tagOnly = (text) => TAG_ONLY_RE.test(String(text || ''));
+  const EMPTY_NUDGE = ' Balasanmu barusan tidak berisi jawaban untuk pengguna (hanya jejak penalaran, tag kosong seperti </final>, atau kosong) dan tidak memanggil ' +
     'alat. Tulis sekarang jawaban akhir untuk permintaan terakhir pengguna berdasarkan informasi yang sudah ada, ' +
     'singkat dan jelas, atau panggil alat bila masih perlu.';
   // Shown when the model still sent only a reasoning trace; the cause is unknown, so none is claimed.
@@ -415,7 +420,9 @@
   const WRITE_CLAIM_ALL = new RegExp(WRITE_CLAIM_RE.source, 'gi');
   // A request to create / write / save / change a file ("tulis hasilnya ke file ringkasan.txt", "buat file HTML", "ubah
   // config.json"); a file named after "dari" / "from" is the source, not the target ("buat ringkasan dari file data.csv").
-  const ASK_WRITE_RE = /\b(tulis|tuliskan|tulisin|buat|buatkan|buatin|bikin|bikinkan|bikinin|simpan|simpankan|simpenin|catat|catatkan|ubah|ubahlah|edit|perbarui|tambahkan|ganti|ekspor|export|write|create|save|generate|update|modify)\b((?!\b(dari|from|pada)\b)[^\n.!?]){0,40}?(\b(files?|berkas)\b|\w\.[a-z][a-z0-9]{0,4}\b)/i;
+  // A drive path counts too, however long ("Simpan ke C:\...\riset\electron-versi.txt": the file name itself can be more
+  // than 40 characters away; seen in the v1.1.4 release run, where the model then answered without writing anything).
+  const ASK_WRITE_RE = /\b(tulis|tuliskan|tulisin|buat|buatkan|buatin|bikin|bikinkan|bikinin|simpan|simpankan|simpenin|catat|catatkan|ubah|ubahlah|edit|perbarui|tambahkan|ganti|ekspor|export|write|create|save|generate|update|modify)\b((?!\b(dari|from|pada)\b)[^\n.!?]){0,40}?(\b(files?|berkas)\b|\w\.[a-z][a-z0-9]{0,4}\b|\b[a-z]:\\)/i;
   const ASK_WRITE_ALL = new RegExp(ASK_WRITE_RE.source, 'gi');
   // The words right before such a verb that make it a prohibition or a how-to question (up to two filler words between).
   const NOT_ASK_RE = new RegExp('\\b(jangan|janganlah|jgn|tanpa|tidak\\s+usah|tak\\s+usah|gak\\s+usah|ga\\s+usah|nggak\\s+usah|gausah|tidak\\s+perlu|tak\\s+perlu|dilarang|not|never|dont|\\w*n[\'’]t|cara|caranya|bagaimana|gimana' +
@@ -428,6 +435,29 @@
     'tidak meminta file dibuat atau diubah, balas persis: ' + NO_TOOL;
   const WRITE_WARN = '_Catatan PILUSZERO: dalam tugas ini tidak ada file yang benar-benar ditulis atau diubah (tidak ada pz_write/pz_edit ' +
     'yang berhasil dan tidak ada perintah yang dijalankan). Kirim ulang permintaanmu bila file itu memang perlu dibuat._';
+  // A request to run a command, a script or the tests ("run node --check game.js", "jalankan npm test", "run the tests",
+  // "eksekusi `python main.py`", "write unit tests and run them"). A dot inside a word ("game.js") does not end the gap.
+  const ASK_RUN_RE = new RegExp('\\b(run|execute|jalankan|jalanin|eksekusi|eksekusikan)\\b(([^\\n.!?]|\\.(?=\\S)){0,40}?)' +
+    '(`[^`\\n]+`|\\b(node|npm|npx|yarn|pnpm|bun|deno|python3?|py|pip3?|pytest|git|powershell|pwsh|cmd|bash|dotnet|cargo' +
+    '|gradle|mvn|tsc|eslint|vitest|jest|mocha|php|ruby|java|javac|gcc|perintah(nya)?|commands?|scripts?|skrip(nya)?' +
+    '|(unit\\s+)?(tests?|tes|testing)(nya)?|them)\\b)', 'i');
+  const ASK_RUN_ALL = new RegExp(ASK_RUN_RE.source, 'gi');
+  // The words right before such a verb that make it a report or a condition, not a request ("saya sudah jalankan npm
+  // test", "when I run npm test", "kalau kamu jalankan", "script untuk run test"), up to three filler words between.
+  const NOT_RUN_RE = new RegExp('\\b(i|we|they|he|she|saya|aku|kami|gue|gua|gw|dia|mereka|sudah|telah|udah|pernah|sempat|already|when|whenever' +
+    '|if|kalau|kalo|jika|bila|ketika|saat|waktu|setelah|habis|untuk|for)\\s+((you|kamu|anda|lu|sudah|telah' +
+    '|udah|pernah|coba|baru|just|already|also|then|tried|try|to)\\s+){0,3}$', 'i');
+  const RUN_NUDGE = ' Pengguna meminta perintah, skrip, atau tes dijalankan (mis. `node --check`, `npm test`), tetapi dalam tugas ini ' +
+    'belum ada pz_cmd yang dijalankan, jadi hasil perintah apa pun yang kamu tulis BUKAN hasil nyata dari komputer ini. ' +
+    'Kerjakan SEKARANG: jalankan perintah yang diminta dengan pz_cmd, baca output aslinya, perbaiki bila ada error, ' +
+    'lalu berikan jawaban akhir berdasarkan output itu. Jika kamu perlu bertanya dulu kepada pengguna, perintah itu ' +
+    'memang tidak bisa dijalankan di komputer ini dan jawabanmu sudah menjelaskan alasannya, atau pengguna tidak ' +
+    'meminta perintah dijalankan (mis. hanya menceritakan perintah yang sudah ia jalankan sendiri), balas persis: ' + NO_TOOL;
+  const MEM_WARN = '_Catatan PILUSZERO: permintaanmu untuk diingat BELUM tersimpan ke memori jangka panjang (tidak ada pz_remember ' +
+    'yang dijalankan), jadi tidak akan terbawa ke percakapan berikutnya. Kirim ulang permintaanmu untuk menyimpannya._';
+  const RUN_WARN = '_Catatan PILUSZERO: kamu meminta perintah dijalankan, tetapi dalam tugas ini tidak ada perintah yang benar-benar ' +
+    'dijalankan (tidak ada pz_cmd), jadi hasil perintah atau tes yang disebut di atas bukan hasil nyata. Kirim ulang ' +
+    'permintaanmu bila perintah itu memang perlu dijalankan._';
   // A reply that only announces what the agent is about to do ("Saya akan memeriksa kode sumber…", "Let me check…")
   // and calls no tool: nothing was done. It counts when a sentence starts with the announcement; an offer after a
   // condition ("Jika Anda mau, saya akan…") does not, nor does a reply ending with a question to the user.
@@ -486,6 +516,15 @@
     for (const m of t.matchAll(ASK_WRITE_ALL)) if (!NOT_ASK_RE.test(t.slice(0, m.index))) return true;
     return false;
   }
+  function asksRun(text) {
+    // Same rules as asksWrite, plus a report or a condition right before the verb ("saya sudah jalankan npm test").
+    const t = Array.from(typedText(text), (c) => (c.length > 1 ? '~' : c)).join('');
+    for (const m of t.matchAll(ASK_RUN_ALL)) {
+      const pre = t.slice(0, m.index);
+      if (!NOT_ASK_RE.test(pre) && !NOT_RUN_RE.test(pre)) return true;
+    }
+    return false;
+  }
   function claimNudge(lines) {
     return ' Jawaban akhirmu menyatakan berhasil, tetapi hasil alat berikut masih GAGAL dan belum disusul hasil yang berhasil:\n' +
       lines.map((l) => '- ' + l).join('\n') +
@@ -527,6 +566,10 @@
   // Whether the user denied a pz_write / pz_edit / pz_cmd in a tool round: the agent must not be pushed to do it again.
   function writeDenied(round) {
     return round.some(([c, r]) => (c.kind === 'write' || c.kind === 'edit' || c.kind === 'cmd') && deniedResult(r));
+  }
+  // Whether a tool round ran a command (pz_cmd, also one that failed; not one the user denied).
+  function ranCommand(round) {
+    return round.some(([c, r]) => c.kind === 'cmd' && !deniedResult(r));
   }
   // A user message may carry images (OpenAI multimodal array); only its text parts count here.
   const textOf = (c) => (Array.isArray(c) ? c.map((p) => (p && p.type === 'text' ? p.text : '')).join('\n') : String(c || ''));
@@ -620,6 +663,11 @@
     let writeNudged = false;
     let writeAnswer = '';
     let writeRound = -1;
+    const askedToRun = !!p0.deviceControl && asksRun(lastUserText(msgs));
+    let ranCmd = false;
+    let runNudged = false;
+    let runAnswer = '';
+    let runRound = -1;
     let nudged = false;
     let intentNudges = 0;
     let planNudged = false;
@@ -657,7 +705,8 @@
         if (last.reasoning) reasoning = joinText(rPrefix, last.reasoning);
         const calls = parseCalls(last.content);
         const truncated = findTruncated(last.content);
-        const text = stripTags(last.content);
+        const stripped = stripTags(last.content);
+        const text = tagOnly(stripped) ? '' : stripped;
         shown = text;
         if (!calls.length && !truncated) {
           if (cancelled()) break;
@@ -745,6 +794,7 @@
           // the file cannot be made and the answer says why, it existed before this task, or none was asked for)
           // keeps the answer. Still no file after the nudge, or a file claim after a write the user denied, gets
           // an honest note.
+          let noted = false;
           if (noTool && writeNudged && !claimOpen) {
             if (writeRound === toolRounds) shown = writeAnswer;
           } else if (askedToWrite && !wroteFiles) {
@@ -758,8 +808,31 @@
               msgs.push({ role: 'user', content: NUDGE_MARK + WRITE_NUDGE });
               continue;
             }
-            if (writeNudged || claimsWrite(shown) || !(userDenied || claimOpen)) shown = joinText(shown, WRITE_WARN);
+            if (writeNudged || claimsWrite(shown) || !(userDenied || claimOpen)) { shown = joinText(shown, WRITE_WARN); noted = true; }
           }
+          // Guard: the user asked for a command, a script or the tests to be run and no command ran in this task,
+          // whatever the answer says (seen while recording the v1.1.3 explainer: "node --check game.js reported no
+          // syntax errors" without any pz_cmd). Asked once to really run it; PZ_NO_TOOL (it must ask first, the
+          // command cannot run here and the answer says why, or none was asked for) keeps the answer. Still no
+          // command after the nudge gets an honest note (one note at most: a missing file comes first).
+          if (noTool && runNudged && !claimOpen) {
+            if (runRound === toolRounds) shown = runAnswer;
+          } else if (askedToRun && !ranCmd && !noted) {
+            if (!runNudged && !userDenied && !claimOpen && step < MAX_STEPS - 1) {
+              runNudged = true;
+              runAnswer = shown;
+              runRound = toolRounds;
+              if (text) reasoning = joinText(reasoning, '[Jawaban tanpa perintah yang diminta (tidak ada pz_cmd) — diminta menjalankan sungguhan] ' + text);
+              onDelta({ content: 'Memeriksa perintah yang diminta…', reasoning });
+              msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
+              msgs.push({ role: 'user', content: NUDGE_MARK + RUN_NUDGE });
+              continue;
+            }
+            if (runNudged || !(userDenied || claimOpen)) { shown = joinText(shown, RUN_WARN); noted = true; }
+          }
+          // Still nothing saved after the memory check, and the model did not answer that nothing was to be saved
+          // (PZ_NO_TOOL): say so, instead of letting the user believe it will be remembered.
+          if (askedToRemember && memNudged && !remembered && !noTool && !noted) shown = joinText(shown, MEM_WARN);
           break;
         }
         if (cancelled()) break;
@@ -792,6 +865,8 @@
           try { renderChat(); } catch (_) {}
         }
         toolRounds++;
+        // before the cut-off tag is added below: a pz_cmd that was cut off never ran
+        if (ranCommand(round)) ranCmd = true;
         if (truncated) {
           const k = truncated.kind;
           report.push(truncated.malformed
@@ -851,6 +926,6 @@
   window.pzAgentTools = {
     systemBlock, parseCalls, parseEditBlocks, parseTodo, findTruncated, stripTags, execCall, call, compactContext, notifyDone,
     ready: infoReady, MAX_STEPS, AGENT_MIN_TOKENS,
-    internals: { COMPUTER_RE, REMEMBER_RE, INTENT_RE, INTENT_NUDGE, INTENT_MAX, announcesIntent, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, WRITE_CLAIM_RE, ASK_WRITE_RE, WRITE_NUDGE, WRITE_WARN, claimsWrite, asksWrite, fileWork, writeDenied, TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
+    internals: { COMPUTER_RE, REMEMBER_RE, INTENT_RE, INTENT_NUDGE, INTENT_MAX, announcesIntent, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, WRITE_CLAIM_RE, ASK_WRITE_RE, WRITE_NUDGE, WRITE_WARN, claimsWrite, asksWrite, fileWork, writeDenied, ASK_RUN_RE, RUN_NUDGE, RUN_WARN, asksRun, ranCommand, TAG_ONLY_RE, tagOnly, MEM_WARN,TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
   };
 })();

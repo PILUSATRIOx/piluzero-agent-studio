@@ -450,6 +450,8 @@ class LocalTools:
             self.procs[rec['id']] = rec
             time.sleep(min(max(js_or_num(wait_sec, 4), 1), 30))
             return {'ok': rec['exitCode'] is None or rec['exitCode'] == 0, 'background': True, **self._proc_info(rec, 8000)}
+        # Files the command creates in its work folder are recorded for undo (see store.list_tree).
+        before = store.list_tree(work) if self.checkpoints.run else None
         started = time.time()
         child = self._spawn(command, work, use_ps)
         err = None
@@ -470,6 +472,10 @@ class LocalTools:
                'durationMs': js_round((time.time() - started) * 1000)}
         if err:
             res['error'] = err
+        if before is not None:
+            made = self.checkpoints.keep_new(store.new_files(before, work))
+            if made:
+                res['newFiles'] = made
         return res
 
     def proc(self, action='output', pid_id=0):
@@ -617,7 +623,8 @@ class LocalTools:
                                      'output': {'ok': out.get('ok'), 'id': out.get('id'), 'pid': out.get('pid'), 'running': out.get('running'), 'exitCode': out.get('exitCode'), 'output': js_slice(o, -1500)}},
                             'model': f"pz_cmd (latar) {command} -> proses #{out.get('id')} (pid {out.get('pid')}) {'BERJALAN' if out.get('running') else 'BERHENTI exit ' + _u(out.get('exitCode'))}\n[output awal]\n{js_slice(o, -8000) or '(belum ada output)'}"}
                 card_out = {'ok': out.get('ok'), 'denied': out.get('denied'), 'exitCode': out.get('exitCode'), 'cwd': out.get('cwd'),
-                            'stdout': js_slice(str(out.get('stdout') or ''), 0, 1500), 'stderr': js_slice(str(out.get('stderr') or ''), 0, 600), 'error': out.get('error')}
+                            'stdout': js_slice(str(out.get('stdout') or ''), 0, 1500), 'stderr': js_slice(str(out.get('stderr') or ''), 0, 600), 'error': out.get('error'),
+                            'newFiles': out.get('newFiles')}
                 card_out = {kk: vv for kk, vv in card_out.items() if vv is not None}
                 if out.get('denied'):
                     model = f'pz_cmd {command} -> DITOLAK pengguna'

@@ -202,6 +202,67 @@ class ToolsTest(unittest.TestCase):
         with self.assertRaises(OSError):
             store.undo(rid)
 
+    def test_command_new_files_undo(self):
+        """Files a command creates are undone (v1.1.4 release run: ringkasan.txt written by PowerShell had no checkpoint);
+        files it changes, folders it creates and dependency folders are left alone."""
+        os.makedirs(self.path('sub'))
+        os.makedirs(self.path('node_modules'))
+        with open(self.path('lama.txt'), 'w') as f:
+            f.write('asli')
+        with open(self.path('sub', 'ada.txt'), 'w') as f:
+            f.write('ada')
+        t = self.tools()
+        t.checkpoints.begin()
+        r = self.run_tag(t, '<pz_cmd>echo isi> baru.txt & echo dua> sub\\baru2.txt & mkdir folderbaru & echo x> folderbaru\\x.txt'
+                            ' & echo ubah> lama.txt & echo n> node_modules\\pkg.txt</pz_cmd>')
+        self.assertEqual(r['card']['output']['exitCode'], 0, r['model'])
+        self.assertEqual(r['card']['output']['newFiles'], sorted([self.path('baru.txt'), self.path('sub', 'baru2.txt')]))
+        self.assertNotIn('newFiles', r['model'])  # the model's text is unchanged
+        r = self.run_tag(t, '<pz_cmd>echo tidak ada file baru</pz_cmd>')
+        self.assertNotIn('newFiles', r['card']['output'])
+        self.run_tag(t, '<pz_write path="baru.txt">ditimpa lewat pz_write</pz_write>')  # already recorded as new
+        info = t.checkpoints.end()
+        self.assertEqual(info['changes'], 2)
+        res = store.undo(info['id'])
+        self.assertEqual([x['action'] for x in res['restored']], ['dihapus (file baru dari agen)'] * 2)
+        self.assertFalse(os.path.exists(self.path('baru.txt')))
+        self.assertFalse(os.path.exists(self.path('sub', 'baru2.txt')))
+        self.assertEqual(self.read('lama.txt').strip(), b'ubah')
+        self.assertEqual(self.read('sub', 'ada.txt'), b'ada')
+        self.assertTrue(os.path.exists(self.path('folderbaru', 'x.txt')))
+        self.assertTrue(os.path.exists(self.path('node_modules', 'pkg.txt')))
+
+    def test_command_files_outside_a_run(self):
+        t = self.tools()
+        r = self.run_tag(t, '<pz_cmd>echo isi> baru.txt</pz_cmd>')
+        self.assertNotIn('newFiles', r['card']['output'])
+        self.assertTrue(os.path.exists(self.path('baru.txt')))
+        self.assertIsNone(store.latest_run())
+
+    def test_list_tree_limits(self):
+        from unittest import mock
+        deep = self.path('a', 'b', 'c', 'd')
+        os.makedirs(deep)
+        before = store.list_tree(self.ws)
+        self.assertTrue(before[2])
+        for p in (self.path('a', 'b', 'c', 'tiga.txt'), os.path.join(deep, 'empat.txt')):
+            with open(p, 'w') as f:
+                f.write('x')
+        # folders more than TREE_DEPTH levels down are not opened
+        self.assertEqual(store.new_files(before, self.ws), [self.path('a', 'b', 'c', 'tiga.txt')])
+        # a listing that is not complete (before or after) records nothing
+        with mock.patch.object(store, 'TREE_MAX', 3):
+            small = store.list_tree(self.ws)
+            self.assertFalse(small[2])
+            self.assertEqual(store.new_files(small, self.ws), [])
+        with mock.patch.object(store, 'TREE_MAX', 4):  # the listing after has 5 entries
+            self.assertEqual(store.new_files(before, self.ws), [])
+        # more new files than NEW_FILES_MAX (a generator or an install) records nothing
+        with mock.patch.object(store, 'NEW_FILES_MAX', 0):
+            self.assertEqual(store.new_files(before, self.ws), [])
+        # a work folder that could not be listed records nothing
+        self.assertEqual(store.new_files(store.list_tree(self.path('tidak-ada')), self.path('tidak-ada')), [])
+
 
 class WebSearchTest(unittest.TestCase):
     """Random results from a throttling search engine never reach the agent (seen on Bing, 2026-12-06)."""

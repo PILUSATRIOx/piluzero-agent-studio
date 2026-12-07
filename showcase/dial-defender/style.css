@@ -1,0 +1,42 @@
+:root {
+  color-scheme: light;
+  font-family: "Trebuchet MS", "Segoe UI", Arial, sans-serif;
+  background: #f4ece0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #f4ece0;
+}
+
+body {
+  display: grid;
+  place-items: center;
+}
+
+canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  outline: none;
+  cursor: crosshair;
+  background-color: #f4ece0;
+  background-image:
+    linear-gradient(rgba(27, 19, 12, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(27, 19, 12, 0.045) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  canvas {
+    cursor: default;
+  }
+}

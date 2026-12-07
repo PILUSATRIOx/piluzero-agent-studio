@@ -128,6 +128,8 @@ function startMockRuntime() {
         if (reqJson.model === 'mock-audio') {
           const aud = msgs.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'input_audio') : []));
           mockLog.audioChat = { parts: aud.length, format: aud[0] ? aud[0].input_audio.format : '', riff: aud[0] ? Buffer.from(aud[0].input_audio.data, 'base64').slice(0, 4).toString() : '' };
+          // audioDrop: like 9Router routing the combo to a text-only model, which never gets the recording
+          if (mockLog.audioDrop) return reply('PZ_NO_SPEECH[audio omitted: model has no audio support]');
           return reply(aud.length ? 'TRANSKRIP-AUDIO halo dari model audio' : 'MOCK-OK dari runtime lokal');
         }
         // Vision model: records the image parts it received and answers with an HTML artifact.
@@ -239,6 +241,23 @@ function startMockRuntime() {
           else out = 'MEM-SAVED ' + /pz_remember -> tersimpan \(\d+ catatan/.test(toolRes.map((m) => m.content).join('\n'));
           return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
         }
+        // Model that says "noted" without saving, then answers PILUSZERO's memory check with a bare "</final>" (seen in the
+        // v1.1.4 release run, best-reasoning) until the empty-answer check asks again; then it really saves.
+        if (reqJson.model === 'mock-forget-junk') {
+          mockLog.junkCalls = (mockLog.junkCalls || 0) + 1;
+          const start = msgs.map((m) => m.role === 'user' && !/^\[(HASIL ALAT|PILUSZERO VERIFIKASI)/.test(String(m.content || ''))).lastIndexOf(true);
+          const turn = msgs.slice(Math.max(0, start));
+          const memAsked = turn.some((m) => m.role === 'user' && /^\[PILUSZERO VERIFIKASI\][\s\S]*pz_remember/.test(String(m.content || '')));
+          const emptyAsked = turn.some((m) => m.role === 'user' && /tag kosong seperti <\/final>/.test(String(m.content || '')));
+          const toolRes = turn.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUSZERO/.test(String(m.content || '')));
+          const tag = ([...allText.matchAll(/FORGET=(\S+)/g)].pop() || [])[1] || 'x';
+          let out;
+          if (!memAsked) out = 'Siap, bro. Sudah kuingat.';
+          else if (!emptyAsked) out = '</final>';
+          else if (!toolRes.length) out = `<pz_remember>Pengguna ingin dipanggil bro (${tag})</pz_remember>`;
+          else out = 'MEM-SAVED ' + /pz_remember -> tersimpan \(\d+ catatan/.test(toolRes.map((m) => m.content).join('\n'));
+          return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+        }
         // Model that "calls" a tool in its own format until asked for the tag: chat-template tokens (seen on a real 9Router
         // combo) or, with LEAK_FMT=xml in the prompt, an XML <invoke name="pz_ls"> call (seen in the v1.1.3 real chat probe).
         if (reqJson.model === 'mock-leak') {
@@ -288,6 +307,23 @@ function startMockRuntime() {
           else if (toolRes.length === 1) out = `<pz_write path="${dir}\\ringkasan.txt">rata-rata = 84.33</pz_write>`;
           else if (toolRes.length === 2) out = `<pz_read path="${dir}\\ringkasan.txt"/>`;
           else out = 'WRITE-FIXED ' + /rata-rata = 84\.33/.test(String(toolRes[toolRes.length - 1].content));
+          return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
+        }
+        // Model that writes the file, then reports a check it never ran (seen while recording the v1.1.3 explainer:
+        // "`node --check game.js` reported no syntax errors" with no pz_cmd) until PILUSZERO's command guard asks it to
+        // really run it.
+        if (reqJson.model === 'mock-fakecheck') {
+          mockLog.fakeCheckCalls = (mockLog.fakeCheckCalls || 0) + 1;
+          const start = msgs.map((m) => m.role === 'user' && !/^\[(HASIL ALAT|PILUSZERO VERIFIKASI)/.test(String(m.content || ''))).lastIndexOf(true);
+          const turn = msgs.slice(Math.max(0, start));
+          const asked = turn.some((m) => m.role === 'user' && /BUKAN hasil nyata dari komputer ini/.test(String(m.content || '')));
+          const toolRes = turn.filter((m) => m.role === 'user' && /^\[HASIL ALAT PILUSZERO/.test(String(m.content || '')));
+          const dir = ([...allText.matchAll(/RUN_DIR=(\S+)/g)].pop() || [])[1] || '.';
+          let out;
+          if (!toolRes.length) out = `<pz_write path="${dir}\\game.js">const skor = 1;\nconsole.log(skor);\n</pz_write>`;
+          else if (!asked) out = 'game.js created. `node --check game.js` reported no syntax errors.';
+          else if (toolRes.length === 1) out = `<pz_cmd cwd="${dir}">node --check game.js && echo CHECK-OK</pz_cmd>`;
+          else out = 'RUN-FIXED ' + /CHECK-OK/.test(String(toolRes[toolRes.length - 1].content));
           return sse(out.match(/[\s\S]{1,9}/g).map((c) => ({ content: c })));
         }
         // Model that only announces its plan without calling a tool (seen on a real 9Router model) until PILUSZERO's
@@ -1043,6 +1079,18 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     return `model bilang "Sudah kuingat" tanpa menyimpan -> penjaga meminta pz_remember -> tertulis di PILUZERO-MEMORY.md (${mockLog.forgetCalls} request)`;
   });
 
+  await check('04 Agen otonom: penjaga memori — balasan "</final>" saja bukan jawaban -> diminta lagi, lalu benar-benar disimpan', async () => {
+    mockLog.junkCalls = 0;
+    const tag = 'MEMJ-' + Date.now();
+    const r = await withProvider('mock-forget-junk', () => chatOnce(`Tolong ingat untuk seterusnya: panggil aku bro. FORGET=${tag}`));
+    assert(/MEM-SAVED true/.test(r.content) && !/<\/final>/.test(r.content), r.content.slice(0, 300));
+    assert(r.tools.includes('agent_memory'), r.tools.join(','));
+    const disk = fs.readFileSync(path.join(userData, 'PILUZERO-MEMORY.md'), 'utf8');
+    assert(disk.includes(tag), 'memori disk: ' + disk.slice(-300));
+    assert(mockLog.junkCalls === 4, 'request ke model: ' + mockLog.junkCalls);
+    return `"Sudah kuingat" tanpa menyimpan -> penjaga memori -> model membalas "</final>" saja -> diminta jawaban lagi -> pz_remember -> tertulis di PILUZERO-MEMORY.md (${mockLog.junkCalls} request)`;
+  });
+
   await check('04 Agen otonom: alat ditulis dalam format internal model (<|...|> to=pz_ls, XML <invoke name="pz_ls">) -> diminta tulis ulang, alat tetap jalan', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-leak-'));
     fs.writeFileSync(path.join(dir, 'bocor.txt'), 'x');
@@ -1150,6 +1198,21 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
+  await check('04 Agen otonom: hasil "node --check" tanpa pz_cmd -> diminta menjalankan sungguhan, perintah nyata jalan', async () => {
+    mockLog.fakeCheckCalls = 0;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-fakecheck-'));
+    await setMode('turbo');
+    try {
+      const r = await withProvider('mock-fakecheck', () => chatOnce(`Create game.js, then check your work: run node --check game.js RUN_DIR=${dir}`, 60000));
+      assert(/RUN-FIXED true/.test(r.content) && !/reported no syntax errors/.test(r.content), r.content.slice(0, 300));
+      assert(r.tools.includes('pc_write_file') && r.tools.includes('pc_run_command'), r.tools.join(','));
+      assert(mockLog.fakeCheckCalls === 4, 'request ke model: ' + mockLog.fakeCheckCalls);
+      const disk = fs.readFileSync(path.join(dir, 'game.js'), 'utf8');
+      assert(/console\.log\(skor\)/.test(disk), 'isi file: ' + JSON.stringify(disk));
+      return `model menulis game.js lalu mengaku "node --check … no syntax errors" tanpa pz_cmd -> penjaga meminta menjalankan -> node --check nyata: CHECK-OK (${mockLog.fakeCheckCalls} request)`;
+    } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
   await check('04 Agen otonom: max_tokens >= 8192 · tag terpotong dipulihkan · loop macet dihentikan', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-trunc-'));
     const target = path.join(dir, 'besar.txt');
@@ -1248,6 +1311,33 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       const label = await ev(() => { const f = [...document.querySelectorAll('.pz-tl-foot')].pop(); return f ? f.innerText : ''; });
       assert(/sudah dibatalkan/.test(label), 'label: ' + label);
       return 'edit + tulis ulang + file baru -> 1 klik: config.txt kembali "versi=1" (versi asli, bukan versi tengah) · file baru dihapus · undo ganda ditolak';
+    } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  // v1.1.4 release run: the model computed and wrote ringkasan.txt in one PowerShell command, so undo had nothing to
+  // restore. New files a command creates are now recorded; changed files and new folders are left alone.
+  await check('04 Checkpoint: file baru yang dibuat perintah agen ikut dibatalkan (file lama & folder baru tidak disentuh)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-undo-cmd-'));
+    const old = path.join(dir, 'lama.txt');
+    const made = path.join(dir, 'ringkasan.txt');
+    const inNewDir = path.join(dir, 'folderbaru', 'x.txt');
+    fs.writeFileSync(old, 'asli');
+    await setMode('turbo');
+    try {
+      const script = [`<pz_cmd cwd="${dir}" shell="powershell">Set-Content -Path ringkasan.txt -Value 'rata-rata = 84.33'; New-Item -ItemType Directory -Force folderbaru | Out-Null; Set-Content -Path folderbaru\\x.txt -Value x; Set-Content -Path lama.txt -Value diubah</pz_cmd>`];
+      await withProvider('mock-script', () => chatOnce('uji undo perintah SCRIPT=' + b64(script)));
+      assert(fs.existsSync(made) && fs.existsSync(inNewDir) && fs.readFileSync(old, 'utf8').trim() === 'diubah', 'perintah tidak berjalan');
+      const card = await ev(() => { const m = getActiveThread().messages.slice(-1)[0]; const c = (m.tools || []).find((t) => t.tool === 'pc_run_command'); return c ? c.output : null; });
+      assert(card && JSON.stringify(card.newFiles) === JSON.stringify([made]), 'newFiles: ' + JSON.stringify(card));
+      const foot = await ev(() => { const b = [...document.querySelectorAll('[data-pz-undo]')].pop(); return b ? b.closest('.pz-tl-foot').textContent : ''; });
+      assert(/1 perubahan file/.test(foot), 'tombol undo: ' + foot);
+      await ev(() => { const b = [...document.querySelectorAll('[data-pz-undo]')].pop(); b.click(); });
+      await win.waitForFunction(() => { const m = getActiveThread().messages.slice(-1)[0]; return !!m.pzUndone; }, null, { timeout: 10000 });
+      const res = await ev(() => getActiveThread().messages.slice(-1)[0].pzUndoResult);
+      const after = { made: fs.existsSync(made), old: fs.readFileSync(old, 'utf8').trim(), inNewDir: fs.existsSync(inNewDir) };
+      assert(!after.made && after.old === 'diubah' && after.inNewDir, 'undo: ' + JSON.stringify(after));
+      assert(res.length === 1 && res[0].action === 'dihapus (file baru dari agen)', 'hasil undo: ' + JSON.stringify(res));
+      return 'perintah PowerShell membuat ringkasan.txt + folder baru + mengubah lama.txt -> kartu newFiles = [ringkasan.txt] · "1 perubahan file" · undo menghapus ringkasan.txt saja';
     } finally { await setMode('auto'); fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -1522,9 +1612,19 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       const a = new Function(code + ' return a;')();
       try { return await pzVoice.transcribe(pzVoice.encodeWav(a, 16000)); } catch (e) { return { err: e.message, code: e.code }; }
     }, toneWav));
+    // 2b) The server drops the recording before the model (v1.1.4 release run, 9Router best-fast -> text-only model):
+    // a server error with the real reason, not "no clear speech, move closer to the microphone".
+    mockLog.audioDrop = true;
+    const drop = await withProvider('mock-llama', () => ev(async (code) => {
+      // eslint-disable-next-line no-new-func
+      const a = new Function(code + ' return a;')();
+      try { return { ok: await pzVoice.transcribe(pzVoice.encodeWav(a, 16000)) }; } catch (e) { return { err: e.message, code: e.code }; }
+    }, toneWav));
+    mockLog.audioDrop = false;
     mockLog.sttFail = false;
     for (let i = consoleErrors.length - 1; i >= sttMark; i--) if (/status of 503/.test(consoleErrors[i])) consoleErrors.splice(i, 1);
     assert(fb.route === 'input_audio' && fb.model === 'mock-audio' && /TRANSKRIP-AUDIO/.test(fb.text) && mockLog.audioChat && mockLog.audioChat.format === 'wav' && mockLog.audioChat.riff === 'RIFF', 'fallback model audio gagal: ' + JSON.stringify({ fb, audio: mockLog.audioChat }));
+    assert(drop.code === 'server' && /mock-audio: model ini tidak menerima audio/.test(drop.err) && /whisper offline/.test(drop.err), 'audio dibuang server harus dilaporkan jujur: ' + JSON.stringify(drop));
     // 3) Silence: an honest message, nothing sent to the server.
     const sttBefore = mockLog.stt.length;
     const silent = await withProvider('mock-llama', () => ev(async () => { try { await pzVoice.transcribe(pzVoice.encodeWav(new Float32Array(16000), 16000)); return { ok: true }; } catch (e) { return { code: e.code, msg: e.message }; } }));
@@ -1554,7 +1654,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       return { lbl, ...r };
     });
     assert(/Selesai/.test(studio.lbl) && /TRANSKRIP-MOCK/.test(studio.user) && /MOCK-OK/.test(studio.reply), 'Voice Studio: ' + JSON.stringify(studio));
-    return `rekam mic ${rec.tr.seconds.toFixed(1)} dtk -> WAV multipart -> ${rec.tr.model} -> kolom chat · Whisper mati -> ${fb.model} (input_audio) · senyap tidak dikirim · tanpa model jujur · Voice Studio -> jawaban agen`;
+    return `rekam mic ${rec.tr.seconds.toFixed(1)} dtk -> WAV multipart -> ${rec.tr.model} -> kolom chat · Whisper mati -> ${fb.model} (input_audio) · audio dibuang server -> error jujur · senyap tidak dikirim · tanpa model jujur · Voice Studio -> jawaban agen`;
   });
 
   // ---------------------------------------------------------------- 7. Browser & Layout

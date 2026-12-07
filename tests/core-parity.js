@@ -265,16 +265,42 @@ const askWriteHand = [
   'can you create a file notes.md', 'secara buat file x', 'pejangan ubah file x', 'jangan ubah test.js jangan ubah b.js', 'jangan ubah test.js\ntulis file out.txt',
   // emoji count as one character in both engines (the gap before the file name is at most 40)
   'jangan tulis hasilnya ke memori, lalu tolong save 🙂 a.TXT', 'tulis ' + '🙂'.repeat(20) + ' file', 'tulis ' + '🙂'.repeat(40) + ' file',
-  'tulis ' + 'x'.repeat(38) + '🙂 file', 'tulis ' + 'x'.repeat(39) + '🙂 file', 'jangan 🙂 ubah file x', '🙂jangan ubah file x'
+  'tulis ' + 'x'.repeat(38) + '🙂 file', 'tulis ' + 'x'.repeat(39) + '🙂 file', 'jangan 🙂 ubah file x', '🙂jangan ubah file x',
+  // drive paths count as a target, however long (v1.1.4 release run: "Simpan ke C:\...\riset\electron-versi.txt")
+  'Simpan ke C:\\Data\\Proyek\\arsip-panjang\\piluzero-real-auto\\riset\\electron-versi.txt dua baris.', 'save to D:\\x', 'simpan ke c:\\', 'simpan ke C:',
+  'simpan ke C:/x', 'simpan ke xC:\\a', 'simpan ke 1:\\a', 'buat ringkasan dari C:\\data\\a.csv', 'jangan ubah C:\\x\\main.js', 'tulis ' + 'x'.repeat(39) + ' C:\\a',
+  'tulis ' + 'x'.repeat(40) + ' C:\\a', 'tulis x. C:\\a', 'ubah C:\\\\server\\share', 'buat folder C:\\proyek baru'
 ];
 const aVerbs = ['tulis', 'tuliskan', 'buat', 'buatkan', 'bikin', 'simpan', 'catat', 'ubah', 'edit', 'ganti', 'tambahkan', 'write', 'create', 'save', 'update', 'export', 'membuat', 'Tulis', 'x'];
 const aMid = ['', ' ', ' hasilnya ke ', ' ' + 'x'.repeat(38) + ' ', ' ' + 'x'.repeat(41) + ' ', ' ringkasan dari ', ' from ', ' pada ', ' x. ', '\n', ' 🙂 ', ' dari-dari ', ' padahal ', '\u00a0'];
-const aTarget = ['file', 'files', 'berkas', 'ringkasan.txt', 'a.TXT', 'x.y', 'a.b1234', 'a.b12345', '.txt', 'filex', 'memori', 'index.html', 'C:\\x\\out.csv'];
+const aTarget = ['file', 'files', 'berkas', 'ringkasan.txt', 'a.TXT', 'x.y', 'a.b1234', 'a.b12345', '.txt', 'filex', 'memori', 'index.html', 'C:\\x\\out.csv',
+  'C:\\Data\\Proyek\\arsip-panjang\\piluzero-real-auto\\riset\\electron-versi', 'd:\\', 'C:', 'xC:\\a', 'C:/a'];
 const aPre = ['', 'tolong ', 'lalu ', 'Bro, ', 'jangan ', 'jgn ', 'Jangan pernah ', 'jangan sampai kamu ', 'tanpa ', 'tidak usah ', 'gak  usah ', 'tak perlu ', 'dilarang ', "don't ",
   'don’t ', 'do not ', 'never ', 'not ', 'cara ', 'caranya ', 'gimana ', 'bagaimana kalau ', 'how to ', 'How do I ', 'how can we ', 'jangan, ', 'janganlah ', 'xjangan ', 'jangan\n', 'jangan lagi lagi lagi '];
 for (let i = 0; i < 3000; i++) {
   const one = () => pick(aPre) + pick(aVerbs) + pick(aMid) + pick(aTarget);
   askWriteHand.push(one() + (i % 3 === 0 ? pick([', lalu ', ' dan ', '. ', '\n']) + one() : '') + pick(['', '.', '?', '\n\n[File: a.txt]\nbuat file']));
+}
+// Requests to run a command / script / the tests (the requested-command guard); reports and conditions are not.
+const askRunHand = [
+  'Work like this: first write a short plan, then create the files, then check your work: read the files back, run node --check game.js, and fix anything that is wrong.',
+  'jalankan npm test', 'tolong jalankan node test.js sampai lulus', 'run the tests', 'Run `python main.py`', 'eksekusi `dir`', 'write unit tests and run them', 'jalanin tesnya',
+  'run unit  tests', 'run the script', 'jalankan skripnya', 'execute this command: ls', 'run git status', 'run node', 'run nodes', 'run xnode', 'rerun node', 'run.node',
+  'run the file main.py with python', 'run the file main. with python', 'run x.\npython', 'run x? python', 'run x! python', 'run ' + 'x'.repeat(39) + ' npm', 'run ' + 'x'.repeat(40) + ' npm',
+  'saya sudah jalankan npm test tapi error', 'when I run npm test it fails', 'kalau kamu jalankan npm test apa hasilnya?', 'buat script untuk run test', 'If you try to run npm test',
+  'jangan jalankan npm install', "don't run the tests", 'cara jalankan npm test?', 'how to run tests', 'how do I run node', 'I run npm test every day',
+  'Kalau sudah, jalankan npm test', 'setelah itu jalankan npm test', 'setelah kamu jalankan npm test', 'Can you run npm test?', 'I want you to run the tests',
+  'jalankan aplikasinya', 'run it in the browser', 'the player can run and jump', 'a test run', 'the tests run slowly', 'RUN NPM TEST', 'ſudah jalankan npm test', '',
+  'jalankan 🙂 npm test', 'run ' + '🙂'.repeat(39) + ' npm', 'run ' + '🙂'.repeat(40) + ' npm', 'jalankan npm test\n\n[File: a.txt]\nrun npm', 'baca a.txt\n\n[File: a.txt]\nrun npm test'
+];
+const rVerbs = ['run', 'Run', 'execute', 'jalankan', 'jalanin', 'eksekusi', 'eksekusikan', 'running', 'menjalankan', 'rerun', 'x'];
+const rMid = ['', ' ', ' the ', ' perintah ', ' ' + 'x'.repeat(38) + ' ', ' ' + 'x'.repeat(41) + ' ', ' x. ', ' a.b ', '\n', ' 🙂 ', ' `', ' '];
+const rTarget = ['node --check game.js', 'npm test', 'tests', 'test', 'tes', 'tesnya', 'unit tests', 'unit\ntests', 'them', 'it', '`dir`', 'perintahnya', 'script', 'skripnya', 'nodes', 'python3 a.py', 'go build', 'aplikasinya'];
+const rPre = ['', 'tolong ', 'lalu ', 'Bro, ', 'then ', 'saya ', 'saya sudah ', 'I ', 'we ', 'when you ', 'if you try to ', 'kalau kamu ', 'setelah ', 'untuk ', 'for ', 'already ', 'jangan ',
+  "don't ", 'cara ', 'how to ', 'Can you ', 'xsaya ', 'saya\n', 'sudah sudah sudah sudah ', 'telah coba '];
+for (let i = 0; i < 3000; i++) {
+  const one = () => pick(rPre) + pick(rVerbs) + pick(rMid) + pick(rTarget);
+  askRunHand.push(one() + (i % 3 === 0 ? pick([', lalu ', ' dan ', '. ', '\n']) + one() : '') + pick(['', '.', '?', '\n\n[File: a.txt]\nrun npm test']));
 }
 // Tool results and command calls for the failure tracking behind the claim guard.
 const failResults = [
@@ -319,6 +345,7 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
     add('writeClaim', [t], I.claimsWrite(t));
     add('askWrite', [t], I.asksWrite(t));
     add('intent', [t], I.announcesIntent(t));
+    add('tagOnly', [t], I.tagOnly(t));
     add('transient', [t], I.TRANSIENT_RE.test(t));
     add('decodeEntities', [t], I.decodeEntities(t));
     add('thinkBlocks', [t], parseThinkBlocks(t));
@@ -332,6 +359,11 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
   for (const t of intentHand) add('intent', [t], I.announcesIntent(t));
   for (const t of writeClaimHand) add('writeClaim', [t], I.claimsWrite(t));
   for (const t of askWriteHand) add('askWrite', [t], I.asksWrite(t));
+  for (const t of askRunHand) add('askRun', [t], I.asksRun(t));
+  const tagHand = ['</final>', '<final></final>', '  </final>\n', '</FINAL>', '< /final >', '</final >', '<final/>', '</final>x', 'x</final>', '</finale>',
+    '</div>', '', '<answer>', '</answer></final>\n\n', '<think></think>', '\u00a0</final>\u3000', '</ final>', '<\n/final>', '</final>\n.', '<final>ok</final>',
+    '</response>', '<RESULT/>', '</solution>\n</solution>', '<reasoning >', '</thinking\t>', '</commentary>\ufeff', '</final>\u2028', '<analysis', 'final>'];
+  for (const t of tagHand) add('tagOnly', [t], I.tagOnly(t));
   for (const r of failResults) add('failedLine', [r], I.failedLine(r));
   for (const c of failCalls) add('cmdKey', [c], I.cmdKey(c));
   // Failure tracking over random runs: commands failing / succeeding again, other tools failing, in any order.
@@ -364,12 +396,14 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
     for (let j = 0; j < n; j++) round.push([workCalls[Math.floor(rnd2() * workCalls.length)], workResults[Math.floor(rnd2() * workResults.length)]]);
     add('fileWork', [round], I.fileWork(round));
     add('writeDenied', [round], I.writeDenied(round));
+    add('ranCommand', [round], I.ranCommand(round));
   }
   add('fileWork', [[]], I.fileWork([]));
   add('writeDenied', [[]], I.writeDenied([]));
+  add('ranCommand', [[]], I.ranCommand([]));
   // Guard messages sent to the model: the same text in both engines.
   const nudgeLines = ['pz_cmd node test.js -> exit 1', 'pz_edit src\diskon.js -> GAGAL: teks SEARCH tidak ditemukan'];
-  add('constants', [nudgeLines], { NUDGE_MARK: I.NUDGE_MARK, RESULT_MARK: I.RESULT_MARK, NO_TOOL: I.NO_TOOL, LEAK_NUDGE: I.LEAK_NUDGE, LEAK_SHOWN: I.LEAK_SHOWN, CLAIM_NUDGE: I.claimNudge(nudgeLines), EMPTY_NUDGE: I.EMPTY_NUDGE, REASONING_ONLY: I.REASONING_ONLY, INTENT_NUDGE: I.INTENT_NUDGE, INTENT_MAX: I.INTENT_MAX, WRITE_NUDGE: I.WRITE_NUDGE, WRITE_WARN: I.WRITE_WARN });
+  add('constants', [nudgeLines], { NUDGE_MARK: I.NUDGE_MARK, RESULT_MARK: I.RESULT_MARK, NO_TOOL: I.NO_TOOL, LEAK_NUDGE: I.LEAK_NUDGE, LEAK_SHOWN: I.LEAK_SHOWN, CLAIM_NUDGE: I.claimNudge(nudgeLines), EMPTY_NUDGE: I.EMPTY_NUDGE, REASONING_ONLY: I.REASONING_ONLY, INTENT_NUDGE: I.INTENT_NUDGE, INTENT_MAX: I.INTENT_MAX, WRITE_NUDGE: I.WRITE_NUDGE, WRITE_WARN: I.WRITE_WARN, RUN_NUDGE: I.RUN_NUDGE, RUN_WARN: I.RUN_WARN, MEM_WARN: I.MEM_WARN });
   for (const v of ['1', 'true', 'TRUE', 'ya', 'Yes', 'yes ', ' yes', 'no', '', 'yeſ', 'truе']) add('isTrue', [v], I.isTrue(v));
 
   // Context compaction on long runs.
