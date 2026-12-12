@@ -1,0 +1,111 @@
+/* PILUSZERO Desktop add-on styles — Archival Cotton Press */
+@keyframes pz-update-blink {
+  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(57, 255, 20, 0.0); }
+  50% { opacity: 0.35; transform: scale(0.82); box-shadow: 0 0 0 4px rgba(57, 255, 20, 0.25); }
+}
+.pz-update-dot { animation: pz-update-blink 1.1s ease-in-out infinite; }
+.pz-update-dot.is-ready { background: #39FF14 !important; }
+
+#pz-update-modal { animation: pz-fade-in 0.18s ease-out; }
+#pz-update-modal .pz-update-card { animation: pz-rise-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes pz-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pz-rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+.pz-update-track {
+  height: 14px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  position: relative;
+  overflow: hidden;
+}
+.pz-update-fill {
+  height: 100%;
+  width: 0%;
+  background-color: var(--rust);
+  background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,0.16) 0 6px, transparent 6px 12px);
+  background-size: 17px 17px;
+  animation: pz-stripes 0.9s linear infinite;
+  transition: width 0.25s ease-out;
+}
+.pz-update-fill.is-done { background-color: var(--gold); animation: none; }
+@keyframes pz-stripes { from { background-position: 0 0; } to { background-position: 17px 0; } }
+
+.pz-update-notes {
+  max-height: 168px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pz-spin { animation: pz-spin 0.9s linear infinite; }
+@keyframes pz-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pz-update-dot, .pz-update-fill, .pz-spin { animation: none; }
+}
+
+/* ---------------- model menu (native popover, ui/model-menu.js) ---------------- */
+.pz-model-menu {
+  position: fixed; inset: auto; margin: 6px 0 0; padding: 8px; color: var(--ink);
+  position-area: block-end span-inline-end; /* below the button that opened it */
+  width: min(420px, calc(100vw - 16px)); max-height: min(620px, calc(100% - 16px)); overflow: hidden;
+}
+.pz-model-menu:popover-open { display: flex; flex-direction: column; }
+.pz-model-list { flex: 1 1 auto; min-height: 96px; overflow: hidden auto; overscroll-behavior: contain; padding: 4px 0; position: relative; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.pz-model-row { display: block; width: 100%; text-align: left; padding: 7px 8px; border: 1px solid transparent; background: var(--surface); }
+.pz-model-row.is-cursor { background: var(--surface-alt); border-color: var(--border); }
+.pz-model-row.is-active { background: var(--paper); border-color: var(--ink); }
+
+/* ---------------- toasts: under the header, click-through ---------------- */
+.pz-toasts { position: fixed; top: 66px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; width: max-content; max-width: min(560px, calc(100vw - 24px)); }
+.pz-toast { max-width: 100%; overflow-wrap: anywhere; transition: opacity 0.2s, transform 0.2s; }
+
+/* ---------------- welcome screen ---------------- */
+.pz-starters { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+.pz-starters > * { min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+
+/* ---------------- Artifact panel (artifact/panel.js) ---------------- */
+.pz-art-stage { flex: 1 1 auto; min-height: 0; position: relative; display: flex; justify-content: center; background: var(--paper); }
+.pz-art-stage.hidden { display: none; }
+.pz-art-frame { width: 100%; height: 100%; border: 0; background: #fff; }
+.pz-art-stage.is-mobile { background: var(--surface-alt); }
+.pz-art-stage.is-mobile .pz-art-frame { width: 390px; max-width: 100%; border: solid var(--ink); border-width: 0 1px; }
+.pz-art-note { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; background: var(--paper); color: var(--ink); font-size: 13px; overflow: auto; }
+.pz-art-note.hidden { display: none; }
+.pz-art-note p { max-width: 380px; color: var(--ink-muted); }
+.pz-art-note pre { max-width: 100%; max-height: 60%; overflow: auto; margin: 0; padding: 12px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--rust); background: var(--surface); font: 11px/1.6 'JetBrains Mono', ui-monospace, monospace; }
+.pz-art-spin { width: 22px; height: 22px; border: 2px solid var(--border); border-top-color: var(--rust); border-radius: 50%; animation: pz-spin 0.9s linear infinite; }
+.pz-art-console { flex: 0 0 auto; max-height: 38%; overflow: auto; border-top: 1px solid var(--ink); background: #1B130C; color: #F4ECE0; font: 11px/1.55 'JetBrains Mono', ui-monospace, monospace; }
+.pz-art-console.hidden { display: none; }
+.pz-art-console > div { padding: 5px 12px; border-bottom: 1px solid rgba(244, 236, 224, 0.12); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pz-art-console span { display: block; opacity: 0.6; }
+.pz-art-console .is-error, .pz-art-console .is-console-error { color: #FF9B7A; }
+.pz-art-console .is-warn { color: #E7C16A; }
+.pz-art-tab { padding: 6px 11px; font: 11px/1.4 'JetBrains Mono', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid transparent; border-bottom: 0; color: var(--ink-muted); margin-bottom: -1px; }
+.pz-art-tab:hover { color: var(--ink); }
+.pz-art-tab.is-on { border-color: var(--ink); background: var(--paper); color: var(--ink); }
+.pz-art-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--border); background: var(--surface); }
+.pz-art-tools.hidden { display: none; }
+.pz-art-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 3px 8px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); font: 10px/1.4 'JetBrains Mono', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+.pz-art-btn.hidden { display: none; }
+.pz-art-btn:hover, .pz-art-btn:focus-visible { border-color: var(--ink); }
+.pz-art-btn.is-main { background: var(--rust); border-color: var(--ink); color: #FAF5EC; }
+.pz-art-status { font: 10px/1.4 'JetBrains Mono', ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-muted); }
+.pz-art-status:not(:empty)::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; background: var(--border); }
+.pz-art-status[data-kind="ok"]::before { background: #2F9E44; }
+.pz-art-status[data-kind="bad"] { color: var(--rust); }
+.pz-art-status[data-kind="bad"]::before { background: var(--rust); }
+
+/* ---------------- drawer resize handle: mostly outside the panel, so the left edge of a page stays clickable ---------------- */
+.drawer-resize-handle { left: -5px; width: 7px; }
+
+/* ---------------- markdown of replies (chat/markdown.js) ---------------- */
+.md-prose h4, .md-prose h5, .md-prose h6 { font-weight: 600; margin: 0.9em 0 0.35em; }
+.md-prose hr { border: 0; border-top: 1px solid var(--border); margin: 1em 0; }
+.md-prose li > ul, .md-prose li > ol { margin: 0.25em 0 0.25em; }
+.md-prose li > p { margin: 0.25em 0; }
+.md-prose blockquote > p { margin: 0.2em 0; }
+.md-prose del { opacity: 0.65; }
+.pz-table { overflow-x: auto; margin: 0.75em 0; }
+.pz-table table { margin: 0; }
+.pz-check { display: inline-block; width: 11px; height: 11px; border: 1px solid var(--ink); vertical-align: -1px; margin-right: 3px; }
+.pz-check.is-on { background: var(--rust); box-shadow: inset 0 0 0 2px var(--surface); }

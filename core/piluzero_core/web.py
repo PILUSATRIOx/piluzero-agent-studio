@@ -115,6 +115,27 @@ def parse_search_results(html: str, base: str) -> list:
     return out
 
 
+def duck_target(href: str) -> str:
+    u = urljoin('https://duckduckgo.com/', decode_html_entities(href))
+    p = urlsplit(u)
+    if re.search('duckduckgo\\.com$', p.hostname or '', re.I) and p.path == '/l/':
+        return (parse_qs(p.query).get('uddg') or [u])[0]
+    return u
+
+
+def parse_duck_results(html: str) -> list:
+    def plain(x):
+        return js_trim(re.sub(S + '+', ' ', decode_html_entities(re.sub('<[^>]+>', '', x))))
+    out = []
+    for b in str(html).split('class="result results_links')[1:]:
+        h = None if re.match('[^"]*result--ad', b) else re.search('class="result__a"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)</a>', b, re.I)
+        if not h:
+            continue
+        p = re.search('class="result__snippet"[^>]*>([\\s\\S]*?)</a>', b, re.I)
+        out.append({'title': plain(h.group(2)), 'url': duck_target(h.group(1)), 'snippet': plain(p.group(1)) if p else ''})
+    return out
+
+
 def web_fetch(url: str) -> dict:
     u = js_trim(str(url or ''))
     if not re.match('https?://', u, re.I):
@@ -164,20 +185,51 @@ def relevant_results(query: str, results: list):
     return hit if len(hit) * 2 < len(results) else results
 
 
+BING = 'https://www.bing.com/search?setlang=id&q='
+DUCK = 'https://html.duckduckgo.com/html/?kl=id-id&q='
+
+
 def web_search(query: str) -> dict:
     q = js_trim(str(query or ''))
     if not q:
         raise OSError('Kata kunci pencarian kosong.')
-    base = os.environ.get('PILUZERO_SEARCH_URL') or 'https://www.bing.com/search?setlang=id&q='
+    # Bing answers a plain HTTP client mostly with random pages, DuckDuckGo's plain page with the real results: that
+    # one first here (the desktop app asks Bing first, in a real browser window).
+    custom = os.environ.get('PILUZERO_SEARCH_URL')
+    last = best = None
+    for engine, base in [('custom', custom)] if custom else [('duckduckgo', DUCK), ('bing', BING), ('duckduckgo', DUCK)]:
+        try:
+            r = _search(engine, base, q)
+        except OSError as e:
+            if last is None or 'cocok dengan' not in str(last):  # "random results" tells more than "no results"
+                last = e
+            continue
+        strong = _strong(q, r['results'])
+        if best is None or strong > best[0]:
+            best = (strong, r)
+        if custom or best[0] >= 3:
+            break
+    if best is None:
+        raise last
+    return best[1]
+
+
+def _strong(query: str, results: list) -> int:
+    """How many results mention at least half of the words: one shared word ("cara" of "cara kerja transformator") is little."""
+    words = {w for w in re.split('[\\W_]+', query.lower()) if len(w) >= 3}
+    return sum(1 for r in results if 2 * sum(1 for w in words if w in f"{r['title']} {r['snippet']} {r['url']}".lower()) >= len(words))
+
+
+def _search(engine: str, base: str, q: str) -> dict:
     url = base + quote(q, safe="-_.!~*'()")
     status, final, _ct, body, _n = fetch_text(url, 20.0)
     if not 200 <= status < 300:
         raise OSError(f'Mesin pencari membalas HTTP {status}.')
-    found = parse_search_results(body, final or url)
+    found = parse_duck_results(body) if engine == 'duckduckgo' else parse_search_results(body, final or url)
     if not found:
         raise OSError('Tidak ada hasil (mesin pencari mungkin memblokir sementara). Coba kata kunci lain atau pz_fetch langsung ke situs yang relevan.')
     related = relevant_results(q, found)
     if related is None:
         raise OSError(f'Tidak ada hasil yang cocok dengan "{q}" (mesin pencari sedang membatasi akses otomatis dan memberi hasil acak). '
                       'Coba kata kunci lain atau pz_fetch langsung ke situs resmi yang relevan.')
-    return {'ok': True, 'query': q, 'engine': 'bing' if re.search('bing\\.com', url, re.I) else 'custom', 'results': related[:8]}
+    return {'ok': True, 'query': q, 'engine': engine, 'results': related[:8]}

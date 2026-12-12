@@ -110,6 +110,7 @@ _TOOL_NAMES = {
     'pc_trash': ('hapus', 'delete'), 'pc_run_command': ('jalankan', 'run'), 'pc_process': ('proses latar', 'background'),
     'pc_launch': ('buka', 'open'), 'web_fetch': ('baca web', 'read web'), 'web_search': ('cari di web', 'web search'),
     'agent_plan': ('rencana', 'plan'), 'agent_memory': ('ingat', 'remember'),
+    'studio_action': ('fitur studio', 'studio feature'),
 }
 # What the agent reports while it works (shared with the desktop app, in Indonesian) in English.
 _DELTA_EN = {

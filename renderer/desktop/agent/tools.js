@@ -9,6 +9,7 @@
  *   System   <pz_cmd> (cmd / PowerShell / background) <pz_proc/> <pz_launch/>
  *   Internet <pz_search> <pz_fetch/>
  *   Agent    <pz_todo> (plan / checklist) <pz_remember> (long-term memory)
+ *   Studio   <pz_studio action="…"> Artifact panel, built-in browser, Hub, sub-agents (renderer/desktop/ai/studio.js)
  *
  * Loop: up to MAX_STEPS tool rounds, plan tracking, self-verification nudges, anti-guess guard,
  * repeated-call guard, truncated-tag recovery and context compaction for long tasks.
@@ -24,10 +25,14 @@
   const MAX_READ_FOR_MODEL = 40000;
   const MAX_FETCH_FOR_MODEL = 24000;
   const CONTEXT_BUDGET = 150000; // chars of conversation before old tool results get compacted
-  const KINDS = 'ls|read|write|edit|find|grep|trash|cmd|proc|launch|fetch|search|todo|remember';
+  const KINDS = 'ls|read|write|edit|find|grep|trash|cmd|proc|launch|fetch|search|todo|remember|studio';
   const ATTR_VAL = '(?:"[^"]*"|\'[^\']*\'|[^\\s"\'<>]+?(?=\\s|\\/?>))';
   // Some models write the tags with a space after "<" or "</" (`< pz_edit path="…">` … `</ pz_edit>`): still a call.
   const TAG_RE = new RegExp('<\\s*pz_(' + KINDS + ')\\b((?:\\s+[a-z_-]+\\s*=\\s*' + ATTR_VAL + ')*)\\s*(?:\\/>|>([\\s\\S]*?)<\\/\\s*pz_\\1\\s*>)', 'gi');
+  // `<pz_studio action="browser_open" url="…">` as the last thing of a reply, without "/>" or a closing tag: models do that
+  // with tools that need no body. The call is complete, so it is not a reply that was cut off.
+  const BARE_RE = new RegExp('(<\\s*pz_(?:ls|read|find|grep|proc|fetch|studio)\\b(?:\\s+[a-z_-]+\\s*=\\s*' + ATTR_VAL + ')+)\\s*>(?=\\s*(?:$|<\\s*pz_))', 'gi');
+  const closeBare = (s) => String(s || '').replace(BARE_RE, '$1/>');
   const OPEN_TAG_RE = new RegExp('<\\s*pz_(' + KINDS + ')\\b[^>]*>', 'i');
   const ATTR_RE = /([a-z_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+?)(?=\s|\/?>|$))/gi;
   const EDIT_BLOCK_RE = /<{5,}[ \t]*(?:SEARCH|CARI)[ \t]*\r?\n([\s\S]*?)\r?\n={5,}[ \t]*\r?\n([\s\S]*?)\r?\n?>{5,}[ \t]*(?:REPLACE|GANTI)/g;
@@ -46,7 +51,8 @@
   function enabled() {
     try { return state.tools.desktopAgent !== false; } catch (_) { return true; }
   }
-  const cancelled = () => typeof streamCancelFlag !== 'undefined' && !!streamCancelFlag;
+  const userStopped = () => typeof streamCancelFlag !== 'undefined' && !!streamCancelFlag;
+  const cancelled = userStopped;
 
   // ---------------------------------------------------------------- system prompt block
   function systemBlock(memoryText) {
@@ -59,7 +65,7 @@
     const tools = [];
     if (p.fileSystem) {
       tools.push('<pz_ls path="C:\\Users\\nama\\Downloads"/> — isi folder (nama, tipe, ukuran, tanggal)');
-      tools.push('<pz_read path="C:\\path\\file.txt"/> — baca file teks. Bagian tertentu + nomor baris: <pz_read path="..." from="120" to="200"/>');
+      tools.push('<pz_read path="C:\\path\\file.txt"/> — baca file teks, PDF, Word, Excel, PowerPoint. Bagian tertentu + nomor baris: <pz_read path="..." from="120" to="200"/>');
       tools.push('<pz_find path="C:\\proyek" pattern="*.js"/> — cari file/folder berdasarkan nama secara rekursif (glob: *.py, **/test/*.js, laporan*)');
       tools.push('<pz_grep path="C:\\proyek" query="teks dicari" glob="*.js"/> — cari isi teks di dalam file (rekursif, dengan nomor baris; regex="true" untuk regex)');
       tools.push('<pz_write path="C:\\path\\file.txt">isi file lengkap</pz_write> — membuat file baru / menimpa seluruh isi (folder dibuat otomatis)');
@@ -76,8 +82,21 @@
       tools.push('<pz_search>kata kunci</pz_search> — cari di web (judul, URL, cuplikan)');
       tools.push('<pz_fetch url="https://..."/> — baca isi halaman web / API sebagai teks + daftar link');
     }
-    tools.push('<pz_todo>\n- [x] langkah selesai\n- [ ] langkah berikutnya\n</pz_todo> — tulis/perbarui rencana kerja (selalu kirim daftar lengkap)');
+    tools.push('<pz_todo>\n- [x] langkah selesai\n- [ ] langkah berikutnya\n</pz_todo> — tulis/perbarui rencana kerjamu sendiri untuk permintaan ini (selalu kirim daftar lengkap)');
     tools.push('<pz_remember>fakta/preferensi penting pengguna</pz_remember> — simpan ke memori jangka panjang (dipakai di percakapan berikutnya)');
+
+    const studio = ['<pz_studio action="...">isi</pz_studio> — memakai fitur aplikasi PILUSZERO sendiri (pengguna melihatnya) dan menerima hasil aslinya:'];
+    if (p.fileSystem) studio.push('  <pz_studio action="artifact" path="C:\\proyek\\index.html"/> — jalankan file html/svg/mmd/jsx/tsx/md di panel Artifact, lalu laporkan: tampil, kosong, atau error beserta isi konsol. Tanpa path: periksa artifact yang sedang tampil');
+    if (p.externalBrowser) studio.push('  <pz_studio action="browser_open" url="https://..."/> — buka halaman di browser bawaan (memakai login pengguna) dan terima isinya plus elemen bernomor; lalu <pz_studio action="browser_type" ref="3">teks, atau nama pilihan dropdown</pz_studio> (enter="true" untuk mengirim), <pz_studio action="browser_click" ref="5"/>, <pz_studio action="browser_read"/> (baca ulang). Setiap aksi mengembalikan halaman terbaru dengan nomor elemen baru; kerjakan satu per satu');
+    studio.push(
+      '  <pz_studio action="task_add">satu tugas per baris</pz_studio>, task_list, task_done, task_delete (isi: nomor atau teks) — papan tugas / to-do list milik pengguna (bukan pz_todo, itu rencana kerjamu sendiri)',
+      '  <pz_studio action="cron_add" name="..." expr="0 8 * * *">perintah untuk AI</pz_studio>, cron_list, cron_delete — jadwal otomatis selama aplikasi terbuka',
+      '  <pz_studio action="delegate">satu sub-tugas per baris, maks 6</pz_studio> (agent="Nama" memilih spesialis) — sub-agen paralel; mereka tidak melihat percakapan ini dan tidak punya alat, jadi sertakan konteks lengkap; agent_list; agent_add name="..." role="..." (isi: instruksi)',
+      '  <pz_studio action="skill_save" name="...">aturan kerja berulang</pz_studio>, skill_list; memory_list, memory_delete (isi: nomor atau teks)',
+      '  <pz_studio action="vault_search">pertanyaan</pz_studio> dan <pz_studio action="vault_add" path="..."/> — Knowledge Vault, dokumen milik pengguna',
+      '  <pz_studio action="open" panel="artifact|browser|hub|params|eval|toolkit|model|orchestrator"/> — tampilkan panel ke pengguna'
+    );
+    tools.push(studio.join('\n'));
 
     lines.push('Alat yang tersedia:');
     tools.forEach((t) => lines.push('- ' + t));
@@ -86,6 +105,7 @@
     if (!p.externalBrowser) lines.push('- (Browser & Internet DINONAKTIFKAN pengguna di Params -> Izin Akses Komputer.)');
     lines.push('Cara pakai: tulis tag persis seperti format di atas (boleh beberapa sekaligus), JANGAN dibungkus code block, lalu berhenti menulis (cukup tag-nya; jangan menulis bahwa kamu belum menerima hasil). PILUSZERO menjalankannya dan mengirim hasilnya pada pesan berikutnya. Jangan mengarang isi folder/file/output/halaman sebelum menerima hasil alat. Path relatif mengarah ke folder Workspace.');
     lines.push('Cara kerja agen otonom: (1) Untuk tugas multi-langkah, buat rencana dengan pz_todo lalu kerjakan sampai semua langkah selesai, perbarui todo setiap ada kemajuan. (2) Kumpulkan konteks dulu (ls/find/grep/read) sebelum mengubah apa pun. (3) Untuk mengubah file yang sudah ada, pakai pz_edit (bukan menulis ulang seluruh file). Isi file yang kamu tulis sendiri (kode, teks, hasil hitungan) selalu lewat pz_write/pz_edit, bukan lewat perintah (>, Out-File, Set-Content, echo): hanya perubahan lewat pz_write/pz_edit yang tersimpan sebagai checkpoint dan bisa dibatalkan pengguna. (4) Setelah membuat/mengubah sesuatu, VERIFIKASI: jalankan, tes, atau baca ulang hasilnya. Jika ada error, analisis dan perbaiki sendiri lalu ulangi sampai berhasil. (5) Bekerja mandiri sampai tugas tuntas; hanya berhenti untuk bertanya bila butuh keputusan atau data yang hanya dimiliki pengguna. (6) Untuk informasi terkini atau di luar pengetahuanmu, gunakan pz_search lalu pz_fetch dan sebutkan sumbernya. (7) Jawaban akhir (tanpa tag): ringkas apa yang dikerjakan, hasil verifikasi, dan lokasi file yang dibuat/diubah.');
+    lines.push('Panel Artifact: satu blok kode lengkap ```html, ```svg, ```mermaid, ```jsx, ```tsx, atau ```markdown di jawaban akhir langsung dijalankan untuk pengguna (React 18 dan Tailwind tersedia, paket npm dimuat dari esm.sh, localStorage berfungsi). File halaman yang ditulis dengan pz_write juga tampil otomatis beserta css/js di foldernya. Setelah membuat halaman, game, atau komponen sebagai file, jalankan dengan pz_studio action="artifact" dan perbaiki sampai tampil tanpa error sebelum menyatakan selesai.');
     if (info && info.paths) {
       const pp = info.paths;
       const named = [['Home', pp.home], ['Desktop', pp.desktop], ['Documents', pp.documents], ['Downloads', pp.downloads], ['Pictures', pp.pictures], ['Music', pp.music], ['Videos', pp.videos], ['Workspace PILUSZERO', pp.workspace]]
@@ -110,9 +130,26 @@
   function decodeEntities(s) {
     return String(s).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   }
+  // Some models escape the body as if the tag were XML (`n &lt; 2`): written as it is, the program does not run (seen
+  // with a real combo member). Undone only when the whole body is escaped: a raw "<" or "&" means the entities are meant,
+  // and so does an entity that stands inside a string, or in a file that is not code.
+  const ENTITY_RE = /&(?:lt|gt|amp|quot|#39);/;
+  const CODE_FILE_RE = /\.(?:[cm]?[jt]sx?|py|ps1|psm1|bat|cmd|sh|c|h|cc|cpp|hpp|cs|java|kt|go|rs|php|rb|swift|sql|css|scss|vue|svelte|lua|r|dart)$/i;
+  const MARKUP_FILE_RE = /\.(?:html?|xhtml|svg|xml)$/i;
+  function plainBody(kind, path, body) {
+    const b = String(body || '');
+    if (!/^(?:write|edit|cmd)$/.test(kind) || !ENTITY_RE.test(b)) return b;
+    const own = b.replace(/(^|\n)(?:<{5,}|={5,}|>{5,})[^\r\n]*/g, '$1'); // without the marker lines of pz_edit
+    if (/<|&(?!(?:lt|gt|amp|quot|#39);)/.test(own)) return b;
+    const p = String(path || '');
+    const escaped = /^[ \t\r\n]*(?:&lt;){5,}[ \t]*(?:SEARCH|CARI)/.test(own)
+      || (MARKUP_FILE_RE.test(p) && /^[ \t\r\n]*&lt;[!?\/a-z]/i.test(own))
+      || ((kind === 'cmd' || CODE_FILE_RE.test(p)) && ENTITY_RE.test(own.replace(/(["'`])(?:\\[^\n]|(?!\1)[^\\\n])*\1/g, '""')));
+    return escaped ? decodeEntities(b) : b;
+  }
   function parseCalls(text) {
     const calls = [];
-    const src = String(text || '');
+    const src = closeBare(text);
     TAG_RE.lastIndex = 0;
     let m;
     while ((m = TAG_RE.exec(src)) !== null) {
@@ -120,21 +157,22 @@
       let a;
       ATTR_RE.lastIndex = 0;
       while ((a = ATTR_RE.exec(m[2] || '')) !== null) attrs[a[1].toLowerCase().replace(/-/g, '_')] = decodeEntities(a[2] != null ? a[2] : a[3] != null ? a[3] : a[4]);
-      calls.push({ kind: m[1].toLowerCase(), attrs, body: m[3] != null ? m[3] : '' });
+      const kind = m[1].toLowerCase();
+      calls.push({ kind, attrs, body: plainBody(kind, attrs.path, m[3] != null ? m[3] : '') });
     }
     return calls;
   }
   // A tag that was opened but never closed: the reply was cut off (usually Max Tokens).
   function findTruncated(text) {
     // Tags only *mentioned* in prose (`<pz_cmd>`) or inside fenced examples are not calls.
-    const rest = String(text || '').replace(TAG_RE, '').replace(/`[^`\n]*`/g, '');
+    const rest = closeBare(text).replace(TAG_RE, '').replace(/`[^`\n]*`/g, '');
     const m = rest.match(OPEN_TAG_RE);
     if (!m || /\/>$/.test(m[0])) return null;
     const kind = m[1].toLowerCase();
     return { kind, malformed: new RegExp('<\\/\\s*pz_' + kind + '\\s*>', 'i').test(rest.slice(m.index)), tag: m[0].slice(0, 160) };
   }
   function stripTags(text, streaming) {
-    let s = String(text || '').replace(TAG_RE, '');
+    let s = closeBare(text).replace(TAG_RE, '');
     if (streaming) s = s.replace(/<\s*pz_[\s\S]*$/i, ''); // hide a tag that is still being streamed
     else s = s.replace(new RegExp('<\\s*pz_(' + KINDS + ')\\b[\\s\\S]*$', 'i'), ''); // drop a truncated tag
     s = s.replace(/```[a-z]*\s*```/gi, ''); // code fences left empty after removing tags
@@ -176,14 +214,26 @@
   const LABELS = {
     ls: 'daftar folder', read: 'baca file', write: 'tulis file', edit: 'edit file', find: 'cari file', grep: 'cari isi file',
     trash: 'hapus ke Recycle Bin', cmd: 'perintah', proc: 'proses latar', launch: 'buka aplikasi', fetch: 'baca halaman web',
-    search: 'cari di web', todo: 'rencana kerja', remember: 'simpan memori'
+    search: 'cari di web', todo: 'rencana kerja', remember: 'simpan memori', studio: 'fitur studio'
   };
   const CARD = {
     ls: 'pc_list_folder', read: 'pc_read_file', write: 'pc_write_file', edit: 'pc_edit_file', find: 'pc_find_files', grep: 'pc_search_text',
     trash: 'pc_trash', cmd: 'pc_run_command', proc: 'pc_process', launch: 'pc_launch', fetch: 'web_fetch', search: 'web_search',
-    todo: 'agent_plan', remember: 'agent_memory'
+    todo: 'agent_plan', remember: 'agent_memory', studio: 'studio_action'
   };
 
+  /** How much of the folder was really searched (the same words as grep_scope in the Python core). */
+  function grepScope(r) {
+    let s = r.filesSearched == null ? '' : ` dari ${r.filesSearched} file`;
+    if (r.timedOut) s += ' (waktu habis sebelum semua file terbaca; persempit folder atau pakai glob)';
+    else if (r.truncated) s += ' (dibatasi)';
+    if (r.skipped && r.skipped.length) s += ` · tidak ikut dicari: ${r.skipped.join(', ')} (file cloud; sebut path-nya bila perlu)`;
+    return s;
+  }
+  // Pages the agent writes are shown in the Artifact panel when its reply ends (not those of a background run).
+  function shownFile(res, ctx) {
+    if (res && res.ok && res.path && window.pzArtifacts && !(ctx && ctx.background)) window.pzArtifacts.noteFile(res.path);
+  }
   async function execCall(c, ctx) {
     const p = perms();
     const a = c.attrs;
@@ -213,7 +263,7 @@
         }
         case 'read': {
           needFs(p);
-          const content = await D.readFile(a.path);
+          const content = await (window.pzDocs ? window.pzDocs.readPath(a.path) : D.readFile(a.path)); // PDF and Office files as text
           const from = parseInt(a.from || a.start, 10);
           const to = parseInt(a.to || a.end, 10);
           if (from || to) {
@@ -248,13 +298,14 @@
           const lines = r.matches.map((x) => `${x.path}:${x.line}: ${x.text}`);
           return {
             card: { tool: CARD.grep, input: { path: r.root, query: r.query, glob: a.glob || '' }, output: { ok: true, matches: r.matches.length, filesSearched: r.filesSearched, truncated: r.truncated, preview: lines.slice(0, 10) } },
-            model: `pz_grep "${r.query}" di ${r.root} -> ${r.matches.length} baris cocok dari ${r.filesSearched} file${r.truncated ? ' (dibatasi)' : ''}\n${lines.join('\n') || '(tidak ditemukan)'}`
+            model: `pz_grep "${r.query}" di ${r.root} -> ${r.matches.length} baris cocok${grepScope(r)}\n${lines.join('\n') || '(tidak ditemukan)'}`
           };
         }
         case 'write': {
           needFs(p);
           const body = trimBody(c.body);
           const res = await D.writeFile(a.path, body, { confirm: true });
+          shownFile(res, ctx);
           return {
             card: { tool: CARD.write, input: { path: a.path }, output: res },
             model: res && res.ok ? `pz_write ${res.path} -> OK, ${res.bytes} byte ditulis` : `pz_write ${a.path} -> ${res && res.denied ? 'DITOLAK pengguna' : 'GAGAL: ' + ((res && res.error) || 'tidak diketahui')}`
@@ -265,6 +316,7 @@
           const edits = parseEditBlocks(c.body, a);
           if (!edits.length) throw new Error('Format pz_edit salah: gunakan blok <<<<<<< SEARCH / ======= / >>>>>>> REPLACE.');
           const res = await D.editFile(a.path, edits, { all: isTrue(a.all) });
+          shownFile(res, ctx);
           return {
             card: { tool: CARD.edit, input: { path: a.path, blocks: edits.length }, output: res },
             model: res && res.ok ? `pz_edit ${res.path} -> OK, ${res.replacements} penggantian (${res.bytesBefore} -> ${res.bytesAfter} byte)` : `pz_edit ${a.path} -> ${res && res.denied ? 'DITOLAK pengguna' : 'GAGAL: ' + ((res && res.error) || 'tidak diketahui')}`
@@ -352,12 +404,15 @@
         }
         case 'remember': {
           const note = trimBody(c.body) || a.text || '';
-          const res = await D.memAdd(note);
+          const res = await (window.pzMemory ? window.pzMemory.add(note) : D.memAdd(note));
           return {
             card: { tool: CARD.remember, input: { note }, output: res },
             model: `pz_remember -> ${res.duplicate ? 'sudah ada di memori' : 'tersimpan'} (${res.notes} catatan di ${res.path})`
           };
         }
+        case 'studio':
+          if (!window.pzStudio) throw new Error('Fitur studio belum siap.');
+          return await window.pzStudio.run(c, ctx);
         default: break;
       }
     } catch (e) {
@@ -422,7 +477,9 @@
   // config.json"); a file named after "dari" / "from" is the source, not the target ("buat ringkasan dari file data.csv").
   // A drive path counts too, however long ("Simpan ke C:\...\riset\electron-versi.txt": the file name itself can be more
   // than 40 characters away; seen in the v1.1.4 release run, where the model then answered without writing anything).
-  const ASK_WRITE_RE = /\b(tulis|tuliskan|tulisin|buat|buatkan|buatin|bikin|bikinkan|bikinin|simpan|simpankan|simpenin|catat|catatkan|ubah|ubahlah|edit|perbarui|tambahkan|ganti|ekspor|export|write|create|save|generate|update|modify)\b((?!\b(dari|from|pada)\b)[^\n.!?]){0,40}?(\b(files?|berkas)\b|\w\.[a-z][a-z0-9]{0,4}\b|\b[a-z]:\\)/i;
+  // A folder named as the destination may come much later in the sentence ("buatkan game tebak angka 1-100 pakai HTML, CSS,
+  // dan JS terpisah di folder C:\…": 70 characters after the verb; missed until v1.2.0, so a false "sudah dibuat" passed).
+  const ASK_WRITE_RE = /\b(tulis|tuliskan|tulisin|buat|buatkan|buatin|bikin|bikinkan|bikinin|simpan|simpankan|simpenin|catat|catatkan|ubah|ubahlah|edit|perbarui|tambahkan|ganti|ekspor|taruh|taro|letakkan|tempatkan|export|write|create|save|generate|update|modify|put|place)\b(((?!\b(dari|from|pada)\b)[^\n.!?]){0,40}?(\b(files?|berkas)\b|\w\.[a-z][a-z0-9]{0,4}\b|\b[a-z]:\\)|((?!\b(dari|from|pada)\b)[^\n.!?]){0,200}?\b(di|ke|dalam|in|into|to|under|inside)\s+(the\s+)?(folder\b|direktori\b|directory\b|[a-z]:\\))/i;
   const ASK_WRITE_ALL = new RegExp(ASK_WRITE_RE.source, 'gi');
   // The words right before such a verb that make it a prohibition or a how-to question (up to two filler words between).
   const NOT_ASK_RE = new RegExp('\\b(jangan|janganlah|jgn|tanpa|tidak\\s+usah|tak\\s+usah|gak\\s+usah|ga\\s+usah|nggak\\s+usah|gausah|tidak\\s+perlu|tak\\s+perlu|dilarang|not|never|dont|\\w*n[\'’]t|cara|caranya|bagaimana|gimana' +
@@ -433,6 +490,14 @@
     'verifikasi, lalu berikan jawaban akhir. Jika kamu perlu bertanya dulu kepada pengguna, file itu memang tidak ' +
     'bisa dibuat dan jawabanmu sudah menjelaskan alasannya, file itu sudah ada sebelum tugas ini, atau pengguna ' +
     'tidak meminta file dibuat atau diubah, balas persis: ' + NO_TOOL;
+  // Asked again: combos hand each request to another model, and two weak ones in a row ("game sudah dibuat" without a
+  // single pz_write) ended a real task with no file at all.
+  const WRITE_MAX = 3;
+  const WRITE_AGAIN = ' Ini sudah diminta sebelumnya dan masih belum ada file yang ditulis: daftar centang, blok kode, atau kalimat "sudah dibuat" tidak membuat file apa pun. Kirim hanya tag-nya, satu untuk tiap file, persis seperti ini: <pz_write path="C:\\folder\\nama.ext">isi lengkap file</pz_write>';
+  // An honest "the file was not made, because …" is not asked again.
+  const NOT_WRITTEN_RE = /\b(tidak|belum|gagal|tak|not|cannot|unable|couldn['’]t|can['’]t|didn['’]t|wasn['’]t)\b[^.!?\n]{0,40}\b(dibuat|ditulis|diubah|disimpan|terbuat|tersimpan|membuat|menulis|mengubah|menyimpan|created|written|saved|changed|create|write|save|change|make|made)\b/i;
+  const RUN_MAX = 2;
+  const RUN_AGAIN = ' Ini sudah diminta sebelumnya dan masih belum ada perintah yang dijalankan: menuliskan perintah atau hasilnya di jawaban tidak menjalankan apa pun. Kirim hanya tag-nya, persis seperti ini: <pz_cmd cwd="C:\\folder">perintah</pz_cmd>';
   const WRITE_WARN = '_Catatan PILUSZERO: dalam tugas ini tidak ada file yang benar-benar ditulis atau diubah (tidak ada pz_write/pz_edit ' +
     'yang berhasil dan tidak ada perintah yang dijalankan). Kirim ulang permintaanmu bila file itu memang perlu dibuat._';
   // A request to run a command, a script or the tests ("run node --check game.js", "jalankan npm test", "run the tests",
@@ -475,29 +540,39 @@
     'debug|review|try|use|call|fetch|gather|identify|locate|view|see|take|make|add|apply|patch|refactor|set\\s+up|setup|work|dig|' +
     'trace|grep|compile|go|dive)\\b';
   const INTENT_SUBJ = '(saya|aku|kami|gue|gua|gw)';
-  const INTENT_RE = new RegExp(
+  const INTENT_PATTERN =
     '(^|[.!:;]\\s|\\n)[\\s\\-*•>#_]*' +
     '((baik|baiklah|oke|okay|ok|siap|sip|tentu|nah|sekarang|selanjutnya|lalu|kemudian|pertama|pertama-tama|berikutnya|jadi|bro|bos|kak|' +
     'gan|sob|alright|sure|now|first|next|then|great|so|got|understood)\\b[\\s,:!]*){0,2}' +
     '((?!(jika|jikalau|kalau|kalo|klo|bila|apabila|bilamana|seandainya|andai|andaikan|misal|misalnya|asal|asalkan|selama|setelah|' +
     'sesudah|begitu|ketika|saat|sewaktu|nanti|kapan|if|when|whenever|once|after|should|unless)\\b)' +
     '[^\\s.!?,\\ud800-\\udfff][^.!?\\n,\\ud800-\\udfff]{0,80},\\s*)?' +
-    '(' + INTENT_SUBJ + '\\s+(akan|mau|hendak|segera|bakal|bakalan)(\\s+(coba|mulai|langsung|segera|lanjut|dulu|sekarang|kemudian|' +
+    '(' + INTENT_SUBJ + '\\s+(akan|mau|hendak|segera|bakal|bakalan|perlu|harus|ingin)(\\s+(coba|mulai|langsung|segera|lanjut|dulu|sekarang|kemudian|' +
     'lalu|juga|terlebih\\s+dahulu)){0,2}\\s+(dengan\\s+)?' + INTENT_VERB_ID +
     '|' + INTENT_SUBJ + '\\s+(coba\\s+)?' + INTENT_VERB_ID + '[^\\n!?\\ud800-\\udfff]{0,60}?\\b(dulu|duluan|terlebih\\s+dahulu)\\b' +
     '|(akan|biar|biarkan|coba|mari|ayo|yuk|izinkan)\\s+(saya|aku|kami|kita|gue|gw)\\s+((coba|mulai|langsung|segera)\\s+)?' +
     '(dengan\\s+)?' + INTENT_VERB_ID +
     "|(i['’]ll|i\\s+will|i['’]m\\s+(going\\s+to|gonna)|i\\s+am\\s+going\\s+to|let\\s+me|" +
     "let['’]s|let\\s+us|we['’]ll|we\\s+will|i\\s+need\\s+to|i\\s+shall)\\s+((first|now|then|quickly|also|next|" +
-    'just|go\\s+ahead\\s+and|try\\s+to)\\s+){0,2}' + INTENT_VERB_EN + ')', 'i');
+    'just|go\\s+ahead\\s+and|try\\s+to)\\s+){0,2}' + INTENT_VERB_EN +
+    // "Menunggu hasil pencarian …": every tool result comes by itself, there is nothing to wait for.
+    "|((saya|aku|kami|gue|gua|gw)\\s+)?((masih|sedang|lagi)\\s+)?(menunggu|nunggu|nungguin)\\b[^\\n.!?\\ud800-\\udfff]{0,40}?\\b(hasil|hasilnya|output|respons|keluaran)\\b|(i['’]m\\s+|i\\s+am\\s+|still\\s+)?(waiting\\s+for|awaiting)\\b[^\\n.!?\\ud800-\\udfff]{0,40}?\\b(results?|outputs?|responses?)\\b)";
+  const INTENT_RE = new RegExp(INTENT_PATTERN, 'i');
+  // Nothing has been run yet: then any verb counts, not only the known ones ("Saya akan mereproduksi kegagalan…" ended a
+  // real task after one request), except the verbs of a conversation ("saya akan menjawab santai", "I will be happy to").
+  const TALK_ID = '(?!(menjawab|membalas|merespons|merespon|membantu|menjelaskan|menerangkan|menceritakan|membahas|mengingat|memanggil|menyebut|menyapa|menunggu|menanti|memberi|' +
+    'memberikan|memakai|menggunakan|menyesuaikan|menjaga|menghindari|mengikuti|menerima|menolak|menghormati|memahami|merasa|menyampaikan|mengatakan|memperhatikan|mempertahankan|menemani|mengetahui|meminta|menanyakan|memastikan\\s+(dulu\\s+)?apakah)(mu|nya|kan|i)?\\b)';
+  const TALK_EN = '(?!(be|help|assist|answer|explain|remember|respond|reply|wait|keep|always|never|not|give|tell|know|say|refer|address|stick|avoid|follow|note|mention|respect|need|have|love|gladly|happily|leave|assume|admit|share|stay|call|speak|talk|no|only|also|just)\\b)';
+  const INTENT_ANY_RE = new RegExp(INTENT_PATTERN.split(INTENT_VERB_ID).join('(' + INTENT_VERB_ID + '|' + TALK_ID + 'me[a-z-]{3,}\\b)')
+    .split(INTENT_VERB_EN).join('(' + INTENT_VERB_EN + '|' + TALK_EN + '[a-z]{3,}\\b)'), 'i');
   const INTENT_MAX = 2;
   const INTENT_NUDGE = ' Balasanmu hanya menyebutkan apa yang AKAN kamu kerjakan, tetapi tidak memanggil alat apa pun, jadi belum ada ' +
-    'yang dikerjakan. Kerjakan SEKARANG: panggil alat yang sesuai (hanya tag) dan lanjutkan sampai permintaan pengguna ' +
+    'yang dikerjakan dan tidak ada hasil yang perlu ditunggu. Kerjakan SEKARANG: panggil alat yang sesuai (hanya tag) dan lanjutkan sampai permintaan pengguna ' +
     'tuntas, jangan berhenti hanya untuk mengumumkan rencana. Jika permintaan ini memang tidak membutuhkan alat, atau ' +
     'kamu perlu jawaban dari pengguna dulu, balas persis: ' + NO_TOOL;
-  function announcesIntent(text) {
+  function announcesIntent(text, nothingRun) {
     const t = String(text || '').trim();
-    return !!t && !t.endsWith('?') && INTENT_RE.test(t);
+    return !!t && !t.endsWith('?') && (nothingRun ? INTENT_ANY_RE : INTENT_RE).test(t);
   }
   function claimsSuccess(text) {
     for (const m of String(text || '').matchAll(CLAIM_ALL)) if (!m[1]) return true;
@@ -607,20 +682,21 @@
   const RETRY_WAIT = [2000, 5000, 10000];
   const TRANSIENT_RE = /\b(429|500|502|503|504|520|522|524|529)\b|rate.?limit|overload|timeout|timed out|network|failed to fetch|fetch failed|ECONN|socket|stream error|temporar|unavailable|kosong|empty/i;
   window.pzAgentRetryWait = null; // tests may shorten the backoff
-  async function callModelWithRetry(msgs, onPartial, onRetry, midTask) {
+  async function callModelWithRetry(msgs, onPartial, onRetry, midTask, signal) {
+    const stopped = () => (signal ? signal.aborted : cancelled());
     for (let attempt = 0; ; attempt++) {
       try {
-        return await callLiveHttpsModel(msgs, onPartial);
+        return await callLiveHttpsModel(msgs, onPartial, undefined, { signal });
       } catch (e) {
         const msg = errText(e);
         const status = Number(e && e.status) || 0;
         const transient = TRANSIENT_RE.test(msg) || status === 429 || status >= 500;
         // Auth / bad-request errors are not retried; a first-step failure is retried less (user is waiting).
-        if (cancelled() || !transient || attempt >= (midTask ? RETRIES : 1) || /\b(401|403)\b|unauthor|invalid.*key/i.test(msg)) throw e;
+        if (stopped() || !transient || attempt >= (midTask ? RETRIES : 1) || /\b(401|403)\b|unauthor|invalid.*key/i.test(msg)) throw e;
         const waitMs = (window.pzAgentRetryWait != null ? window.pzAgentRetryWait : RETRY_WAIT[attempt]) || 2000;
         onRetry(attempt + 1, waitMs, msg);
         await new Promise((r) => setTimeout(r, waitMs));
-        if (cancelled()) throw e;
+        if (stopped()) throw e;
       }
     }
   }
@@ -637,18 +713,21 @@
     } catch (_) {}
   }
 
-  async function call(payload, asstMsg, onDelta) {
-    if (!enabled()) return callLiveHttpsModel(payload, onDelta);
+  /** opts: { signal, background } - a background run (cron) is stopped by its own signal and stays out of the chat. */
+  async function call(payload, asstMsg, onDelta, opts) {
+    const signal = (opts && opts.signal) || undefined;
+    const cancelled = () => (signal ? signal.aborted : userStopped());
+    if (!enabled()) return callLiveHttpsModel(payload, onDelta, undefined, { signal });
     await Promise.race([infoReady, new Promise((r) => setTimeout(r, 1500))]);
     let memoryText = '';
     try { memoryText = ((await Promise.race([D.memRead(), new Promise((r) => setTimeout(() => r(null), 1500))])) || {}).text || ''; } catch (_) {}
     const msgs = payload.slice();
-    const block = systemBlock(memoryText);
+    const block = systemBlock(window.pzMemory ? window.pzMemory.missingFrom(msgs[0] && msgs[0].content, memoryText) : memoryText);
     if (block) {
       if (msgs[0] && msgs[0].role === 'system') msgs[0] = { role: 'system', content: msgs[0].content + block };
       else msgs.unshift({ role: 'system', content: block.trim() });
     }
-    const ctx = { plan: null, instructions: new Set() };
+    const ctx = { plan: null, instructions: new Set(), background: !!(opts && opts.background) };
     let shown = '';
     let reasoning = '';
     let last = null;
@@ -660,12 +739,12 @@
     const askedToWrite = canUseTools && asksWrite(lastUserText(msgs));
     let wroteFiles = false;
     let userDenied = false;
-    let writeNudged = false;
+    let writeNudges = 0;
     let writeAnswer = '';
     let writeRound = -1;
     const askedToRun = !!p0.deviceControl && asksRun(lastUserText(msgs));
     let ranCmd = false;
-    let runNudged = false;
+    let runNudges = 0;
     let runAnswer = '';
     let runRound = -1;
     let nudged = false;
@@ -688,7 +767,8 @@
     // Checkpoint run: every file the agent writes / edits / deletes is recorded so it can be undone.
     const startedAt = Date.now();
     let runId = null;
-    try { runId = D.agentBegin ? await D.agentBegin() : null; } catch (_) {}
+    const shared = opts && opts.run; // the caller (agent/follow-up.js) keeps one checkpoint for several runs
+    try { runId = shared || (D.agentBegin ? await D.agentBegin() : null); } catch (_) {}
     if (asstMsg) { asstMsg.pzRun = runId; asstMsg.pzStarted = startedAt; }
     let toolRounds = 0;
     // Agents write whole files inside one reply: make sure the output budget is not the 2048 default.
@@ -701,7 +781,7 @@
           onDelta({ content: stripTags(partial.content, true), reasoning: joinText(rPrefix, partial.reasoning || '') });
         }, (attempt, waitMs, err) => {
           onDelta({ content: `Provider gagal sementara (${String(err).slice(0, 80)}) — mencoba lagi ${attempt}/${RETRIES} dalam ${Math.round(waitMs / 1000)} dtk…`, reasoning });
-        }, step > 0);
+        }, step > 0, signal);
         if (last.reasoning) reasoning = joinText(rPrefix, last.reasoning);
         const calls = parseCalls(last.content);
         const truncated = findTruncated(last.content);
@@ -740,7 +820,7 @@
           // Guard: the reply only announces what the agent will do and calls no tool, so nothing was done —
           // ask it to do it now (at most INTENT_MAX times per run).
           if (canUseTools && intentNudges < INTENT_MAX && step < MAX_STEPS - 1 && !(last.content || '').includes(NO_TOOL) &&
-              announcesIntent(text)) {
+              announcesIntent(text, toolRounds === 0)) {
             intentNudges++;
             intentAnswer = text;
             reasoning = joinText(reasoning, '[Agen baru menyebutkan rencananya tanpa mengerjakan — diminta langsung mengerjakan] ' + text);
@@ -790,45 +870,50 @@
           const claimOpen = claimNudged && claimRound === toolRounds;
           // Guard: the user asked for a file to be written or changed and nothing in this run could have done it
           // (no pz_write / pz_edit that worked, no command), whatever the answer says ("file sudah dibuat", "file X
-          // berisi ...", or nothing about it): have it really write the file, once. PZ_NO_TOOL (it must ask first,
+          // berisi ...", or nothing about it): have it really write the file (asked WRITE_MAX times). PZ_NO_TOOL (it must ask first,
           // the file cannot be made and the answer says why, it existed before this task, or none was asked for)
-          // keeps the answer. Still no file after the nudge, or a file claim after a write the user denied, gets
+          // keeps the answer. Still no file after that, or a file claim after a write the user denied, gets
           // an honest note.
           let noted = false;
-          if (noTool && writeNudged && !claimOpen) {
+          // PZ_NO_TOOL does not turn "saya perlu membaca halaman rilis dulu" into an answer: the work is still open.
+          const promised = noTool && writeNudges > 0 && askedToWrite && !wroteFiles && announcesIntent(writeAnswer, true);
+          if (promised) shown = writeAnswer;
+          if (noTool && writeNudges && !claimOpen && !promised) {
             if (writeRound === toolRounds) shown = writeAnswer;
           } else if (askedToWrite && !wroteFiles) {
-            if (!writeNudged && !userDenied && !claimOpen && step < MAX_STEPS - 1) {
-              writeNudged = true;
+            // Asked again only for a false claim or when nothing at all was run; never for an honest "not made".
+            const again = (toolRounds === 0 || promised || claimsWrite(shown) || announcesIntent(shown, true)) && !NOT_WRITTEN_RE.test(shown);
+            if ((!writeNudges || (writeNudges < WRITE_MAX && again)) && !userDenied && !claimOpen && step < MAX_STEPS - 1) {
+              writeNudges++;
               writeAnswer = shown;
               writeRound = toolRounds;
               if (text) reasoning = joinText(reasoning, '[Jawaban tanpa file yang diminta (tidak ada pz_write/pz_edit) — diminta menulis sungguhan] ' + text);
               onDelta({ content: 'Memeriksa file yang diminta…', reasoning });
               msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
-              msgs.push({ role: 'user', content: NUDGE_MARK + WRITE_NUDGE });
+              msgs.push({ role: 'user', content: NUDGE_MARK + WRITE_NUDGE + (writeNudges > 1 ? WRITE_AGAIN : '') });
               continue;
             }
-            if (writeNudged || claimsWrite(shown) || !(userDenied || claimOpen)) { shown = joinText(shown, WRITE_WARN); noted = true; }
+            if (writeNudges || claimsWrite(shown) || !(userDenied || claimOpen)) { shown = joinText(shown, WRITE_WARN); noted = true; }
           }
           // Guard: the user asked for a command, a script or the tests to be run and no command ran in this task,
           // whatever the answer says (seen while recording the v1.1.3 explainer: "node --check game.js reported no
-          // syntax errors" without any pz_cmd). Asked once to really run it; PZ_NO_TOOL (it must ask first, the
+          // syntax errors" without any pz_cmd). Asked (RUN_MAX times) to really run it; PZ_NO_TOOL (it must ask first, the
           // command cannot run here and the answer says why, or none was asked for) keeps the answer. Still no
           // command after the nudge gets an honest note (one note at most: a missing file comes first).
-          if (noTool && runNudged && !claimOpen) {
+          if (noTool && runNudges && !claimOpen) {
             if (runRound === toolRounds) shown = runAnswer;
           } else if (askedToRun && !ranCmd && !noted) {
-            if (!runNudged && !userDenied && !claimOpen && step < MAX_STEPS - 1) {
-              runNudged = true;
+            if (runNudges < RUN_MAX && !userDenied && !claimOpen && step < MAX_STEPS - 1) {
+              runNudges++;
               runAnswer = shown;
               runRound = toolRounds;
               if (text) reasoning = joinText(reasoning, '[Jawaban tanpa perintah yang diminta (tidak ada pz_cmd) — diminta menjalankan sungguhan] ' + text);
               onDelta({ content: 'Memeriksa perintah yang diminta…', reasoning });
               msgs.push({ role: 'assistant', content: last.content || '(kosong)' });
-              msgs.push({ role: 'user', content: NUDGE_MARK + RUN_NUDGE });
+              msgs.push({ role: 'user', content: NUDGE_MARK + RUN_NUDGE + (runNudges > 1 ? RUN_AGAIN : '') });
               continue;
             }
-            if (runNudged || !(userDenied || claimOpen)) { shown = joinText(shown, RUN_WARN); noted = true; }
+            if (runNudges || !(userDenied || claimOpen)) { shown = joinText(shown, RUN_WARN); noted = true; }
           }
           // Still nothing saved after the memory check, and the model did not answer that nothing was to be saved
           // (PZ_NO_TOOL): say so, instead of letting the user believe it will be remembered.
@@ -902,10 +987,10 @@
       }
     } finally {
       window.pzAgentMinTokens = 0;
-      if (runId) { try { await D.agentEnd(runId); } catch (_) {} }
+      if (runId && !shared) { try { await D.agentEnd(runId); } catch (_) {} }
       if (asstMsg) asstMsg.pzDurationMs = Date.now() - startedAt;
     }
-    notifyDone(toolRounds, Date.now() - startedAt, asstMsg);
+    if (!shared && !(opts && opts.background)) notifyDone(toolRounds, Date.now() - startedAt, asstMsg);
     shown = shown.split(NO_TOOL).join('').trim();
     // Still the model's internal tool-call format: say so instead of showing raw template tokens.
     if (LEAK_RE.test(shown)) shown = joinText(narration.join('\n\n'), LEAK_SHOWN);
@@ -921,11 +1006,11 @@
     return { content: shown, reasoning, usedModel: last && last.usedModel, steps: toolRounds };
   }
 
-  // `call` is the JavaScript engine; renderer/desktop/core-client.js routes runs to the Python core
+  // `call` is the JavaScript engine; renderer/desktop/agent/core-client.js routes runs to the Python core
   // (core/piluzero_core) and keeps this one only as a reserve when the core cannot start.
   window.pzAgentTools = {
     systemBlock, parseCalls, parseEditBlocks, parseTodo, findTruncated, stripTags, execCall, call, compactContext, notifyDone,
     ready: infoReady, MAX_STEPS, AGENT_MIN_TOKENS,
-    internals: { COMPUTER_RE, REMEMBER_RE, INTENT_RE, INTENT_NUDGE, INTENT_MAX, announcesIntent, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, WRITE_CLAIM_RE, ASK_WRITE_RE, WRITE_NUDGE, WRITE_WARN, claimsWrite, asksWrite, fileWork, writeDenied, ASK_RUN_RE, RUN_NUDGE, RUN_WARN, asksRun, ranCommand, TAG_ONLY_RE, tagOnly, MEM_WARN,TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
+    internals: { NOT_WRITTEN_RE, WRITE_MAX, WRITE_AGAIN, RUN_MAX, RUN_AGAIN, plainBody, COMPUTER_RE, REMEMBER_RE, INTENT_RE, INTENT_NUDGE, INTENT_MAX, announcesIntent, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, WRITE_CLAIM_RE, ASK_WRITE_RE, WRITE_NUDGE, WRITE_WARN, claimsWrite, asksWrite, fileWork, writeDenied, ASK_RUN_RE, RUN_NUDGE, RUN_WARN, asksRun, ranCommand, TAG_ONLY_RE, tagOnly, MEM_WARN,TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
   };
 })();

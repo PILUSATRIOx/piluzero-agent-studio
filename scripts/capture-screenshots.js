@@ -289,6 +289,9 @@ function Test-Cjk([string]$s) {
 }
 [void][PzWin]::SetForegroundWindow([PzWin]::GetConsoleWindow())
 Set-Location ${q(dir)}
+# The CLI of the build that is being released, not the one installed on this computer (seen in v1.2.0: pictures of v1.1.4).
+$corePy = ${q(path.join(root, 'dist', 'win-unpacked', 'resources', 'core', 'python.exe'))}
+function piluzero { & $corePy -B -X utf8 -m piluzero_core @args }
 Clear-Host
 Show-Cmd 'piluzero doctor --ping'
 piluzero doctor --ping
@@ -310,8 +313,7 @@ do {
   $chatTries++
   Clear-Host
   Show-Cmd 'piluzero chat'
-  # The npm launcher without arguments installs/updates the app (npx piluzero); the chat needs its subcommand.
-  Get-Content ${q(path.join(work, 'chat.txt'))} | & node ${q(path.join(root, 'installer', 'bin', 'piluzero.js'))} chat
+  Get-Content ${q(path.join(work, 'chat.txt'))} | & $corePy -B -X utf8 -m piluzero_core chat
   Write-Host ''
   $cjk = Test-Cjk (Read-Screen)
 } while ($cjk -and $chatTries -lt 3)
@@ -348,6 +350,7 @@ Save-Shot 'cli-chat'
         const text = fs.readFileSync(txt, 'utf8');
         const bad = privacyProblems(text);
         if (bad.length) { log(`  ${name}: terlihat ${bad.join(', ')} — gambar tidak disimpan`); continue; }
+        if (!text.includes('v' + require(path.join(root, 'package.json')).version)) { log(`  ${name}: bukan versi yang sedang dirilis — gambar tidak disimpan`); continue; }
         if (name === 'cli-run' && !ok) { log('  cli-run: agen tidak benar-benar memperbaiki bug — gambar tidak disimpan'); continue; }
         if (name === 'cli-chat' && !text.includes('● Sang Penjaga')) { log('  cli-chat: model tidak menjawab — gambar tidak disimpan'); continue; }
         // A real reply that drifts into another script (seen in v1.1.3: Chinese words inside an Indonesian answer)

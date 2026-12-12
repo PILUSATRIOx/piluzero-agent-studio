@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">PILUSZERO — Sang Penjaga Agent Studio</h1>
-<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.1.4</p>
+<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.2.0</p>
 
 <p align="center">
   <a href="#video-kenalan-dengan-piluszero"><b>Tonton video</b></a> ·
@@ -32,7 +32,7 @@ untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berb
 </p>
 
 Sang Penjaga jadi guru dan menjelaskan semua fitur dan 14 alat agen (bahasa Inggris, 3:40). Klik gambar untuk
-menonton (MP4, 72,3 MB). Semua rekaman di dalamnya asli dari aplikasi PILUSZERO v1.1.4 (build rilis ini, file yang sama dengan installer)
+menonton (MP4, 72,3 MB). Semua rekaman di dalamnya asli dari aplikasi PILUSZERO v1.1.4 (build rilisnya, file yang sama dengan installer)
 dengan model sungguhan lewat 9Router:
 agen PILUSZERO membangun game [Dial Defender](showcase/dial-defender/) dari folder kosong, dan kodenya tidak
 disentuh manusia (prompt, setiap panggilan alat, dan hash file ada di
@@ -82,12 +82,14 @@ setelah agen selesai, bukan dari klaim agen.
 |---|---|
 | **Boot Intro 01 · Signal** | Animasi 60 FPS adaptif spek device, maskot Sang Penjaga + kartu loading 4 tahap (font, GPU/AI lokal, RAG vault, pre-warm UI). |
 | **Sang Penjaga & Companion Pet** | 3 wujud (Automaton, Astrolabe, Tek-CRT), 5 ekspresi reaktif, 12 wujud pet (default OFF), drag & drop, mode **Hide Web** + **Mini Chat** yang tersinkron ke sesi utama. |
+| **AI terhubung ke studio** | Agen memakai fitur studio sendiri lewat satu alat (`pz_studio`, 22 aksi): menjalankan halaman di panel Artifact dan membaca error-nya, membuka / membaca / mengklik / mengisi web di browser bawaan, papan Tasks, jadwal Cron, sub-agen, skill, memori, dan Knowledge Vault. Klik dan isian web minta izin dulu (kecuali Turbo); kolom kata sandi, OTP, dan kartu selalu ditolak. |
+| **Panel Artifact** | HTML, React (JSX/TSX), SVG, Mermaid, Markdown, dan proyek multi-file dari disk, masing-masing di kotak terisolasi sendiri. Setiap halaman buatan agen **dijalankan sungguhan**: bila error atau kosong, error aslinya dikirim balik ke model untuk diperbaiki (maksimal 2×), dan bila tetap rusak jawabannya mengatakan begitu. |
 | **80 Skill Market** | Install/uninstall SKILL.md, Auto-Context Skill (prompt → skill relevan otomatis), Hermes Auto-Learn (`/learn`). |
 | **Model AI asli** | Deteksi otomatis 9Router, Ollama dan LM Studio di komputer ini, daftar model diambil dari server yang benar-benar berjalan, model diuji dengan permintaan nyata sebelum dipakai. Tanpa simulator, tanpa model demo, tanpa jawaban template. |
 | **Local AI Runner** | Auto-Spec asli dari Windows (RAM, CPU, GPU + VRAM dari driver), rekomendasi tier model, WebGPU, pencarian HuggingFace, multi-provider (9Router, Ollama, LM Studio, OpenAI-compatible, Anthropic, Gemini, dll). |
-| **Local RAG Knowledge Vault** | Unggah PDF/MD/TXT ke IndexedDB, chunking overlap, retrieval BM25, kutipan otomatis di prompt. |
+| **Local RAG Knowledge Vault** | Unggah PDF, Word, Excel, PowerPoint, MD, TXT ke IndexedDB, chunking overlap, retrieval BM25, kutipan otomatis di prompt. |
 | **Sketch-to-Code** | Whiteboard → geometri sketsa (posisi & ukuran dalam %) + gambar PNG asli ke model vision → HTML / Mermaid di panel Artifact. Model tanpa vision otomatis menerima versi teks. |
-| **Dikte suara** | Rekam mikrofon → WAV 16 kHz → model Whisper (`/audio/transcriptions`) atau model audio dari server yang terhubung → teks di kolom chat / Voice Studio. Rekaman senyap tidak dikirim. |
+| **Dikte suara** | Rekam mikrofon → WAV 16 kHz → model Whisper (`/audio/transcriptions`) atau model audio dari server yang terhubung → teks di kolom chat / Voice Studio. Model yang menolak atau menggantung dilewati, yang berhasil diingat, dan klik mikrofon lagi membatalkan. Rekaman senyap tidak dikirim. |
 | **Browser Bawaan** | `<webview>` native Electron (partisi terisolasi), tombol **Baca ke AI** membaca DOM aktif, back/forward/reload, Reader mode, buka di browser eksternal. |
 | **Mode Tanya / Auto / Turbo** | Approval gate untuk aksi tulis/perintah; **Mission Orchestrator** 4 tahap (rencana → arsitektur → build → QA) dengan model asli berantai, cek sintaks otomatis, dan QA yang bisa menyatakan GAGAL. |
 | **Eval, Arena, Delegate, Cron** | Eval Bench & A/B Arena dengan latensi nyata, `/delegate` menjalankan sampai 6 sub-agen paralel, Cron terjadwal (format cron 5 kolom) yang benar-benar berjalan dan menulis hasilnya ke thread sendiri. |
@@ -132,7 +134,11 @@ setelah agen selesai, bukan dari klaim agen.
   Python yang mungkin terpasang di komputer). Bila core tidak bisa berjalan, studio otomatis memakai mesin
   cadangan JavaScript dan memberi tahu sekali.
 - **Paritas teruji:** parser, guard, dan system prompt core identik dengan versi JavaScript pada 70.000+ kasus
-  (`tests/core-parity.js`), plus 165 unit test Python (`core/tests`).
+  (`tests/core-parity.js`), plus 175 unit test Python (`core/tests`).
+- **Bagian Rust siap pakai:** pencarian file dan isi (`pz_find`, `pz_grep`) memakai ripgrep, dan JSX/TSX di panel
+  Artifact dikompilasi oxc. Keduanya ikut di installer.
+- **Percakapan dan setelan** tersimpan di `%APPDATA%\PILUZERO\studio-state.json` (ditulis atomik, dengan cadangan),
+  tanpa batas ±5 juta karakter milik localStorage. Data lama dipindahkan otomatis saat pertama dibuka.
 
 ### CLI `piluzero` — agen yang sama di terminal
 
@@ -190,9 +196,10 @@ Perintah chat desktop: `/ls <folder>`, `/read <file>`, `/write <file> | <isi>`, 
 
 | Kelompok | Alat |
 | --- | --- |
-| File | lihat folder, baca file (bisa per rentang baris), cari file (glob, rekursif), cari isi teks (grep/regex), tulis file, edit presisi (blok SEARCH/REPLACE), hapus aman ke Recycle Bin |
+| File | lihat folder, baca file (bisa per rentang baris; PDF, Word, Excel, PowerPoint di aplikasi desktop), cari file (glob, rekursif), cari isi teks (grep/regex), tulis file, edit presisi (blok SEARCH/REPLACE), hapus aman ke Recycle Bin |
 | Sistem | perintah cmd / PowerShell (cwd, timeout), proses latar belakang (server dev, dsb.: mulai, lihat output, hentikan), buka aplikasi / file / URL |
 | Internet | web search (halaman hasil dibuka di jendela Chromium tersembunyi yang dikunci — mesin pencari memberi hasil acak ke klien HTTP biasa; hasil yang tidak berhubungan dengan kata kunci tidak pernah diteruskan ke agen), baca halaman web / API sebagai teks + daftar link |
+| Studio | `pz_studio`: Artifact, browser bawaan, Tasks, Cron, sub-agen, skill, memori, Vault |
 | Agen | rencana kerja (todo) dengan penjaga "rencana belum tuntas", memori jangka panjang lintas percakapan dengan penjaga "minta diingat = benar-benar disimpan" |
 
 Tampilan tetap rapi saat agen bekerja panjang: semua alat dalam satu balasan dikumpulkan di panel **Aktivitas agen** (satu baris per alat dengan status, rencana kerja di atasnya, bisa dibuka untuk melihat input/output lengkap). Setiap file yang ditulis, diedit, atau dihapus agen disimpan sebagai **checkpoint** — tombol **↶ Batalkan perubahan file** mengembalikan semuanya ke kondisi sebelum balasan itu. File baru yang dibuat perintah agen (`pz_cmd`) di folder kerjanya juga tercatat dan ikut dihapus saat dibatalkan; isi file lama yang diubah lewat perintah tidak bisa dikembalikan, karena itu agen diarahkan menulis isi file lewat `pz_write`/`pz_edit`. Jika tugas selesai saat Anda sedang di aplikasi lain, PILUSZERO mengirim **notifikasi Windows**.
@@ -219,7 +226,7 @@ Di dalam jendela, PILUSZERO menyesuaikan diri dengan ukuran dan panel yang terbu
 
 ### Tanpa emoji — ikon kustom
 
-Seluruh antarmuka memakai ikon SVG bergaris Archival (Lucide lokal + set ikon PILUSZERO di `renderer/desktop/icons.js`), tanpa emoji atau simbol piktograf. Agen diminta menjawab tanpa emoji, dan penjaga runtime membuang emoji yang tetap muncul (dari model, teks web, atau input) dari teks yang tampil. Blok kode, editor, dan kolom input tidak disentuh, jadi isi kode tetap utuh.
+Seluruh antarmuka memakai ikon SVG bergaris Archival (Lucide lokal + set ikon PILUSZERO di `renderer/desktop/ui/icons.js`), tanpa emoji atau simbol piktograf. Agen diminta menjawab tanpa emoji, dan penjaga runtime membuang emoji yang tetap muncul (dari model, teks web, atau input) dari teks yang tampil. Blok kode, editor, dan kolom input tidak disentuh, jadi isi kode tetap utuh.
 
 ## Instalasi
 
@@ -247,6 +254,7 @@ npm run prepare:assets   # salin vendor (lucide, qrcode, mermaid, font woff2) + 
 npm start                # jalankan aplikasi
 npm test                 # uji E2E Playwright terhadap tree dev (tambahkan -- --packaged untuk build)
 npm run test:core        # unit test core Python + uji paritas Python vs JavaScript
+npm run test:ui          # tes UI seperti manusia: mouse asli + piksel layar (menu model, Artifact, alat studio)
 npm run build:core       # rakit runtime Python terisolasi ke out/core-runtime (+ verifikasi)
 npm run dist             # build dist/PILUSZERO-Setup-<versi>.exe (termasuk build:core)
 ```
@@ -256,14 +264,16 @@ installer memakai runtime bawaan.
 
 | Skrip | Fungsi |
 |---|---|
-| `scripts/patch-renderer.js` | Membuat `renderer/index.html` dari file HTML web asli (CDN → lokal, webview, enkripsi kunci, tombol Update). |
+| `scripts/patch-renderer.js` · `scripts/renderer/` | Membuat `renderer/index.html` dari file HTML web asli; satu file patch per bagian (shell, browser, agen, menu model, Artifact, studio). |
+| `renderer/desktop/` | Kode jendela per fitur: `agent/`, `ai/`, `artifact/`, `chat/`, `files/`, `remote/`, `ui/`. |
 | `scripts/copy-vendor.js` | Menyalin aset offline dari `node_modules`. |
 | `scripts/render-assets.js` | Merender logo jam **P** asli menjadi `icon.png`, `icon.ico` (16–256 px) dan bitmap installer. |
 | `core/piluzero_core/` | Otak agen (Python): klien model, loop agen, protokol alat, JSON-RPC, CLI. |
 | `src/core-host.js` | Menjalankan core headless, meneruskan request / progres / permintaan alat, restart otomatis. |
-| `renderer/desktop/core-client.js` | Mengalihkan panggilan model & agen di jendela ke core; mesin JS sebagai cadangan. |
+| `renderer/desktop/agent/core-client.js` | Mengalihkan panggilan model & agen di jendela ke core; mesin JS sebagai cadangan. |
 | `scripts/build-core.js` | Merakit + memverifikasi runtime Python bawaan (`scripts/build_core_runtime.py`). |
 | `tests/core-parity.js` | Paritas parser/guard/system prompt Python vs JavaScript (70.000+ kasus). |
+| `tests/ui/` | Tes seperti manusia (`npm run test:ui`), termasuk `studio-ai.test.js` dengan model asli dan `before-after.js` untuk membandingkan dua build. |
 | `tests/run-e2e.js` | Verifikasi runtime seluruh fitur + nol error konsol (server model tiruan yang deterministik). |
 | `tests/real-ai-probe.js` | Cek di mesin nyata: deteksi server model, spesifikasi hardware, jawaban jujur tanpa model. |
 | `tests/real-9router.js` | Cek terhadap 9Router asli: chat, agen, tugas otonom, dikte suara (`--voice file.wav`). |

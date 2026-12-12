@@ -1,7 +1,7 @@
 /**
  * Copies every runtime dependency PILUSZERO used to pull from a CDN into
  * renderer/assets so the desktop build works 100% offline.
- *   - lucide.min.js, qrcode.min.js, mermaid.min.js  -> renderer/assets/vendor
+ *   - lucide, qrcode, mermaid, marked, DOMPurify, React, Tailwind -> renderer/assets/vendor
  *   - Instrument Serif / Jost / JetBrains Mono woff2 -> renderer/assets/fonts (+ fonts.css)
  */
 const fs = require('fs');
@@ -22,6 +22,29 @@ const copy = (from, to) => {
 copy('lucide/dist/umd/lucide.min.js', 'lucide.min.js');
 copy('qrcode-generator/qrcode.js', 'qrcode.min.js');
 copy('mermaid/dist/mermaid.min.js', 'mermaid.min.js');
+copy('marked/lib/marked.umd.js', 'marked.umd.js');
+copy('dompurify/dist/purify.min.js', 'purify.min.js');
+// PDF text (renderer/desktop/files/documents.js)
+copy('pdfjs-dist/legacy/build/pdf.min.mjs', 'pdf.min.mjs');
+copy('pdfjs-dist/legacy/build/pdf.worker.min.mjs', 'pdf.worker.min.mjs');
+// React for JSX / TSX artifacts (the development build: its error texts say what is wrong) and Tailwind's browser build.
+copy('react/umd/react.development.js', 'react.development.js');
+copy('react-dom/umd/react-dom.development.js', 'react-dom.development.js');
+copy('@tailwindcss/browser/dist/index.global.js', 'tailwind-browser.js');
+// React 18 has no ES module build: these modules hand out the global one (one React for the page and its packages).
+const shim = (file, global, names, extra) => {
+  const list = names.filter((n) => /^[A-Za-z][\w$]*$/.test(n) && n !== 'default');
+  fs.writeFileSync(path.join(vendorDir, file), `const M = window.${global};\nexport default M;\nexport const { ${list.join(', ')} } = M;\n${extra || ''}`);
+  console.log('[vendor]', file, list.length, 'export');
+};
+shim('react.mjs', 'React', Object.keys(require('react')));
+shim('react-dom.mjs', 'ReactDOM', [...new Set([...Object.keys(require('react-dom')), 'createRoot', 'hydrateRoot'])]);
+fs.writeFileSync(path.join(vendorDir, 'jsx-runtime.mjs'), `const R = window.React;
+export const Fragment = R.Fragment;
+export const jsx = (type, props, key) => { const { children, ...rest } = props || {}; if (key !== undefined) rest.key = key; return children === undefined ? R.createElement(type, rest) : Array.isArray(children) ? R.createElement(type, rest, ...children) : R.createElement(type, rest, children); };
+export const jsxs = jsx;
+export const jsxDEV = jsx;
+`);
 
 // Same families / weights the original Google Fonts link requested.
 const fontSheets = [

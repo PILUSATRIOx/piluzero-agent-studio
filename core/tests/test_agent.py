@@ -3,7 +3,7 @@ import time
 import unittest
 
 import _util  # noqa: F401  (import path)
-from piluzero_core.agent import (EMPTY_NUDGE, MEM_WARN, NO_TOOL, NUDGE_MARK, RESULT_MARK, RUN_NUDGE, RUN_WARN, WRITE_NUDGE, WRITE_WARN, Agent,
+from piluzero_core.agent import (EMPTY_NUDGE, MEM_WARN, NO_TOOL, NUDGE_MARK, RESULT_MARK, RUN_AGAIN, RUN_MAX, RUN_NUDGE, RUN_WARN, WRITE_AGAIN, WRITE_MAX, WRITE_NUDGE, WRITE_WARN, Agent,
                                  run_parallel)
 from piluzero_core.llm import LLMError
 from piluzero_core.net import Cancelled, CancelToken
@@ -181,6 +181,22 @@ class AgentTest(unittest.TestCase):
         self.assertIn('Agen baru menyebutkan rencananya — memintanya langsung mengerjakan…', ev['delta'])
         self.assertIn('[Agen baru menyebutkan rencananya tanpa mengerjakan — diminta langsung mengerjakan] Saya akan memeriksa', out['reasoning'])
 
+    def test_promise_with_any_verb_is_pushed_when_nothing_ran(self):
+        # The v1.2.0 check: 1 of 12 real runs ended after this single sentence, because "mereproduksi" was not a known verb.
+        said = ('Saya akan mereproduksi kegagalan, menelusuri kode sumber yang terkait, memperbaiki akar masalah tanpa mengubah '
+                '`test.js`, lalu menjalankan ulang pengujian sampai seluruh tes lulus.')
+        m = FakeModel(said, '<pz_cmd>node test.js</pz_cmd>', 'SEMUA TES PASS.')
+        host = Host()
+        a, _ = make(m, host)
+        out = a.run(ask(self.BUG_TASK))
+        self.assertEqual(out['content'], 'SEMUA TES PASS.')
+        self.assertEqual([b[0][0][0] for b in host.batches], ['cmd'])
+        for reply in ('Siap bro, saya akan menjawab dengan santai.', 'Oke, aku akan memanggilmu bro.', 'I will be happy to help.', 'Let me know if you need more.'):
+            m = FakeModel(reply)
+            a, _ = make(m)
+            self.assertEqual(a.run(ask('halo bro'))['content'], reply, reply)
+            self.assertEqual(len(m.calls), 1, reply)
+
     def test_intent_guard_mid_run(self):
         # After some work the model stops at "next I will…": asked again, it really runs the test.
         m = FakeModel('<pz_edit path="src\\ongkir.js">x</pz_edit>', 'Bug sudah kuubah. Selanjutnya saya akan menjalankan node test.js.',
@@ -191,6 +207,30 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(out['content'], 'SEMUA TES PASS.')
         self.assertEqual([b[0][0][0] for b in host.batches], ['edit', 'cmd'])
         self.assertEqual(len(m.calls), 4)
+
+    def test_waiting_for_a_result_is_not_an_answer(self):
+        # Seen in the v1.2.0 check: the page was opened, then "Menunggu hasil pencarian dari formulir." and the end.
+        m = FakeModel('<pz_studio action="browser_open" url="http://x"/>', 'Menunggu hasil pencarian dari formulir.',
+                      '<pz_studio action="browser_type" ref="1">kopi</pz_studio>', 'Kodenya 2DVU8F.')
+        host = Host()
+        a, _ = make(m, host)
+        out = a.run(ask('cari kopi robusta lewat formulirnya'))
+        self.assertEqual(out['content'], 'Kodenya 2DVU8F.')
+        self.assertEqual(len(m.calls), 4)
+
+    def test_a_needed_step_left_undone_is_not_an_answer(self):
+        # Seen in the v1.2.0 check: three searches, then this sentence, and "no tool needed" when asked about the file.
+        said = 'Saya perlu membaca halaman rilis resmi untuk memverifikasi versi terbaru sebelum menyimpan hasilnya.'
+        task = r'Cari di internet versi stabil terbaru Electron. Simpan ke C:\data\versi.txt dua baris.'
+        host = Host()
+        m = FakeModel('<pz_search>electron versi</pz_search>', said, NO_TOOL, NO_TOOL, '<pz_write path="versi.txt">VERSI=45.7.0</pz_write>', 'Tersimpan.')
+        a, _ = make(m, host)
+        self.assertEqual(a.run(ask(task))['content'], 'Tersimpan.')
+        self.assertEqual([b[0][0][0] for b in host.batches], ['search', 'write'])
+        # A model that never does it: the note tells the user, the sentence alone does not stand as the answer.
+        m = FakeModel('<pz_search>electron versi</pz_search>', said, *[NO_TOOL] * 8)
+        a, _ = make(m, Host())
+        self.assertEqual(a.run(ask(task))['content'], said + '\n\n' + WRITE_WARN)
 
     def test_intent_guard_accepts_no_tool(self):
         m = FakeModel('Oke, saya akan buatkan contohnya: `print(1)` mencetak angka 1.', NO_TOOL)
@@ -459,11 +499,11 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(out['content'], 'Sudah kutulis dalam bagian kecil.')
 
     def test_truncated_write_that_is_never_resent_is_checked(self):
-        # Only the cut-off tag, then a final answer: no file exists, so the file check asks once, then notes it.
-        m = FakeModel('<pz_write path="a.txt">isi panjang tanpa penutup', 'Saya pecah jadi kecil.', 'Saya pecah jadi kecil.')
+        # Only the cut-off tag, then a final answer: no file exists, so the file check asks, then notes it.
+        m = FakeModel('<pz_write path="a.txt">isi panjang tanpa penutup', *['Saya pecah jadi kecil.'] * (1 + WRITE_MAX))
         a, _ = make(m)
         out = a.run(ask('tulis file a.txt'))
-        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(len(m.calls), 3) # no claim of a file: asked once
         self.assertEqual(m.calls[2]['msgs'][-1]['content'], NUDGE_MARK + WRITE_NUDGE)
         self.assertEqual(out['content'], 'Saya pecah jadi kecil.\n\n' + WRITE_WARN)
 
@@ -749,11 +789,23 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(out['content'], 'ringkasan.txt ditulis dan dibaca ulang: rata-rata = 84.33.')
 
     def test_write_claim_that_stays_gets_an_honest_note(self):
-        m = FakeModel('<pz_read path="data.csv"/>', 'Ringkasan telah dibuat.', 'Sudah, ringkasan.txt sudah dibuat kok.')
+        m = FakeModel('<pz_read path="data.csv"/>', 'Ringkasan telah dibuat.', *['Sudah, ringkasan.txt sudah dibuat kok.'] * WRITE_MAX)
         a, _ = make(m)
         out = a.run(ask(self.WRITE_TASK))
-        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(len(m.calls), 2 + WRITE_MAX)
         self.assertEqual(out['content'], 'Sudah, ringkasan.txt sudah dibuat kok.\n\n' + WRITE_WARN)
+
+    def test_two_weak_models_in_a_row_are_asked_again(self):
+        # Seen in the v1.2.0 release run: the combo answered with two weak members ("[x] Buat file", "sudah dibuat") and
+        # the task ended without a file. The third request reaches a model that works.
+        host = Host()
+        m = FakeModel('- [x] Buat index.html\n- [x] Buat game.js', 'Game sudah dibuat dengan file terpisah.', 'Game sudah siap dimainkan.',
+                      '<pz_write path="index.html"><h1>Game</h1></pz_write>', 'index.html ditulis.')
+        a, _ = make(m, host)
+        out = a.run(ask(r'buatkan game tebak angka 1-100 pakai HTML, CSS, dan JS terpisah di folder C:\tebak (index.html, gaya.css, game.js). pastikan benar benar jalan'))
+        self.assertEqual([b[0][0][0] for b in host.batches], ['write'])
+        self.assertEqual(out['content'], 'index.html ditulis.')
+        self.assertTrue(any(c['msgs'][-1]['content'] == NUDGE_MARK + WRITE_NUDGE + WRITE_AGAIN for c in m.calls))
 
     def test_write_claim_confirmed_with_no_tool_keeps_the_answer(self):
         # The file existed before this task: PZ_NO_TOOL keeps the answer as it was, without a note.
@@ -850,7 +902,10 @@ class AgentTest(unittest.TestCase):
                      'File ringkasan.txt akan dibuat setelah kamu setuju.', 'No file was created.', "I couldn't save the file.", 'The file wasn’t created.',
                      NO_TOOL, ''):
             self.assertFalse(claims_write(text), text)
-        for text in (self.WRITE_TASK, 'buat file index.html berisi game snake', 'save it to out.txt', 'ubah file config.json',
+        for text in (r'buatkan game tebak angka 1-100 pakai HTML, CSS, dan JS terpisah di folder C:\tebak (index.html, gaya.css, game.js). pastikan benar benar jalan',
+                     r'bikin website portofolio lengkap dengan animasi, galeri foto, dan formulir kontak yang rapi di folder D:\web',
+                     r'Buat game ular. Taruh di folder C:\game ya', r'create a landing page with a hero, pricing table and footer in the folder D:\site',
+                     self.WRITE_TASK, 'buat file index.html berisi game snake', 'save it to out.txt', 'ubah file config.json',
                      'Jangan ubah test.js, lalu tulis hasilnya ke file out.txt.', 'bagaimana kalau kamu buat file todo.md?', 'can you create a file notes.md',
                      # v1.1.4 release run: a long drive path puts the file name more than 40 characters after the verb
                      r'Cari di internet versi stabil terbaru dari Electron. Simpan ke C:\Data\Proyek\arsip-panjang\piluzero-real-auto\riset\electron-versi.txt dua baris.',
@@ -859,6 +914,7 @@ class AgentTest(unittest.TestCase):
         for text in ('buat ringkasan dari file data.csv', 'simpan ke memori bahwa aku suka kopi', 'apa isi file a.txt?', 'buat game\n\n[File: sketsa.png]\nisi',
                      self.BUG_TASK, "don't edit main.js", 'Tolong jangan pernah ubah file config.json', 'cara buat file .env di Node?',
                      'gimana caranya bikin file .env', 'How do I create a file in Python?', 'do not modify package.json', 'tidak usah simpan file log.txt',
+                     'buat puisi tentang folder', 'buatkan rencana belajar tiga bulan untuk jadi programmer', r'jangan taruh di folder C:\x',
                      r'buat ringkasan dari C:\data\laporan-bulanan-lengkap\penjualan.csv', r'jangan ubah C:\proyek\src\main.js'):
             self.assertFalse(asks_write(text), text)
 
@@ -882,10 +938,11 @@ class AgentTest(unittest.TestCase):
         self.assertIn('[Jawaban tanpa perintah yang diminta (tidak ada pz_cmd) — diminta menjalankan sungguhan] game.js created.', out['reasoning'])
 
     def test_requested_command_that_never_runs_gets_an_honest_note(self):
-        m = FakeModel(self.WRITE_GAME, self.FAKE_CHECK, 'node --check passed, all good.')
+        m = FakeModel(self.WRITE_GAME, self.FAKE_CHECK, *['node --check passed, all good.'] * RUN_MAX)
         a, _ = make(m)
         out = a.run(ask(self.RUN_TASK))
-        self.assertEqual(len(m.calls), 3)
+        self.assertEqual(len(m.calls), 2 + RUN_MAX)
+        self.assertEqual(m.calls[3]['msgs'][-1]['content'], NUDGE_MARK + RUN_NUDGE + RUN_AGAIN)
         self.assertEqual(out['content'], 'node --check passed, all good.\n\n' + RUN_WARN)
 
     def test_requested_command_answered_with_no_tool_keeps_the_answer(self):
@@ -941,11 +998,11 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(m.calls[3]['msgs'][-1]['content'], NUDGE_MARK + RUN_NUDGE)
         self.assertEqual([b[0][0][0] for b in host.batches], ['write', 'cmd'])
         self.assertEqual(out['content'], 'game.js written, node --check game.js: exit 0.')
-        # Still no file after the push: one honest note (the file's), no second push for the command.
-        m = FakeModel(self.FAKE_CHECK, 'All done, node --check passed.')
+        # Still no file after the pushes: one honest note (the file's), no second push for the command.
+        m = FakeModel(self.FAKE_CHECK, *['All done, node --check passed.'] * WRITE_MAX)
         a, _ = make(m)
         out = a.run(ask(self.RUN_TASK))
-        self.assertEqual(len(m.calls), 2)
+        self.assertEqual(len(m.calls), 1 + WRITE_MAX)
         self.assertEqual(out['content'], 'All done, node --check passed.\n\n' + WRITE_WARN)
 
     def test_cut_off_command_does_not_count_as_run(self):

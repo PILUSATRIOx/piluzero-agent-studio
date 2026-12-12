@@ -68,7 +68,7 @@
   const TAG = {
     pc_run_command: 'CMD', pc_list_folder: 'LS', pc_read_file: 'READ', pc_write_file: 'WRITE', pc_edit_file: 'EDIT',
     pc_find_files: 'FIND', pc_search_text: 'GREP', pc_trash: 'TRASH', pc_process: 'PROC', pc_launch: 'OPEN',
-    web_search: 'SEARCH', web_fetch: 'FETCH', agent_plan: 'PLAN', agent_memory: 'MEMORI', auto_context_skill: 'SKILL'
+    web_search: 'SEARCH', web_fetch: 'FETCH', agent_plan: 'PLAN', agent_memory: 'MEMORI', auto_context_skill: 'SKILL', studio_action: 'STUDIO', slash_error: 'ERROR'
   };
   const cut = (s, n) => { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
@@ -91,6 +91,7 @@
       case 'web_fetch': return `${o.title ? o.title + ' — ' : ''}${o.url || i.url || ''}`;
       case 'agent_plan': return `rencana ${o.selesai || ''}`;
       case 'agent_memory': return i.note || '';
+      case 'studio_action': return [String(i.action || '').replace(/_/g, ' '), i.url || i.path || i.name || i.query || i.target || '', o.hasil || o.title || ''].filter(Boolean).join(' · ');
       case 'auto_context_skill': return Array.isArray(o.selected_skills) ? o.selected_skills.join(', ') : 'konteks skill';
       default: return JSON.stringify(o);
     }

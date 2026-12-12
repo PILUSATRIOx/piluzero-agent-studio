@@ -1,5 +1,5 @@
 """The CLI's own tools: files, commands, processes, apps, web and memory — the same behaviour and the
-same result texts as the desktop bridge (src/bridge.js + renderer/desktop/agent-tools.js), so the
+same result texts as the desktop bridge (src/bridge.js + renderer/desktop/agent/tools.js), so the
 agent works identically in the terminal and in the studio.
 
 Every action that changes the computer goes through `confirm` (mode Tanya / Auto / Turbo) and is
@@ -16,9 +16,8 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timezone
 
-from . import store, web, winapi
+from . import search, store, web, winapi
 from .jsutil import js_len, js_number, js_or_num, js_round, js_slice, js_to_fixed, js_trim, utf8_bytes
 from .protocol import CARD, error_result, is_true, parse_edit_blocks, trim_body
 
@@ -27,7 +26,6 @@ MAX_LIST_ENTRIES = 1000
 MAX_LIST_FOR_MODEL = 400
 MAX_READ_FOR_MODEL = 40000
 MAX_FETCH_FOR_MODEL = 24000
-SKIP_DIRS = {'node_modules', '.git', '$Recycle.Bin', 'System Volume Information', 'AppData', '__pycache__', '.venv', 'venv', '.next', '.cache'}
 IS_WIN = sys.platform == 'win32'
 NO_WINDOW = 0x08000000 if IS_WIN else 0
 _INT_RE = re.compile('^[\\s]*([+-]?[0-9]+)')
@@ -52,10 +50,6 @@ def parse_int(v):
     return int(m.group(1)) if m else None
 
 
-def iso(ts: float) -> str:
-    return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
-
-
 def _u(v) -> str:
     """A value inside a JS template literal."""
     return 'undefined' if v is None else str(v)
@@ -68,66 +62,16 @@ def node_error(e: OSError, syscall: str, path: str) -> OSError:
     return OSError(f"{names.get(e.errno, (e.strerror or str(e)))}, {syscall} '{path}'")
 
 
-def glob_to_re(glob) -> re.Pattern:
-    g = str(glob or '*').replace('\\', '/')
-    out = ''
-    i = 0
-    while i < len(g):
-        ch = g[i]
-        if ch == '*':
-            if i + 1 < len(g) and g[i + 1] == '*':
-                out += '.*'
-                i += 1
-                if i + 1 < len(g) and g[i + 1] == '/':
-                    i += 1
-            else:
-                out += '[^/]*'
-        elif ch == '?':
-            out += '[^/]'
-        elif ch == '{' and g.find('}', i) > i:
-            j = g.find('}', i)
-            out += '(' + '|'.join(re.escape(x) for x in g[i + 1:j].split(',')) + ')'
-            i = j
-        else:
-            out += re.escape(ch)
-        i += 1
-    return re.compile(out + '\\Z', re.I | re.S)
-
-
-def _is_link(entry) -> bool:
-    try:
-        return entry.is_symlink() or bool(getattr(entry, 'is_junction', lambda: False)())
-    except OSError:
-        return False
-
-
-def walk_tree(root: str, visit, max_entries: int = 60000, max_ms: int = 12000) -> dict:
-    """Breadth-first walk with hard limits; visit(full, entry, rel) returns True to stop."""
-    started = time.monotonic()
-    seen = 0
-    queue = [root]
-    while queue:
-        if (time.monotonic() - started) * 1000 > max_ms or seen > max_entries:
-            return {'truncated': True, 'seen': seen}
-        d = queue.pop(0)
-        try:
-            with os.scandir(d) as it:
-                ents = list(it)
-        except OSError:
-            continue
-        for e in ents:
-            seen += 1
-            full = os.path.join(d, e.name)
-            rel = os.path.relpath(full, root).replace('\\', '/')
-            try:
-                is_dir = e.is_dir(follow_symlinks=False)
-            except OSError:
-                is_dir = False
-            if is_dir and not _is_link(e) and e.name not in SKIP_DIRS:
-                queue.append(full)
-            if visit(full, e, rel):
-                return {'truncated': True, 'seen': seen, 'stopped': True}
-    return {'truncated': False, 'seen': seen}
+def grep_scope(r: dict) -> str:
+    """How much of the folder was really searched (the same words as grepScope in agent/tools.js)."""
+    s = '' if r['filesSearched'] is None else f" dari {r['filesSearched']} file"
+    if r['timedOut']:
+        s += ' (waktu habis sebelum semua file terbaca; persempit folder atau pakai glob)'
+    elif r['truncated']:
+        s += ' (dibatasi)'
+    if r['skipped']:
+        s += f" · tidak ikut dicari: {', '.join(r['skipped'])} (file cloud; sebut path-nya bila perlu)"
+    return s
 
 
 def _sort_key(name: str):
@@ -187,7 +131,7 @@ class LocalTools:
             size, modified = 0, None
             try:
                 st = os.stat(full)
-                size, modified = st.st_size, iso(st.st_mtime)
+                size, modified = st.st_size, search.iso(st.st_mtime)
             except OSError:
                 pass
             try:
@@ -211,7 +155,10 @@ class LocalTools:
             raise OSError(f'File terlalu besar ({js_to_fixed(st.st_size / 1048576, 1)} MB, maks 10 MB).')
         try:
             with open(target, 'rb') as f:
-                return f.read().decode('utf-8', 'replace')
+                data = f.read()
+            if b'\0' in data[:8000] and data[:2] not in (b'\xff\xfe', b'\xfe\xff'):
+                raise OSError(f'{target} adalah file biner, bukan teks.')
+            return data.decode('utf-16' if data[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8', 'replace')
         except OSError as e:
             raise node_error(e, 'open', target) from None
 
@@ -279,76 +226,20 @@ class LocalTools:
     def find(self, root, pattern, limit=None):
         self._need('fileSystem', 'Akses File & Folder')
         base = self.resolve(root)
-        pat = js_trim(str(pattern or '*')) or '*'
-        rx = glob_to_re(pat)
-        by_name = not re.search('[\\\\/]', pat)
-        lim = min(js_or_num(limit, 200), 1000)
-        matches = []
-
-        def visit(full, e, rel):
-            if rx.match(e.name if by_name else rel):
-                size, modified = 0, None
-                try:
-                    is_dir = e.is_dir(follow_symlinks=False)
-                except OSError:
-                    is_dir = False
-                if not is_dir:
-                    try:
-                        st = os.stat(full)
-                        size, modified = st.st_size, iso(st.st_mtime)
-                    except OSError:
-                        pass
-                matches.append({'path': full, 'type': 'dir' if is_dir else 'file', 'size': size, 'modified': modified})
-            return len(matches) >= lim
-
-        w = walk_tree(base, visit)
-        return {'root': base, 'pattern': pat, 'matches': matches, 'truncated': w['truncated'], 'scanned': w['seen']}
+        try:
+            return {'root': base, **search.find_files(base, pattern, limit)}
+        except OSError as e:
+            raise (node_error(e, 'stat', base) if e.errno else e) from None
 
     def grep(self, root, query, glob=None, regex=False, case_sensitive=False, limit=None):
         self._need('fileSystem', 'Akses File & Folder')
-        q = str(query or '')
-        if not q:
-            raise OSError('Kata kunci pencarian kosong.')
-        try:
-            rx = re.compile(q if regex else re.escape(q), 0 if case_sensitive else re.I)
-        except re.error as e:
-            raise OSError('Regex tidak valid: ' + str(e)) from None
         base = self.resolve(root)
         try:
-            os.stat(base)
+            if str(query or ''):
+                os.stat(base)
+            return {'root': base, **search.grep_files(base, query, glob, regex, case_sensitive, limit)}
         except OSError as e:
-            raise node_error(e, 'stat', base) from None
-        glob_rx = glob_to_re(glob) if glob else None
-        lim = min(js_or_num(limit, 120), 1000)
-        matches = []
-        searched = [0]
-
-        def scan(full, name):
-            if glob_rx and not glob_rx.match(name):
-                return False
-            try:
-                if os.path.getsize(full) > 2 * 1024 * 1024:
-                    return False
-                with open(full, 'rb') as f:
-                    text = f.read().decode('utf-8', 'replace')
-            except OSError:
-                return False
-            if '\u0000' in text[:8000]:
-                return False
-            searched[0] += 1
-            for i, line in enumerate(re.split('\\r?\\n', text)):
-                if rx.search(line):
-                    matches.append({'path': full, 'line': i + 1, 'text': js_slice(js_trim(line), 0, 240)})
-                    if len(matches) >= lim:
-                        return True
-            return False
-
-        w = {'truncated': False, 'seen': 1}
-        if os.path.isfile(base):
-            scan(base, os.path.basename(base))
-        else:
-            w = walk_tree(base, lambda full, e, rel: scan(full, e.name) if e.is_file() else False)
-        return {'root': base, 'query': q, 'matches': matches, 'filesSearched': searched[0], 'truncated': w['truncated'] or len(matches) >= lim}
+            raise (node_error(e, 'stat', base) if e.errno else e) from None
 
     def trash(self, p):
         self._need('fileSystem', 'Akses File & Folder')
@@ -590,7 +481,7 @@ class LocalTools:
                 lines = [f"{x['path']}:{x['line']}: {x['text']}" for x in r['matches']]
                 return {'card': {'tool': CARD['grep'], 'input': {'path': r['root'], 'query': r['query'], 'glob': a.get('glob') or ''},
                                  'output': {'ok': True, 'matches': len(r['matches']), 'filesSearched': r['filesSearched'], 'truncated': r['truncated'], 'preview': lines[:10]}},
-                        'model': f"pz_grep \"{r['query']}\" di {r['root']} -> {len(r['matches'])} baris cocok dari {r['filesSearched']} file{' (dibatasi)' if r['truncated'] else ''}\n" + ('\n'.join(lines) or '(tidak ditemukan)')}
+                        'model': f"pz_grep \"{r['query']}\" di {r['root']} -> {len(r['matches'])} baris cocok{grep_scope(r)}\n" + ('\n'.join(lines) or '(tidak ditemukan)')}
             if k == 'write':
                 self._need_fs()
                 res = self.write_file(a.get('path'), trim_body(c['body']), confirm=True)
@@ -672,6 +563,8 @@ class LocalTools:
                 res = store.mem_add(note)
                 return {'card': {'tool': CARD['remember'], 'input': {'note': note}, 'output': res},
                         'model': f"pz_remember -> {'sudah ada di memori' if res.get('duplicate') else 'tersimpan'} ({res['notes']} catatan di {res['path']})"}
+            if k == 'studio':
+                raise OSError('pz_studio hanya ada di aplikasi desktop PILUSZERO, bukan di CLI. Pakai alat lain dari daftar.')
         except Exception as e:  # every tool error goes back to the model as text
             return error_result(c, str(e) or type(e).__name__)
         return {'card': {'tool': 'pc_' + c['kind'], 'output': {'ok': False, 'error': 'Alat tidak dikenal'}}, 'model': f"pz_{c['kind']} -> alat tidak dikenal"}

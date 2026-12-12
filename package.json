@@ -1,7 +1,7 @@
 {
   "name": "piluzero-agent-studio",
   "productName": "PILUZERO",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "description": "PILUSZERO — Sang Penjaga Agent Studio (Powered by Pilusatrio)",
   "main": "main.js",
   "author": "Pilusatrio",
@@ -21,23 +21,33 @@
     "dist": "npm run prepare:assets && npm run build:core && node node_modules/electron-builder/cli.js --win --x64 --publish never",
     "release": "npm run prepare:assets && npm run build:core && node node_modules/electron-builder/cli.js --win --x64 --publish always",
     "test": "node tests/run-e2e.js",
+    "test:ui": "node tests/ui/all.js",
     "build:core": "node scripts/build-core.js",
-    "test:core": "python -m unittest discover -s core/tests && node tests/core-parity.js"
+    "test:core": "node tests/python.js -m unittest discover -s core/tests && node tests/core-parity.js"
   },
   "dependencies": {
     "electron-log": "^5.4.4",
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "oxc-transform": "0.162.0"
   },
   "devDependencies": {
     "@fontsource/instrument-serif": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/jost": "^5.3.0",
+    "@tailwindcss/browser": "4.3.5",
+    "@vscode/ripgrep": "1.18.0",
+    "acorn": "8.19.2",
+    "dompurify": "3.5.1",
     "electron": "^39.8.10",
     "electron-builder": "^26.18.0",
     "lucide": "^0.460.0",
+    "marked": "18.4.1",
     "mermaid": "^10.9.1",
+    "pdfjs-dist": "6.5.438",
     "playwright-core": "^1.65.2",
     "qrcode-generator": "^1.4.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
     "tailwindcss": "^3.4.17"
   },
   "allowScripts": {
@@ -67,6 +77,10 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "node_modules/@vscode/ripgrep-win32-x64/bin/rg.exe",
+        "to": "bin/rg.exe"
       }
     ],
     "win": {

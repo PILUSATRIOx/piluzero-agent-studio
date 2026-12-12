@@ -25,6 +25,10 @@ def run(case):
         return protocol.trim_body(a[0])
     if fn == 'isTrue':
         return protocol.is_true(a[0])
+    if fn == 'notWritten':
+        return bool(agent.NOT_WRITTEN_RE.search(a[0]))
+    if fn == 'plainBody':
+        return protocol.plain_body(a[0], a[1], a[2])
     if fn == 'decodeEntities':
         return protocol.decode_entities(a[0])
     if fn == 'computer':
@@ -36,7 +40,7 @@ def run(case):
     if fn == 'claim':
         return agent.claims_success(a[0])
     if fn == 'intent':
-        return agent.announces_intent(a[0])
+        return agent.announces_intent(*a)
     if fn == 'writeClaim':
         return agent.claims_write(a[0])
     if fn == 'askWrite':
@@ -63,7 +67,7 @@ def run(case):
                 'LEAK_NUDGE': agent.LEAK_NUDGE, 'LEAK_SHOWN': agent.LEAK_SHOWN,
                 'CLAIM_NUDGE': agent.claim_nudge(a[0] if a else []), 'EMPTY_NUDGE': agent.EMPTY_NUDGE,
                 'REASONING_ONLY': agent.REASONING_ONLY, 'INTENT_NUDGE': agent.INTENT_NUDGE, 'INTENT_MAX': agent.INTENT_MAX,
-                'WRITE_NUDGE': agent.WRITE_NUDGE, 'WRITE_WARN': agent.WRITE_WARN, 'RUN_NUDGE': agent.RUN_NUDGE, 'RUN_WARN': agent.RUN_WARN, 'MEM_WARN': agent.MEM_WARN}
+                'WRITE_NUDGE': agent.WRITE_NUDGE, 'WRITE_WARN': agent.WRITE_WARN, 'RUN_NUDGE': agent.RUN_NUDGE, 'AGAIN': [agent.WRITE_MAX, agent.WRITE_AGAIN, agent.RUN_MAX, agent.RUN_AGAIN], 'RUN_WARN': agent.RUN_WARN, 'MEM_WARN': agent.MEM_WARN}
     if fn == 'transient':
         return agent.TRANSIENT_RE.search(a[0]) is not None
     if fn == 'thinkBlocks':

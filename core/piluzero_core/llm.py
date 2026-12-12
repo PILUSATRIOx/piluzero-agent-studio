@@ -33,6 +33,7 @@ from .protocol import parse_think_blocks
 
 FALLBACK_STATUSES = (404, 429, 500, 502, 503, 504)
 NO_RESPONSE_MS = 90000
+STREAM_IDLE_S = 120.0  # an answer that has begun and then stays silent this long is dead (it used to block for 10 minutes)
 _SAMPLING_RE = re.compile('temperature|top_p|max_tokens|unsupported|not supported', re.I)
 _MAXTOK_RE = re.compile('max_tokens', re.I)
 _IMAGE_RE = re.compile('image|vision|multimodal|image_url|content[^\n\r  ]*(type|array)|too large|payload', re.I)
@@ -129,6 +130,20 @@ def _content_text(c) -> str:
     return c if isinstance(c, str) else js_string(c)
 
 
+class _LossyStream(Exception):
+    """Cloudflare Workers AI streams pieces that look like a number as JSON numbers and loses the zeros: "127.0.0.1"
+    arrives as "127..1", "0.00" as nothing, so addresses, prices and code are silently broken. Its complete
+    (not streamed) answers are right.
+
+    The request is sent again, streamed: a combo that rotates answers with another member, and only a streamed answer
+    shows early that nothing is coming (without it, tasks stood still for up to ten minutes behind a slow member).
+    Cloudflare once more: without streaming, and with twice the usual time to answer."""
+
+
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def single_request(conn: dict, url: str, model, messages: list, on_delta=None, *, min_tokens=0, stream=None,
                    token: CancelToken | None = None, no_response_ms=None) -> dict:
     """One model, one answer (port of callSingleModelRequest).
@@ -175,6 +190,8 @@ def single_request(conn: dict, url: str, model, messages: list, on_delta=None, *
     if api_key:
         headers['Authorization'] = 'Bearer ' + api_key
     want_stream = (js_truthy(conn.get('streaming')) and on_delta is not None) if stream is None else bool(stream)
+    if '@cf/' in str(model or ''):
+        want_stream = False  # see _LossyStream
     body = {}
     if model is not None:
         body['model'] = model
@@ -213,9 +230,19 @@ def single_request(conn: dict, url: str, model, messages: list, on_delta=None, *
         if not res.ok:
             raise LLMError(f'HTTP {res.status}: {js_slice(res.text(), 0, 180) or res.reason}', res.status)
 
-        ctype = res.header('content-type').lower()
-        if want_stream and 'text/event-stream' in ctype:
-            return _read_stream(res, model, on_delta)
+        lossy = 0
+        while want_stream and 'text/event-stream' in res.header('content-type').lower():
+            try:
+                return _read_stream(res, model, on_delta)
+            except _LossyStream:  # a combo chose a Cloudflare model
+                res.close()
+                lossy += 1
+                if lossy > 1:
+                    body['stream'] = want_stream = False
+                    fuse = fuse * 2 if fuse else None
+                res = post()
+                if not res.ok:
+                    raise LLMError(f'HTTP {res.status}: {js_slice(res.text(), 0, 180) or res.reason}', res.status) from None
         raw = res.text()
     finally:
         res.close()
@@ -229,6 +256,7 @@ def _read_stream(res, model, on_delta) -> dict:
     content = ''
     reasoning = ''
     stream_err = None
+    limited = False
     for chunk in res.chunks():
         buf += dec.decode(chunk)
         lines = buf.split('\n')
@@ -248,6 +276,8 @@ def _read_stream(res, model, on_delta) -> dict:
                 if js_truthy(err) and not has_choices:
                     stream_err = err
                 delta = _delta_of(evt)
+                if '@cf/' in str(js_get(evt, 'model') or '') or (js_truthy(delta) and _is_number(js_get(delta, 'content'))):
+                    raise _LossyStream()
                 if js_truthy(delta):
                     rc = js_get(delta, 'reasoning_content')
                     if js_truthy(rc):
@@ -257,9 +287,12 @@ def _read_stream(res, model, on_delta) -> dict:
                     c = js_get(delta, 'content')
                     if js_truthy(c):
                         content = _append(content, c)
+                    if content and not limited:
+                        limited = True
+                        res.idle_limit(STREAM_IDLE_S)
                     if on_delta:
                         on_delta({'content': content, 'reasoning': reasoning})
-            except Cancelled:
+            except (Cancelled, _LossyStream):
                 raise
             except Exception:
                 pass
@@ -354,13 +387,15 @@ def chat(conn: dict, messages: list, on_delta=None, *, model=None, min_tokens=0,
         try:
             if i > 0 and on_fallback:
                 on_fallback(cand)
-            try:
-                return single_request(conn, url, cand, messages, on_delta, min_tokens=min_tokens, stream=stream, token=token,
-                                      no_response_ms=fuse)
-            except NoResponse:
-                if on_no_response:
-                    on_no_response(cand, int(fuse / 1000 + 0.5))
-                return single_request(conn, url, cand, messages, on_delta, min_tokens=min_tokens, stream=stream, token=token)
+            for wait in (fuse, fuse * 2, None):  # only the last attempt may take as long as it needs
+                try:
+                    return single_request(conn, url, cand, messages, on_delta, min_tokens=min_tokens, stream=stream, token=token,
+                                          no_response_ms=wait)
+                except NoResponse:
+                    if wait is None:
+                        raise
+                    if on_no_response:
+                        on_no_response(cand, int(wait / 1000 + 0.5))
         except Cancelled:
             raise
         except NetError as e:

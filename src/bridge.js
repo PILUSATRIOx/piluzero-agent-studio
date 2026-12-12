@@ -5,184 +5,22 @@
  * syncs from Params -> "Izin Akses Komputer" (fileSystem / externalBrowser / deviceControl)
  * and the Tanya / Auto / Turbo execution mode. The renderer cannot bypass it.
  */
-const { app, ipcMain, shell, dialog, safeStorage, net, BrowserWindow, session } = require('electron');
+const { app, ipcMain, shell, dialog, safeStorage } = require('electron');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const { spawn } = require('child_process');
 const { StringDecoder } = require('string_decoder');
+const { findFiles, grepFiles } = require('./files/search');
+const artifacts = require('./artifacts/host');
+const { inlineFiles } = require('./artifacts/compose');
+const { registerStateStore } = require('./state-store');
+const { decodeHtmlEntities, htmlToText, fetchText, searchWeb } = require('./web/pages');
 
 const MAX_READ_BYTES = 10 * 1024 * 1024;
+const MAX_DOC_BYTES = 60 * 1024 * 1024;
 const MAX_LIST_ENTRIES = 1000;
 const COMMAND_TIMEOUT_MS = 120000;
-const MAX_FETCH_BYTES = 3 * 1024 * 1024;
-const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
-// Folders a recursive search never descends into (huge / system / generated).
-const SKIP_DIRS = new Set(['node_modules', '.git', '$Recycle.Bin', 'System Volume Information', 'AppData', '__pycache__', '.venv', 'venv', '.next', '.cache']);
-
-// ---------------------------------------------------------------- helpers for agent tools
-function escRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-function globToRe(glob) {
-  const g = String(glob || '*').replace(/\\/g, '/');
-  let re = '';
-  for (let i = 0; i < g.length; i++) {
-    const ch = g[i];
-    if (ch === '*') {
-      if (g[i + 1] === '*') { re += '.*'; i++; if (g[i + 1] === '/') i++; } else re += '[^/]*';
-    } else if (ch === '?') re += '[^/]';
-    else if (ch === '{' && g.indexOf('}', i) > i) {
-      const j = g.indexOf('}', i);
-      re += '(' + g.slice(i + 1, j).split(',').map(escRe).join('|') + ')';
-      i = j;
-    } else re += escRe(ch);
-  }
-  return new RegExp('^' + re + '$', 'i');
-}
-// Breadth-first walk with hard limits; visit(full, dirent, rel) returns true to stop.
-async function walkTree(root, visit, limits) {
-  const started = Date.now();
-  const maxEntries = (limits && limits.maxEntries) || 60000;
-  const maxMs = (limits && limits.maxMs) || 12000;
-  let seen = 0;
-  const queue = [root];
-  while (queue.length) {
-    if (Date.now() - started > maxMs || seen > maxEntries) return { truncated: true, seen };
-    const dir = queue.shift();
-    let ents;
-    try { ents = await fsp.readdir(dir, { withFileTypes: true }); } catch (_) { continue; }
-    for (const e of ents) {
-      seen++;
-      const full = path.join(dir, e.name);
-      const rel = path.relative(root, full).replace(/\\/g, '/');
-      if (e.isDirectory() && !e.isSymbolicLink() && !SKIP_DIRS.has(e.name)) queue.push(full);
-      if (await visit(full, e, rel)) return { truncated: true, seen, stopped: true };
-    }
-  }
-  return { truncated: false, seen };
-}
-function decodeHtmlEntities(s) {
-  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', copy: '©', reg: '®', laquo: '«', raquo: '»', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', middot: '·', bull: '•' };
-  return String(s)
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch (_e) { return ''; } })
-    .replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(parseInt(d, 10)); } catch (_e) { return ''; } })
-    .replace(/&([a-z]+);/gi, (m, n) => (Object.prototype.hasOwnProperty.call(named, n.toLowerCase()) ? named[n.toLowerCase()] : m));
-}
-function htmlToText(html) {
-  let s = String(html)
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|head|template|iframe)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<h([1-6])\b[^>]*>/gi, (_, n) => '\n\n' + '#'.repeat(Number(n)) + ' ')
-    .replace(/<li\b[^>]*>/gi, '\n- ')
-    .replace(/<(br|hr)\b[^>]*>/gi, '\n')
-    .replace(/<\/(p|div|section|article|header|footer|main|aside|nav|ul|ol|table|tr|h[1-6]|blockquote|pre|li|dd|dt)\s*>/gi, '\n')
-    .replace(/<(td|th)\b[^>]*>/gi, ' | ')
-    .replace(/<[^>]+>/g, ' ');
-  s = decodeHtmlEntities(s);
-  return s.split('\n').map((l) => l.replace(/[ \t ​]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-}
-async function fetchText(url, timeoutMs) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs || 20000);
-  try {
-    const res = await net.fetch(url, {
-      headers: { 'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5', 'Accept-Language': 'id-ID,id;q=0.9,en;q=0.8' },
-      signal: ctrl.signal,
-      redirect: 'follow'
-    });
-    const buf = Buffer.from(await res.arrayBuffer());
-    return { res, body: buf.subarray(0, MAX_FETCH_BYTES).toString('utf8'), bytes: buf.length };
-  } catch (e) {
-    throw new Error(e && e.name === 'AbortError' ? `Timeout membuka ${url}` : `Gagal membuka ${url}: ${(e && e.message) || e}`);
-  } finally { clearTimeout(timer); }
-}
-function bingTarget(href) {
-  const h = decodeHtmlEntities(href);
-  try {
-    const u = new URL(h);
-    if (/bing\.com$/i.test(u.hostname) && u.pathname.startsWith('/ck/')) {
-      const enc = u.searchParams.get('u') || '';
-      if (enc.startsWith('a1')) return Buffer.from(enc.slice(2).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
-    }
-  } catch (_) {}
-  return h;
-}
-function parseSearchResults(html, base) {
-  const out = [];
-  const blocks = String(html).split(/class="b_algo"/).slice(1);
-  for (const b of blocks) {
-    const h = b.match(/<h2[^>]*>\s*<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
-    if (!h) continue;
-    const p = b.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i) || b.match(/class="b_caption"[^>]*>([\s\S]*?)<\/div>/i);
-    let url = bingTarget(h[1]);
-    try { url = new URL(url, base).toString(); } catch (_) {}
-    out.push({
-      title: decodeHtmlEntities(h[2].replace(/<[^>]+>/g, '')).trim(),
-      url,
-      snippet: p ? decodeHtmlEntities(p[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').replace(/(Baca selengkapnya|Read more)\s*$/i, '').trim() : ''
-    });
-  }
-  return out;
-}
-// A result list in which nothing mentions the query is not an answer (a search engine that throttles automated use
-// serves random pages): it never reaches the agent. When most results are unrelated, only the related ones are kept.
-function relevantResults(query, results) {
-  const words = [...new Set(String(query).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3))];
-  if (!words.length) return results;
-  const hit = results.filter((r) => { const t = `${r.title} ${r.snippet} ${r.url}`.toLowerCase(); return words.some((w) => t.includes(w)); });
-  if (!hit.length) return null;
-  return hit.length * 2 < results.length ? hit : results;
-}
-// Bing answers plain HTTP clients with random, unrelated results (measured 2026-12-06: 0–1 of 10 related to the
-// query, some of them spam), while a real Chromium page gets the real ones (10 of 10). The results page is therefore
-// loaded in a hidden, locked-down window: its own session, sandboxed, no Node / preload, muted, no popups,
-// permissions or downloads, destroyed right after. Only the page's HTML is read, with the same parser as before.
-// Searches run one at a time (the agent may send several in parallel). Do not add `count=10` to the URL: with it,
-// Bing gives random results even to a real browser window (measured: 0 of 10 related, without it 10 of 10).
-let searchSes = null;
-function searchSession() {
-  if (!searchSes) {
-    searchSes = session.fromPartition('persist:pz-search');
-    searchSes.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-    searchSes.setPermissionCheckHandler(() => false);
-    searchSes.on('will-download', (e) => e.preventDefault());
-    searchSes.setUserAgent(searchSes.getUserAgent().replace(/\sElectron\/\S+/, '').replace(/\sPILUZERO\/\S+/, ''));
-  }
-  return searchSes;
-}
-async function loadSearchPage(url, timeoutMs) {
-  const win = new BrowserWindow({
-    show: false, width: 960, height: 720, skipTaskbar: true, focusable: false,
-    webPreferences: { session: searchSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, spellcheck: false, backgroundThrottling: false }
-  });
-  const wc = win.webContents;
-  wc.setAudioMuted(true);
-  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  let status = 0;
-  wc.on('did-navigate', (_e, _url, code) => { status = code || status; });
-  let timer;
-  try {
-    const loading = wc.loadURL(url);
-    loading.catch(() => {}); // settled below or abandoned on timeout (the window is destroyed)
-    await Promise.race([loading, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Timeout membuka ${url}`)), timeoutMs); })])
-      .catch((e) => { throw new Error(/^Timeout/.test(e.message) ? e.message : `Gagal membuka ${url}: ${e.message}`); });
-    if (status >= 400) throw new Error(`Mesin pencari membalas HTTP ${status}.`);
-    // The results are rendered by the server; give a late script a moment if the list is not there yet.
-    for (let i = 0; i < 10; i++) {
-      if (await wc.executeJavaScript("document.querySelectorAll('.b_algo').length", true).catch(() => 0)) break;
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    return { url: wc.getURL() || url, html: await wc.executeJavaScript('document.documentElement.outerHTML', true) };
-  } finally {
-    clearTimeout(timer);
-    if (!win.isDestroyed()) win.destroy();
-  }
-}
-let searchChain = Promise.resolve();
-function searchPage(url) {
-  const run = searchChain.then(() => loadSearchPage(url, 25000));
-  searchChain = run.catch(() => {});
-  return run;
-}
 // ---------------------------------------------------------------- checkpoints (undo agent file changes)
 function checkpointRoot() { return path.join(app.getPath('userData'), 'checkpoints'); }
 let activeRun = null; // { id, dir, entries: [{ path, existed, backup, trashed }], seen: Set }
@@ -354,6 +192,8 @@ function registerBridge(getWindow) {
     try { event.returnValue = fn(...args); } catch (_) { event.returnValue = null; }
   });
 
+  registerStateStore({ ipcMain, dir: app.getPath('userData'), trusted, log: require('electron-log/main') });
+
   // In-app approval cards (Antigravity-style) — the native dialog is only a fallback when the
   // studio UI is not ready to show them.
   const pendingApprovals = new Map();
@@ -454,7 +294,19 @@ function registerBridge(getWindow) {
     const st = await fsp.stat(target);
     if (st.isDirectory()) throw new Error(`${target} adalah folder, bukan file.`);
     if (st.size > MAX_READ_BYTES) throw new Error(`File terlalu besar (${(st.size / 1048576).toFixed(1)} MB, maks 10 MB).`);
-    return fsp.readFile(target, 'utf8');
+    const data = await fsp.readFile(target);
+    const utf16 = data[0] === 0xff && data[1] === 0xfe;
+    if (!utf16 && data.subarray(0, 8000).includes(0)) throw new Error(`${target} adalah file biner, bukan teks.`);
+    return data.toString(utf16 ? 'utf16le' : 'utf8');
+  });
+  // PDF and Office files: the window turns them into text (renderer/desktop/files/documents.js).
+  handle('fs:readBytes', async (filePath) => {
+    requirePermission('fileSystem', 'Akses File & Folder');
+    const target = resolveUserPath(filePath);
+    const st = await fsp.stat(target);
+    if (st.isDirectory()) throw new Error(`${target} adalah folder, bukan file.`);
+    if (st.size > MAX_DOC_BYTES) throw new Error(`Dokumen terlalu besar (${(st.size / 1048576).toFixed(1)} MB, maks 60 MB).`);
+    return new Uint8Array(await fsp.readFile(target));
   });
 
   handle('fs:writeFile', async (filePath, content, opts) => {
@@ -504,62 +356,16 @@ function registerBridge(getWindow) {
     return { ok: true, path: target, replacements: count, bytesBefore: Buffer.byteLength(before), bytesAfter: Buffer.byteLength(next) };
   });
 
-  // Recursive file-name search (glob).
+  // Recursive search by name (glob) and by content (src/files/search.js: ripgrep).
   handle('fs:find', async (root, pattern, opts) => {
     requirePermission('fileSystem', 'Akses File & Folder');
     const base = resolveUserPath(root);
-    const pat = String(pattern || '*').trim() || '*';
-    const re = globToRe(pat);
-    const byName = !/[\\/]/.test(pat);
-    const limit = Math.min(Number(opts && opts.limit) || 200, 1000);
-    const matches = [];
-    const walk = await walkTree(base, async (full, e, rel) => {
-      if (re.test(byName ? e.name : rel)) {
-        let size = 0; let modified = null;
-        if (!e.isDirectory()) { try { const st = await fsp.stat(full); size = st.size; modified = st.mtime.toISOString(); } catch (_) {} }
-        matches.push({ path: full, type: e.isDirectory() ? 'dir' : 'file', size, modified });
-      }
-      return matches.length >= limit;
-    });
-    return { root: base, pattern: pat, matches, truncated: walk.truncated, scanned: walk.seen };
+    return { root: base, ...(await findFiles(base, pattern, opts)) };
   });
-
-  // Recursive content search (text or regex), skipping binaries and big files.
   handle('fs:grep', async (root, query, opts) => {
     requirePermission('fileSystem', 'Akses File & Folder');
-    const o = opts || {};
-    const q = String(query || '');
-    if (!q) throw new Error('Kata kunci pencarian kosong.');
-    let re;
-    try { re = o.regex ? new RegExp(q, o.caseSensitive ? '' : 'i') : new RegExp(escRe(q), o.caseSensitive ? '' : 'i'); } catch (e) { throw new Error('Regex tidak valid: ' + e.message); }
     const base = resolveUserPath(root);
-    const st = await fsp.stat(base);
-    const globRe = o.glob ? globToRe(o.glob) : null;
-    const limit = Math.min(Number(o.limit) || 120, 1000);
-    const matches = [];
-    let filesSearched = 0;
-    const scanFile = async (full, name) => {
-      if (globRe && !globRe.test(name)) return false;
-      let s;
-      try { s = await fsp.stat(full); } catch (_) { return false; }
-      if (s.size > 2 * 1024 * 1024) return false;
-      let text;
-      try { text = await fsp.readFile(full, 'utf8'); } catch (_) { return false; }
-      if (text.slice(0, 8000).includes('\u0000')) return false;
-      filesSearched++;
-      const lines = text.split(/\r?\n/);
-      for (let i = 0; i < lines.length; i++) {
-        if (re.test(lines[i])) {
-          matches.push({ path: full, line: i + 1, text: lines[i].trim().slice(0, 240) });
-          if (matches.length >= limit) return true;
-        }
-      }
-      return false;
-    };
-    let walk = { truncated: false, seen: 1 };
-    if (st.isFile()) await scanFile(base, path.basename(base));
-    else walk = await walkTree(base, async (full, e) => (e.isFile() ? scanFile(full, e.name) : false));
-    return { root: base, query: q, matches, filesSearched, truncated: walk.truncated || matches.length >= limit };
+    return { root: base, ...(await grepFiles(base, query, opts)) };
   });
 
   // Safe delete: move to the Recycle Bin (always confirmed outside Turbo).
@@ -575,6 +381,8 @@ function registerBridge(getWindow) {
     await shell.trashItem(target);
     return { ok: true, path: target, recycled: true };
   });
+
+  require('./web/ask').register({ ipcMain, trusted });
 
   // ---------------- Internet (agent): read pages + web search ----------------
   handle('net:fetch', async (url) => {
@@ -611,15 +419,16 @@ function registerBridge(getWindow) {
     requirePermission('externalBrowser', 'Browser & Internet');
     const q = String(query || '').trim();
     if (!q) throw new Error('Kata kunci pencarian kosong.');
-    const base = process.env.PILUZERO_SEARCH_URL || 'https://www.bing.com/search?setlang=id&q=';
-    const url = base + encodeURIComponent(q);
-    const page = await searchPage(url);
-    const found = parseSearchResults(page.html, page.url);
-    if (!found.length) throw new Error('Tidak ada hasil (mesin pencari mungkin memblokir sementara). Coba kata kunci lain atau pz_fetch langsung ke situs yang relevan.');
-    const related = relevantResults(q, found);
-    if (!related) throw new Error(`Tidak ada hasil yang cocok dengan "${q}" (mesin pencari sedang membatasi akses otomatis dan memberi hasil acak). Coba kata kunci lain atau pz_fetch langsung ke situs resmi yang relevan.`);
-    return { ok: true, query: q, engine: /bing\.com/i.test(url) ? 'bing' : 'custom', results: related.slice(0, 8) };
+    return searchWeb(q, process.env.PILUZERO_SEARCH_URL);
   });
+
+  // ---------------- Artifact panel ----------------
+  handle('artifact:publish', async (art, opts) => {
+    if (art && art.path) { requirePermission('fileSystem', 'Akses File & Folder'); art = { ...art, path: resolveUserPath(art.path) }; }
+    return artifacts.publish(art, opts);
+  });
+  handle('artifact:forget', (id) => artifacts.forget(id));
+  handle('artifact:inline', (art) => inlineFiles(art || {}));
 
   // ---------------- Agent runs: checkpoints + undo ----------------
   handle('agent:begin', async () => {
@@ -669,6 +478,16 @@ function registerBridge(getWindow) {
     await fsp.mkdir(path.dirname(file), { recursive: true });
     await fsp.writeFile(file, cur, 'utf8');
     return { ok: true, path: file, notes: cur.split('\n').filter((l) => l.startsWith('- ')).length };
+  });
+
+  handle('mem:remove', async (note) => {
+    const clean = String(note || '').replace(/\s+/g, ' ').trim();
+    const file = memoryFile();
+    const cur = await fsp.readFile(file, 'utf8');
+    const kept = cur.split('\n').filter((l) => !(l.startsWith('- ') && l.replace(/^- (?:\d{4}-\d{2}-\d{2} · )?/, '').trim() === clean));
+    if (kept.length === cur.split('\n').length) return { ok: false };
+    await fsp.writeFile(file, kept.join('\n'), 'utf8');
+    return { ok: true, path: file };
   });
 
   // ---------------- External browser ----------------

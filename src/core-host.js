@@ -100,7 +100,7 @@ class CoreHost {
         return await this._spawn(rt);
       } catch (e) {
         lastErr = e;
-        if (e.code !== 'ENOENT') break; // only "python not found" tries the next candidate
+        if (e.code !== 'ENOENT' && e.exitCode !== 9009) break; // only "python not found" tries the next candidate; 9009 = the Microsoft Store stub named python.exe
       }
     }
     throw lastErr || new Error('Runtime Python tidak ditemukan.');
@@ -166,7 +166,7 @@ class CoreHost {
         else this.log.error('[core] error: ' + e.message);
       });
       child.on('exit', (code, signal) => {
-        if (!settled) { fail(new Error(`core Python berhenti saat mulai (kode ${code}${signal ? ', ' + signal : ''})`)); return; }
+        if (!settled) { fail(Object.assign(new Error(`core Python berhenti saat mulai (kode ${code}${signal ? ', ' + signal : ''})`), { exitCode: code })); return; }
         if (child !== this.child) return;
         this.child = null;
         this.ready = false;

@@ -24,6 +24,7 @@
     edit: { label: 'Edit file', allow: 'Terapkan', icon: 'file-diff', always: 'Selalu izinkan edit file' },
     trash: { label: 'Pindahkan ke Recycle Bin', allow: 'Hapus', icon: 'trash-2', always: 'Selalu izinkan hapus', danger: true },
     launch: { label: 'Buka aplikasi / file', allow: 'Buka', icon: 'app-window', always: 'Selalu izinkan buka aplikasi' },
+    studio: { label: 'Aksi di studio', allow: 'Izinkan', icon: 'mouse-pointer-click', always: 'Selalu izinkan aksi ini' },
     other: { label: 'Aksi perangkat', allow: 'Izinkan', icon: 'shield', always: 'Selalu izinkan' }
   };
 
@@ -103,6 +104,7 @@
       term = `<span class="pz-ap-prompt">${window.pzIcon ? window.pzIcon('arrow-up-right') : ''} </span>${esc(r.target)}`;
     } else {
       term = esc(r.detail);
+      if (k === 'studio') info.push(`<span><b>${esc(r.title)}</b></span>`);
     }
     return `<div class="pz-ap-term" data-pz-ap-term>${term}</div>${info.length ? `<div class="pz-ap-info">${info.join('')}</div>` : ''}`;
   }
@@ -138,7 +140,7 @@
   function decide(decision) {
     if (!current) return;
     const r = current;
-    D.approvals.respond(r.id, decision);
+    if (r.resolve) { if (decision === 'always') trusted.set(r.title, r.mode); r.resolve(decision !== 'deny'); } else D.approvals.respond(r.id, decision);
     const meta = KIND[r.kind] || KIND.other;
     try {
       if (decision === 'always' && typeof showToast === 'function') showToast(`${meta.always} — berlaku sampai aplikasi ditutup atau mode diganti.`, 'success');
@@ -191,5 +193,12 @@
 
   const start = () => { injectStyle(); ensureDock(); D.approvals.onRequest(onRequest); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-  window.pzApproval = { pending: () => (current ? 1 : 0) + queue.length, decide };
+  // Actions of the studio itself (pz_studio): the same card, decided here. "Selalu" holds until the mode changes.
+  const trusted = new Map();
+  let localSeq = 0;
+  function ask(req) {
+    if (trusted.get(req.title) === req.mode) return Promise.resolve(true);
+    return new Promise((resolve) => onRequest({ id: 'studio-' + (++localSeq), ...req, resolve }));
+  }
+  window.pzApproval = { ask, pending: () => (current ? 1 : 0) + queue.length, decide };
 })();

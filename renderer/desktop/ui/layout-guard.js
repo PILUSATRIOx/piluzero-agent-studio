@@ -43,6 +43,10 @@
     header.pz-hdr-4 #toggle-pet-panel-btn, header.pz-hdr-4 #open-cmd-palette-btn, header.pz-hdr-4 #theme-toggle-btn { display: none !important; }
     header.pz-hdr-4 #active-model-label { max-width: 48px !important; }
     #view-chat > main { min-width: 0; }
+    /* lists above the message box: never taller than the room below the header (their own list scrolls) */
+    #tools-popover:not(.hidden), #slash-popover:not(.hidden) { display: flex; flex-direction: column; max-height: var(--pz-pop-room, 60vh); }
+    #tools-popover > *, #slash-popover > * { flex: 0 0 auto; }
+    #tools-popover > #tools-popover-list, #slash-popover > #slash-popover-list { flex: 0 1 auto; min-height: 0; }
 
     /* ---- sidebar: always fits the window height (short laptop screens, zoomed displays) ---- */
     #sidebar { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
@@ -146,10 +150,18 @@
     for (let level = 1; level <= 3 && short(); level++) main.classList.add('pz-cmp-' + level);
   }
 
+  function fitPopovers() {
+    const header = document.querySelector('header');
+    const pop = document.getElementById('tools-popover');
+    if (!header || !pop) return;
+    const box = pop.parentElement.getBoundingClientRect(); // both lists stand on the top edge of the message box
+    if (box.height) document.documentElement.style.setProperty('--pz-pop-room', Math.max(120, Math.floor(box.top - header.getBoundingClientRect().bottom - 18)) + 'px');
+  }
+
   let raf = 0;
   function schedule() {
     if (raf) return;
-    raf = requestAnimationFrame(() => { raf = 0; try { fitDrawers(); fitHeader(); fitSidebar(); fitComposer(); } catch (_) {} });
+    raf = requestAnimationFrame(() => { raf = 0; try { fitDrawers(); fitHeader(); fitSidebar(); fitComposer(); fitPopovers(); } catch (_) {} });
   }
 
   window.addEventListener('resize', schedule);
@@ -171,5 +183,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
   // Header labels change (model name, status text, language) — refit after those too.
   document.addEventListener('click', () => setTimeout(schedule, 60), true);
-  window.pzLayoutGuard = { fit: () => { fitDrawers(); fitHeader(); fitSidebar(); fitComposer(); }, headerOverlaps: () => headerOverlaps(document.querySelector('header')).map((p) => p.map((b) => b.id || b.textContent.trim().slice(0, 16))), MIN_CHAT };
+  window.pzLayoutGuard = { fit: () => { fitDrawers(); fitHeader(); fitSidebar(); fitComposer(); fitPopovers(); }, headerOverlaps: () => headerOverlaps(document.querySelector('header')).map((p) => p.map((b) => b.id || b.textContent.trim().slice(0, 16))), MIN_CHAT };
 })();

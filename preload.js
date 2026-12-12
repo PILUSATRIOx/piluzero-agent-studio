@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('piluzeroDesktop', {
   // File system (requires PILUZERO_PERMISSIONS.fileSystem)
   listDir: (dirPath) => ipcRenderer.invoke('fs:listDir', dirPath),
   readFile: (filePath) => ipcRenderer.invoke('fs:readFile', filePath),
+  readBytes: (filePath) => ipcRenderer.invoke('fs:readBytes', filePath),
   writeFile: (filePath, content, opts) => ipcRenderer.invoke('fs:writeFile', filePath, content, opts || null),
   editFile: (filePath, edits, opts) => ipcRenderer.invoke('fs:editFile', filePath, edits, opts || null),
   findFiles: (root, pattern, opts) => ipcRenderer.invoke('fs:find', root, pattern, opts || null),
@@ -33,6 +34,9 @@ contextBridge.exposeInMainWorld('piluzeroDesktop', {
   openExternal: (url) => ipcRenderer.invoke('os:openExternal', url),
   webFetch: (url) => ipcRenderer.invoke('net:fetch', url),
   webSearch: (query) => ipcRenderer.invoke('net:search', query),
+  // One model request outside Chromium's limit of 6 connections to one host (src/web/ask.js)
+  askModel: (id, url, headers, body) => ipcRenderer.invoke('net:ask', id, url, headers, body),
+  askModelCancel: (id) => ipcRenderer.send('net:askCancel', id),
 
   // Device control (requires PILUZERO_PERMISSIONS.deviceControl, honours Tanya / Auto / Turbo)
   runCommand: (cmd, cwd, opts) => ipcRenderer.invoke('os:runCommand', cmd, cwd, opts || null),
@@ -50,6 +54,13 @@ contextBridge.exposeInMainWorld('piluzeroDesktop', {
     respond: (id, decision) => ipcRenderer.send('approval:respond', id, decision)
   },
 
+  // Artifact panel: pages made by the AI, served from an origin of their own (src/artifacts/host.js)
+  artifacts: {
+    publish: (art, opts) => ipcRenderer.invoke('artifact:publish', art, opts || null),
+    forget: (id) => ipcRenderer.invoke('artifact:forget', id),
+    inline: (art) => ipcRenderer.invoke('artifact:inline', art)
+  },
+
   // Agent runs: file checkpoints + undo
   agentBegin: () => ipcRenderer.invoke('agent:begin'),
   agentEnd: (id) => ipcRenderer.invoke('agent:end', id),
@@ -58,6 +69,12 @@ contextBridge.exposeInMainWorld('piluzeroDesktop', {
   // Agent long-term memory
   memRead: () => ipcRenderer.invoke('mem:read'),
   memAdd: (note) => ipcRenderer.invoke('mem:add', note),
+  memRemove: (note) => ipcRenderer.invoke('mem:remove', note),
+
+  // The studio's saved state (src/state-store.js)
+  stateLoad: () => ipcRenderer.sendSync('state:load'),
+  stateSave: (text) => ipcRenderer.invoke('state:save', text),
+  stateSaveSync: (text) => ipcRenderer.sendSync('state:saveSync', text),
 
   // Real AI provider discovery (9Router / Ollama / LM Studio) + real hardware spec
   detectAI: (opts) => ipcRenderer.invoke('ai:detect', opts || null),

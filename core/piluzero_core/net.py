@@ -218,8 +218,9 @@ def describe_os_error(e: BaseException) -> str:
 
 
 class Response:
-    def __init__(self, conn, resp, token: CancelToken, read_timeout: float):
+    def __init__(self, conn, resp, token: CancelToken, read_timeout: float, sock=None):
         self._conn = conn
+        self._sock = sock
         self._resp = resp
         self._token = token
         self._read_timeout = read_timeout
@@ -227,6 +228,12 @@ class Response:
         self.status = resp.status
         self.reason = resp.reason or ''
         self.url = ''
+
+    def idle_limit(self, seconds: float) -> None:
+        """From now on, how long the server may stay silent between two pieces."""
+        self._read_timeout = seconds
+        if self._sock is not None:
+            self._sock.settimeout(seconds)
 
     @property
     def ok(self) -> bool:
@@ -359,6 +366,6 @@ def request(method: str, url: str, *, headers=None, body: bytes | None = None, t
             raise NoResponse(f'timeout: server belum mulai menjawab dalam {int(fuse + 0.5)} detik') from None
         raise NetError(f'Failed to fetch — {describe_os_error(e)} [{scheme}://{host}:{port}]') from None
     token.check()
-    r = Response(conn, resp, token, read_timeout)
+    r = Response(conn, resp, token, read_timeout, sock)
     r.url = url
     return r

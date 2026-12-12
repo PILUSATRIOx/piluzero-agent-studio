@@ -9,6 +9,11 @@
  *   2. a chat model that accepts audio input (input_audio, e.g. Gemini combos on 9Router).
  * If neither exists the user is told so — no made-up transcript.
  *
+ * A server may announce speech models it cannot run, or route a combo to a model that hangs (9Router does both): asking
+ * them one by one took 168 seconds. So a refused model is skipped for a day, the audio model that worked last time goes
+ * first, and while nobody answers the next one starts as well; the first real transcript wins. A text model that says
+ * "no audio was provided" is not a transcript (transcriptOf).
+ *
  * Used by the composer mic (#voice-input-btn) and the Voice Studio "Mulai Bicara" button.
  */
 (function () {
@@ -24,6 +29,7 @@
 
   let rec = null; // { stream, recorder, chunks, ctx, analyser, started, target, timer }
   let busy = false;
+  let running = null; // AbortController of the transcription in progress
 
   // ------------------------------------------------------------------ provider + models
   function provider() {
@@ -107,25 +113,49 @@
     try { const j = JSON.parse(t); msg = (j.error && (j.error.message || j.error)) || j.message || t; } catch (_) {}
     return `HTTP ${res.status}${msg ? ': ' + String(msg).slice(0, 160) : ''}`;
   }
-  const withTimeout = (ms) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return { signal: c.signal, done: () => clearTimeout(t) }; };
+  const refuse = async (res) => Object.assign(new Error(await readError(res)), { status: res.status });
 
-  async function viaWhisper(p, model, wav) {
+  async function viaWhisper(p, model, wav, signal) {
     const fd = new FormData();
     fd.append('file', wav, 'dikte.wav');
     fd.append('model', model);
     fd.append('response_format', 'json');
-    const to = withTimeout(120000);
-    try {
-      const res = await fetch(p.base + '/audio/transcriptions', { method: 'POST', headers: authHeaders(p), body: fd, signal: to.signal });
-      if (!res.ok) throw new Error(await readError(res));
-      const ct = res.headers.get('content-type') || '';
-      const text = /json/.test(ct) ? ((await res.json()).text || '') : await res.text();
-      return String(text).trim();
-    } finally { to.done(); }
+    const res = await fetch(p.base + '/audio/transcriptions', { method: 'POST', headers: authHeaders(p), body: fd, signal });
+    if (!res.ok) throw await refuse(res);
+    const ct = res.headers.get('content-type') || '';
+    const text = /json/.test(ct) ? ((await res.json()).text || '') : await res.text();
+    return String(text).trim();
   }
 
-  const NO_AUDIO_RE = /\[audio omitted|no audio support/i;
-  async function viaAudioChat(p, model, wav) {
+  const NO_AUDIO_RE = /\[audio omitted|no audio support|PZ_NO_AUDIO/i;
+  // "I can't transcribe the recording because no audio was provided." (a real combo member, with status 200)
+  const CANNOT_RE = /\b(?:can(?:'|’)?t|cannot|unable|not able|no|not provided|wasn(?:'|’)t|didn(?:'|’)t|don(?:'|’)t|tidak|belum|tak)\b/i;
+  const ABOUT_AUDIO_RE = /\b(?:audio|recording|transcri\w+|listen|hear|help with|assist|rekaman|transkrip\w*|mendengar\w*|membantu|memproses)\b/i;
+  function transcriptOf(text, seconds) {
+    const notHeard = () => Object.assign(new Error('model ini tidak menerima audio, rekaman tidak sampai ke model (' + text.slice(0, 120) + ')'), { noAudio: true });
+    if (NO_AUDIO_RE.test(text)) throw notHeard();
+    if (/PZ_NO_SPEECH/.test(text)) return '';
+    const m = /^[\s*_]*(?:TRANSKRIP|TRANSCRIPT(?:ION)?)[\s*_]*:[\s*_]*([\s\S]*)$/i.exec(text);
+    const said = (m ? m[1] : text).replace(/^["'“]+|["'”]+$/g, '').trim();
+    if ((!m || /^[([]/.test(said)) && CANNOT_RE.test(said) && ABOUT_AUDIO_RE.test(said)) throw notHeard();
+    if (said.length > seconds * 40 + 80) throw new Error('jawabannya bukan transkrip (' + said.slice(0, 80) + '…)'); // nobody speaks that fast
+    return said;
+  }
+  // Through the main process: ten models may be asked at once, and Chromium would let only six of them through.
+  let askId = 0;
+  async function ask(p, body, signal) {
+    const D = window.piluzeroDesktop;
+    const id = ++askId;
+    const stop = () => D.askModelCancel(id);
+    signal.addEventListener('abort', stop);
+    try {
+      const r = await D.askModel(id, p.chat, authHeaders(p), JSON.stringify(body));
+      if (r.aborted || signal.aborted) throw new DOMException('dibatalkan', 'AbortError');
+      if (r.error) throw new Error(r.error);
+      return new Response(r.text, { status: r.status });
+    } finally { signal.removeEventListener('abort', stop); }
+  }
+  async function viaAudioChat(p, model, wav, signal, seconds) {
     const data = await b64(wav);
     const body = {
       model,
@@ -134,25 +164,75 @@
       messages: [{
         role: 'user',
         content: [
-          { type: 'text', text: 'Tuliskan transkrip kata demi kata dari rekaman suara ini, dalam bahasa yang diucapkan. Keluarkan HANYA teks transkrip tanpa komentar, tanpa tanda kutip. Jika tidak ada ucapan yang jelas, balas persis: PZ_NO_SPEECH' },
+          { type: 'text', text: 'Tuliskan transkrip kata demi kata dari rekaman suara ini, dalam bahasa yang diucapkan. Format jawaban, satu baris: TRANSKRIP: <kata-kata yang terdengar>. Tanpa komentar. Bila kamu tidak menerima rekaman audio atau tidak bisa mendengarnya, balas persis: PZ_NO_AUDIO. Bila rekamannya ada tetapi tidak ada ucapan yang jelas, balas persis: PZ_NO_SPEECH' },
           { type: 'input_audio', input_audio: { data, format: 'wav' } }
         ]
       }]
     };
-    const to = withTimeout(120000);
-    try {
-      const res = await fetch(p.chat, { method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders(p) }, body: JSON.stringify(body), signal: to.signal });
-      if (!res.ok) throw new Error(await readError(res));
-      const j = await res.json();
-      const m = (j.choices && j.choices[0] && j.choices[0].message) || {};
-      const text = (typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.map((x) => x.text || '').join('') : '').trim();
-      // The server dropped the recording before it reached the model (seen in the v1.1.4 release run: 9Router's
-      // best-fast combo routed to a text-only model answered "PZ_NO_SPEECH[audio omitted: model has no audio
-      // support]"). That is not silence: the next model is tried, and the user is told the real reason.
-      if (NO_AUDIO_RE.test(text)) throw new Error('model ini tidak menerima audio, rekaman tidak sampai ke model (' + text.slice(0, 120) + ')');
-      if (/PZ_NO_SPEECH/.test(text)) return '';
-      return text.replace(/^["'“]+|["'”]+$/g, '').trim();
-    } finally { to.done(); }
+    const res = await ask(p, body, signal);
+    if (!res.ok) throw await refuse(res);
+    const j = await res.json();
+    const m = (j.choices && j.choices[0] && j.choices[0].message) || {};
+    const text = (typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.map((x) => x.text || '').join('') : '').trim();
+    // The server dropped the recording before it reached the model (seen in the v1.1.4 release run: 9Router's
+    // best-fast combo routed to a text-only model answered "PZ_NO_SPEECH[audio omitted: model has no audio
+    // support]"). That is not silence: the next model is tried, and the user is told the real reason.
+    return transcriptOf(text, seconds);
+  }
+
+  // ------------------------------------------------------------------ which model, in which order
+  const HEDGE_MS = [5000, 1500]; // how long one model may be silent before the second starts, then between the next ones
+  const MAX_STT = 4;
+  const MAX_AUDIO = 14;
+  const LIMIT_MS = 90000;
+  const REFUSED_MS = 24 * 3600 * 1000;
+  const HOUR_MS = 3600 * 1000;
+  const memory = (p) => { const all = state.voiceRoutes = state.voiceRoutes || {}; return (all[p.base] = all[p.base] || { good: '', refused: {} }); };
+  function routes(p) {
+    const mem = memory(p);
+    const open = (ids) => ids.filter((id) => !(Date.now() < (mem.refused[id] || 0)));
+    const stt = sttModels(p.id);
+    const audio = audioChatModels(p);
+    if (audio.includes(mem.good)) audio.unshift(...audio.splice(audio.indexOf(mem.good), 1));
+    const list = (s, a) => [...s.slice(0, MAX_STT).map((model) => ({ model, route: 'audio/transcriptions' })), ...a.slice(0, MAX_AUDIO).map((model) => ({ model, route: 'input_audio' }))];
+    const found = list(open(stt), open(audio));
+    return found.length ? found : list(stt, audio); // everything was refused before: ask again
+  }
+  // 9Router reports what the model behind it said inside a 503: "[provider/model] [404]: …".
+  const refusal = (e) => [400, 402, 404, 405, 415, 422, 501].includes(e.status) || /\]\s*\[(?:400|401|402|403|404)\]/.test(e.message);
+  /** Starts run(route) for the first route; the next one follows as soon as it fails, or beside it after HEDGE_MS. */
+  function firstTranscript(list, run, onRefused, outer) {
+    return new Promise((resolve, reject) => {
+      const errors = [];
+      const live = new Set();
+      let next = 0;
+      let waited = 0;
+      let timer = null;
+      let over = false;
+      const end = (fn, v) => { if (over) return; over = true; clearTimeout(timer); live.forEach((c) => c.abort()); fn(v); };
+      const start = () => {
+        clearTimeout(timer);
+        if (over || next >= list.length) return;
+        const r = list[next++];
+        const c = new AbortController();
+        live.add(c);
+        const limit = setTimeout(() => c.abort(), LIMIT_MS);
+        run(r, c.signal).then((text) => end(resolve, { ...r, text }), (e) => {
+          if (over) return;
+          errors.push(`${r.model}: ${e.name === 'AbortError' ? `tidak menjawab dalam ${LIMIT_MS / 1000} detik` : e.message}`);
+          if (refusal(e)) onRefused(r.model, REFUSED_MS);
+          else if (e.noAudio) onRefused(r.model, HOUR_MS); // a combo may reach another model next time
+        }).then(() => {
+          clearTimeout(limit);
+          live.delete(c);
+          if (next < list.length) start();
+          else if (!live.size) end(reject, Object.assign(new Error('Transkripsi gagal di server: ' + errors.join(' | ')), { code: 'server' }));
+        });
+        timer = setTimeout(() => { waited++; start(); }, HEDGE_MS[waited ? 1 : 0]);
+      };
+      outer.addEventListener('abort', () => end(reject, Object.assign(new Error('Dikte dibatalkan.'), { code: 'cancelled' })));
+      start();
+    });
   }
 
   /** Transcribe an audio Blob with the connected server. Returns { text, model, route, seconds }. */
@@ -162,21 +242,16 @@
     if (p.protocol === 'anthropic') throw Object.assign(new Error(`${p.name} tidak menyediakan transkripsi suara. Hubungkan 9Router / OpenAI-compatible yang punya model Whisper atau model audio.`), { code: 'no-model' });
     const a = await toWav(blob);
     if (a.seconds < 0.3 || a.peak < 0.01) throw Object.assign(new Error('Tidak ada suara yang terekam. Cek mikrofon yang dipilih di Windows (Settings > System > Sound > Input).'), { code: 'silent' });
-    const errors = [];
-    for (const model of sttModels(p.id).slice(0, 3)) {
-      try {
-        const text = await viaWhisper(p, model, a.wav);
-        return { text, model, route: 'audio/transcriptions', seconds: a.seconds };
-      } catch (e) { errors.push(`${model}: ${e.message}`); }
-    }
-    for (const model of audioChatModels(p).slice(0, 2)) {
-      try {
-        const text = await viaAudioChat(p, model, a.wav);
-        return { text, model, route: 'input_audio', seconds: a.seconds };
-      } catch (e) { errors.push(`${model}: ${e.message}`); }
-    }
-    if (!errors.length) throw Object.assign(new Error(`${p.name} tidak punya model transkripsi (Whisper) maupun model yang menerima audio. Tambahkan model Whisper di server itu atau pilih provider yang punya.`), { code: 'no-model' });
-    throw Object.assign(new Error('Transkripsi gagal di server: ' + errors.join(' | ')), { code: 'server' });
+    const list = routes(p);
+    if (!list.length) throw Object.assign(new Error(`${p.name} tidak punya model transkripsi (Whisper) maupun model yang menerima audio. Tambahkan model Whisper di server itu atau pilih provider yang punya.`), { code: 'no-model' });
+    const mem = memory(p);
+    running = new AbortController();
+    try {
+      const r = await firstTranscript(list, (x, signal) => (x.route === 'input_audio' ? viaAudioChat : viaWhisper)(p, x.model, a.wav, signal, a.seconds), (id, ms) => { mem.refused[id] = Date.now() + ms; }, running.signal);
+      if (r.route === 'input_audio') mem.good = r.model;
+      delete mem.refused[r.model];
+      return { ...r, seconds: a.seconds };
+    } finally { running = null; safeSave(state); }
   }
 
   // ------------------------------------------------------------------ recording
@@ -270,6 +345,12 @@
 
   function fail(target, e) {
     const msg = (e && e.message) || String(e);
+    if (e && e.code === 'cancelled') {
+      const st = document.getElementById('voice-status-text');
+      if (target === 'studio' && st) st.textContent = 'DIKTE DIBATALKAN';
+      toast(msg);
+      return;
+    }
     if (target === 'studio') {
       const st = document.getElementById('voice-status-text');
       const box = document.getElementById('voice-transcript-box');
@@ -281,7 +362,7 @@
   }
 
   async function toggle(target) {
-    if (busy) { toast('Masih mentranskripsi rekaman sebelumnya...'); return; }
+    if (busy) { if (running) running.abort(); return; } // a second click while it is being transcribed: cancel
     if (rec) { if (rec.target === target) await finish(); else cancel(); return; }
     if (!window.pzAI || !window.pzAI.httpReady()) { fail(target, Object.assign(new Error('Dikte suara butuh server AI yang terhubung (Whisper atau model audio, mis. di 9Router). Hubungkan dulu lewat bar setup.'), { code: 'not-connected' })); return; }
     try {
@@ -300,13 +381,14 @@
     if (btn) {
       const on = !!(rec && rec.target === 'composer');
       btn.classList.toggle('pz-rec-on', on);
+      btn.classList.toggle('pz-rec-busy', busy);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      btn.title = on ? 'Selesai merekam & transkripsi' : 'Dikte suara: rekam mikrofon lalu transkripsi dengan model Whisper / audio dari server yang terhubung';
+      btn.title = busy ? 'Sedang mentranskripsi… klik untuk membatalkan' : on ? 'Selesai merekam & transkripsi' : 'Dikte suara: rekam mikrofon lalu transkripsi dengan model Whisper / audio dari server yang terhubung';
     }
     const lbl = document.getElementById('voice-live-btn-label');
     const st = document.getElementById('voice-status-text');
     const studioOn = !!(rec && rec.target === 'studio');
-    if (lbl) lbl.textContent = studioOn ? 'Selesai Bicara' : (busy ? 'Memproses...' : 'Mulai Bicara');
+    if (lbl) lbl.textContent = studioOn ? 'Selesai Bicara' : (busy ? 'Batalkan' : 'Mulai Bicara');
     if (st && (studioOn || working)) st.textContent = working ? 'MENTRANSKRIPSI SUARA...' : 'MENDENGARKAN... KLIK SELESAI BICARA';
   }
 
@@ -351,9 +433,9 @@
   }
 
   const css = document.createElement('style');
-  css.textContent = '#voice-input-btn.pz-rec-on{background:var(--rust,#B04125)!important;color:#FAF5EC!important;border-color:var(--ink,#1B130C)!important;animation:pzRecPulse 1.2s ease-in-out infinite}@keyframes pzRecPulse{50%{opacity:.6}}';
+  css.textContent = '#voice-input-btn.pz-rec-on{background:var(--rust,#B04125)!important;color:#FAF5EC!important;border-color:var(--ink,#1B130C)!important;animation:pzRecPulse 1.2s ease-in-out infinite}#voice-input-btn.pz-rec-busy{border-color:var(--rust,#B04125)!important;color:var(--rust,#B04125)!important;animation:pzRecPulse 1.2s ease-in-out infinite}@keyframes pzRecPulse{50%{opacity:.6}}';
   document.head.appendChild(css);
 
-  window.pzVoice = { transcribe, toWav, encodeWav, sttModels: () => sttModels(provider().id), audioChatModels: () => audioChatModels(provider()), toggle, isRecording: () => !!rec, cancel };
+  window.pzVoice = { transcribe, transcriptOf, toWav, encodeWav, sttModels: () => sttModels(provider().id), audioChatModels: () => audioChatModels(provider()), toggle, isRecording: () => !!rec, cancel };
   paint();
 })();

@@ -93,9 +93,13 @@ WRITE_CLAIM_RE = re.compile('(' + _WRITE_NOT + ')?\\b' + _WRITE_VERB + '(' + S +
 # config.json"); a file named after "dari" / "from" is the source, not the target ("buat ringkasan dari file data.csv").
 # A drive path counts too, however long ("Simpan ke C:\...\riset\electron-versi.txt": the file name itself can be more
 # than 40 characters away; seen in the v1.1.4 release run, where the model then answered without writing anything).
+# A folder named as the destination may come much later in the sentence ("buatkan game tebak angka 1-100 pakai HTML, CSS,
+# dan JS terpisah di folder C:\\…": 70 characters after the verb; missed until v1.2.0, so a false "sudah dibuat" passed).
 ASK_WRITE_RE = re.compile('\\b(tulis|tuliskan|tulisin|buat|buatkan|buatin|bikin|bikinkan|bikinin|simpan|simpankan|simpenin|catat|catatkan'
-                          '|ubah|ubahlah|edit|perbarui|tambahkan|ganti|ekspor|export|write|create|save|generate|update|modify)\\b'
-                          '((?!\\b(dari|from|pada)\\b)[^\\n.!?]){0,40}?(\\b(files?|berkas)\\b|\\w\\.[a-z][a-z0-9]{0,4}\\b|\\b[a-z]:\\\\)', _A)
+                          '|ubah|ubahlah|edit|perbarui|tambahkan|ganti|ekspor|taruh|taro|letakkan|tempatkan|export|write|create|save|generate|update|modify|put|place)\\b'
+                          '(((?!\\b(dari|from|pada)\\b)[^\\n.!?]){0,40}?(\\b(files?|berkas)\\b|\\w\\.[a-z][a-z0-9]{0,4}\\b|\\b[a-z]:\\\\)'
+                          '|((?!\\b(dari|from|pada)\\b)[^\\n.!?]){0,200}?\\b(di|ke|dalam|in|into|to|under|inside)' + S + '+(the' + S + '+)?'
+                          '(folder\\b|direktori\\b|directory\\b|[a-z]:\\\\))', _A)
 # The words right before such a verb that make it a prohibition or a how-to question (up to two filler words between).
 NOT_ASK_RE = re.compile('\\b(jangan|janganlah|jgn|tanpa|tidak' + S + '+usah|tak' + S + '+usah|gak' + S + '+usah|ga' + S + '+usah|nggak' + S
                         + '+usah|gausah|tidak' + S + '+perlu|tak' + S + '+perlu|dilarang|not|never|dont|\\w*n[\'’]t|cara|caranya|bagaimana|gimana'
@@ -107,6 +111,14 @@ WRITE_NUDGE = (' Pengguna meminta file ditulis atau diubah, tetapi dalam tugas i
                'verifikasi, lalu berikan jawaban akhir. Jika kamu perlu bertanya dulu kepada pengguna, file itu memang tidak '
                'bisa dibuat dan jawabanmu sudah menjelaskan alasannya, file itu sudah ada sebelum tugas ini, atau pengguna '
                'tidak meminta file dibuat atau diubah, balas persis: ' + NO_TOOL)
+# Asked again: combos hand each request to another model, and two weak ones in a row ("game sudah dibuat" without a
+# single pz_write) ended a real task with no file at all.
+WRITE_MAX = 3
+WRITE_AGAIN = ' Ini sudah diminta sebelumnya dan masih belum ada file yang ditulis: daftar centang, blok kode, atau kalimat "sudah dibuat" tidak membuat file apa pun. Kirim hanya tag-nya, satu untuk tiap file, persis seperti ini: <pz_write path="C:\\folder\\nama.ext">isi lengkap file</pz_write>'
+# An honest "the file was not made, because …" is not asked again.
+NOT_WRITTEN_RE = re.compile("\\b(tidak|belum|gagal|tak|not|cannot|unable|couldn['’]t|can['’]t|didn['’]t|wasn['’]t)\\b[^.!?\\n]{0,40}\\b(dibuat|ditulis|diubah|disimpan|terbuat|tersimpan|membuat|menulis|mengubah|menyimpan|created|written|saved|changed|create|write|save|change|make|made)\\b", _A)
+RUN_MAX = 2
+RUN_AGAIN = ' Ini sudah diminta sebelumnya dan masih belum ada perintah yang dijalankan: menuliskan perintah atau hasilnya di jawaban tidak menjalankan apa pun. Kirim hanya tag-nya, persis seperti ini: <pz_cmd cwd="C:\\folder">perintah</pz_cmd>'
 WRITE_WARN = ('_Catatan PILUSZERO: dalam tugas ini tidak ada file yang benar-benar ditulis atau diubah (tidak ada pz_write/pz_edit '
               'yang berhasil dan tidak ada perintah yang dijalankan). Kirim ulang permintaanmu bila file itu memang perlu dibuat._')
 # A request to run a command, a script or the tests ("run node --check game.js", "jalankan npm test", "run the tests",
@@ -151,24 +163,35 @@ _INTENT_VERB_EN = (
     'debug|review|try|use|call|fetch|gather|identify|locate|view|see|take|make|add|apply|patch|refactor|set' + S + '+up|setup|work|dig|'
     'trace|grep|compile|go|dive)\\b')
 _INTENT_SUBJ = '(saya|aku|kami|gue|gua|gw)'
-INTENT_RE = re.compile(
+_INTENT_PATTERN = (
     '(^|[.!:;]' + S + '|\\n)[' + WS + '\\-*\u2022>#_]*'
     '((baik|baiklah|oke|okay|ok|siap|sip|tentu|nah|sekarang|selanjutnya|lalu|kemudian|pertama|pertama-tama|berikutnya|jadi|bro|bos|kak|'
     'gan|sob|alright|sure|now|first|next|then|great|so|got|understood)\\b[' + WS + ',:!]*){0,2}'
     '((?!(jika|jikalau|kalau|kalo|klo|bila|apabila|bilamana|seandainya|andai|andaikan|misal|misalnya|asal|asalkan|selama|setelah|'
     'sesudah|begitu|ketika|saat|sewaktu|nanti|kapan|if|when|whenever|once|after|should|unless)\\b)'
     '[^' + WS + '.!?,' + _NO_ASTRAL + '][^.!?\\n,' + _NO_ASTRAL + ']{0,80},' + S + '*)?'
-    '(' + _INTENT_SUBJ + S + '+(akan|mau|hendak|segera|bakal|bakalan)(' + S + '+(coba|mulai|langsung|segera|lanjut|dulu|sekarang|kemudian|'
+    '(' + _INTENT_SUBJ + S + '+(akan|mau|hendak|segera|bakal|bakalan|perlu|harus|ingin)(' + S + '+(coba|mulai|langsung|segera|lanjut|dulu|sekarang|kemudian|'
     'lalu|juga|terlebih' + S + '+dahulu)){0,2}' + S + '+(dengan' + S + '+)?' + _INTENT_VERB_ID
     + '|' + _INTENT_SUBJ + S + '+(coba' + S + '+)?' + _INTENT_VERB_ID + '[^\\n!?' + _NO_ASTRAL + ']{0,60}?\\b(dulu|duluan|terlebih' + S + '+dahulu)\\b'
     '|(akan|biar|biarkan|coba|mari|ayo|yuk|izinkan)' + S + '+(saya|aku|kami|kita|gue|gw)' + S + '+((coba|mulai|langsung|segera)' + S + '+)?'
     '(dengan' + S + '+)?' + _INTENT_VERB_ID
     + "|(i['\u2019]ll|i" + S + "+will|i['\u2019]m" + S + '+(going' + S + '+to|gonna)|i' + S + '+am' + S + '+going' + S + '+to|let' + S + '+me|'
     "let['\u2019]s|let" + S + "+us|we['\u2019]ll|we" + S + '+will|i' + S + '+need' + S + '+to|i' + S + '+shall)' + S + '+((first|now|then|quickly|also|next|'
-    'just|go' + S + '+ahead' + S + '+and|try' + S + '+to)' + S + '+){0,2}' + _INTENT_VERB_EN + ')', _A)
+    'just|go' + S + '+ahead' + S + '+and|try' + S + '+to)' + S + '+){0,2}' + _INTENT_VERB_EN +
+    # "Menunggu hasil pencarian …": every tool result comes by itself, there is nothing to wait for.
+    '|((saya|aku|kami|gue|gua|gw)' + S + '+)?((masih|sedang|lagi)' + S + '+)?(menunggu|nunggu|nungguin)\\b[^\\n.!?' + _NO_ASTRAL + ']{0,40}?\\b(hasil|hasilnya|output|respons|keluaran)\\b'
+    "|(i['\u2019]m" + S + '+|i' + S + '+am' + S + '+|still' + S + '+)?(waiting' + S + '+for|awaiting)\\b[^\\n.!?' + _NO_ASTRAL + ']{0,40}?\\b(results?|outputs?|responses?)\\b)')
+INTENT_RE = re.compile(_INTENT_PATTERN, _A)
+# Nothing has been run yet: then any verb counts, not only the known ones ("Saya akan mereproduksi kegagalan…" ended a
+# real task after one request), except the verbs of a conversation ("saya akan menjawab santai", "I will be happy to").
+_TALK_ID = ('(?!(menjawab|membalas|merespons|merespon|membantu|menjelaskan|menerangkan|menceritakan|membahas|mengingat|memanggil|menyebut|menyapa|menunggu|menanti|memberi|'
+            'memberikan|memakai|menggunakan|menyesuaikan|menjaga|menghindari|mengikuti|menerima|menolak|menghormati|memahami|merasa|menyampaikan|mengatakan|memperhatikan|mempertahankan|menemani|mengetahui|meminta|menanyakan|memastikan' + S + '+(dulu' + S + '+)?apakah)(mu|nya|kan|i)?\\b)')
+_TALK_EN = '(?!(be|help|assist|answer|explain|remember|respond|reply|wait|keep|always|never|not|give|tell|know|say|refer|address|stick|avoid|follow|note|mention|respect|need|have|love|gladly|happily|leave|assume|admit|share|stay|call|speak|talk|no|only|also|just)\\b)'
+INTENT_ANY_RE = re.compile(_INTENT_PATTERN.replace(_INTENT_VERB_ID, '(' + _INTENT_VERB_ID + '|' + _TALK_ID + 'me[a-z-]{3,}\\b)')
+                           .replace(_INTENT_VERB_EN, '(' + _INTENT_VERB_EN + '|' + _TALK_EN + '[a-z]{3,}\\b)'), _A)
 INTENT_MAX = 2
 INTENT_NUDGE = (' Balasanmu hanya menyebutkan apa yang AKAN kamu kerjakan, tetapi tidak memanggil alat apa pun, jadi belum ada '
-                'yang dikerjakan. Kerjakan SEKARANG: panggil alat yang sesuai (hanya tag) dan lanjutkan sampai permintaan pengguna '
+                'yang dikerjakan dan tidak ada hasil yang perlu ditunggu. Kerjakan SEKARANG: panggil alat yang sesuai (hanya tag) dan lanjutkan sampai permintaan pengguna '
                 'tuntas, jangan berhenti hanya untuk mengumumkan rencana. Jika permintaan ini memang tidak membutuhkan alat, atau '
                 'kamu perlu jawaban dari pengguna dulu, balas persis: ' + NO_TOOL)
 TRANSIENT_RE = re.compile('\\b(429|500|502|503|504|520|522|524|529)\\b|rate.?limit|overload|timeout|timed out|network|failed to fetch|fetch failed|ECONN|socket|stream error|temporar|unavailable|kosong|empty', _A)
@@ -206,9 +229,9 @@ def asked_to_remember(text: str) -> bool:
     return REMEMBER_RE.search(typed_text(text)) is not None
 
 
-def announces_intent(text) -> bool:
+def announces_intent(text, nothing_run=False) -> bool:
     t = js_trim(str(text or ''))
-    return bool(t) and not t.endswith('?') and INTENT_RE.search(t) is not None
+    return bool(t) and not t.endswith('?') and (INTENT_ANY_RE if nothing_run else INTENT_RE).search(t) is not None
 
 
 def tag_only(text) -> bool:
@@ -427,12 +450,12 @@ class Agent:
         write_asked = can_use_tools and asks_write(last_user_text(msgs))
         wrote_files = False
         user_denied = False
-        write_nudged = False
+        write_nudges = 0
         write_answer = ''
         write_round = -1
         run_asked = self.perms['deviceControl'] and asks_run(last_user_text(msgs))
         ran_cmd = False
-        run_nudged = False
+        run_nudges = 0
         run_answer = ''
         run_round = -1
         nudged = False
@@ -514,7 +537,7 @@ class Agent:
                 # Guard: the reply only announces what the agent will do and calls no tool, so nothing was done —
                 # ask it to do it now (at most INTENT_MAX times per run).
                 if (can_use_tools and intent_nudges < INTENT_MAX and step < max_steps - 1 and NO_TOOL not in content
-                        and announces_intent(text)):
+                        and announces_intent(text, tool_rounds == 0)):
                     intent_nudges += 1
                     intent_answer = text
                     reasoning = join_text(reasoning, '[Agen baru menyebutkan rencananya tanpa mengerjakan — diminta langsung mengerjakan] ' + text)
@@ -563,48 +586,54 @@ class Agent:
                 claim_open = claim_nudged and claim_round == tool_rounds
                 # Guard: the user asked for a file to be written or changed and nothing in this run could have done it
                 # (no pz_write / pz_edit that worked, no command), whatever the answer says ("file sudah dibuat", "file X
-                # berisi ...", or nothing about it): have it really write the file, once. PZ_NO_TOOL (it must ask first,
+                # berisi ...", or nothing about it): have it really write the file (asked WRITE_MAX times). PZ_NO_TOOL (it must ask first,
                 # the file cannot be made and the answer says why, it existed before this task, or none was asked for)
-                # keeps the answer. Still no file after the nudge, or a file claim after a write the user denied, gets
+                # keeps the answer. Still no file after that, or a file claim after a write the user denied, gets
                 # an honest note.
                 noted = False
-                if no_tool and write_nudged and not claim_open:
+                # PZ_NO_TOOL does not turn "saya perlu membaca halaman rilis dulu" into an answer: the work is still open.
+                promised = no_tool and write_nudges > 0 and write_asked and not wrote_files and announces_intent(write_answer, True)
+                if promised:
+                    shown = write_answer
+                if no_tool and write_nudges and not claim_open and not promised:
                     if write_round == tool_rounds:
                         shown = write_answer
                 elif write_asked and not wrote_files:
-                    if not write_nudged and not user_denied and not claim_open and step < max_steps - 1:
-                        write_nudged = True
+                    # Asked again only for a false claim or when nothing at all was run; never for an honest "not made".
+                    again = (tool_rounds == 0 or promised or claims_write(shown) or announces_intent(shown, True)) and not NOT_WRITTEN_RE.search(shown)
+                    if (not write_nudges or (write_nudges < WRITE_MAX and again)) and not user_denied and not claim_open and step < max_steps - 1:
+                        write_nudges += 1
                         write_answer = shown
                         write_round = tool_rounds
                         if text:
                             reasoning = join_text(reasoning, '[Jawaban tanpa file yang diminta (tidak ada pz_write/pz_edit) — diminta menulis sungguhan] ' + text)
                         self.on_delta('Memeriksa file yang diminta…', reasoning)
                         msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
-                        msgs.append({'role': 'user', 'content': NUDGE_MARK + WRITE_NUDGE})
+                        msgs.append({'role': 'user', 'content': NUDGE_MARK + WRITE_NUDGE + (WRITE_AGAIN if write_nudges > 1 else '')})
                         continue
-                    if write_nudged or claims_write(shown) or not (user_denied or claim_open):
+                    if write_nudges or claims_write(shown) or not (user_denied or claim_open):
                         shown = join_text(shown, WRITE_WARN)
                         noted = True
                 # Guard: the user asked for a command, a script or the tests to be run and no command ran in this task,
                 # whatever the answer says (seen while recording the v1.1.3 explainer: "node --check game.js reported no
-                # syntax errors" without any pz_cmd). Asked once to really run it; PZ_NO_TOOL (it must ask first, the
+                # syntax errors" without any pz_cmd). Asked (RUN_MAX times) to really run it; PZ_NO_TOOL (it must ask first, the
                 # command cannot run here and the answer says why, or none was asked for) keeps the answer. Still no
                 # command after the nudge gets an honest note (one note at most: a missing file comes first).
-                if no_tool and run_nudged and not claim_open:
+                if no_tool and run_nudges and not claim_open:
                     if run_round == tool_rounds:
                         shown = run_answer
                 elif run_asked and not ran_cmd and not noted:
-                    if not run_nudged and not user_denied and not claim_open and step < max_steps - 1:
-                        run_nudged = True
+                    if run_nudges < RUN_MAX and not user_denied and not claim_open and step < max_steps - 1:
+                        run_nudges += 1
                         run_answer = shown
                         run_round = tool_rounds
                         if text:
                             reasoning = join_text(reasoning, '[Jawaban tanpa perintah yang diminta (tidak ada pz_cmd) — diminta menjalankan sungguhan] ' + text)
                         self.on_delta('Memeriksa perintah yang diminta…', reasoning)
                         msgs.append({'role': 'assistant', 'content': content or '(kosong)'})
-                        msgs.append({'role': 'user', 'content': NUDGE_MARK + RUN_NUDGE})
+                        msgs.append({'role': 'user', 'content': NUDGE_MARK + RUN_NUDGE + (RUN_AGAIN if run_nudges > 1 else '')})
                         continue
-                    if run_nudged or not (user_denied or claim_open):
+                    if run_nudges or not (user_denied or claim_open):
                         shown = join_text(shown, RUN_WARN)
                         noted = True
                 # Still nothing saved after the memory check, and the model did not answer that nothing was to be saved

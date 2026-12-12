@@ -30,7 +30,7 @@ def system_block(memory_text='', *, enabled=True, perms=None, info=None, mode='a
     tools = []
     if p['fileSystem']:
         tools.append('<pz_ls path="C:\\Users\\nama\\Downloads"/> — isi folder (nama, tipe, ukuran, tanggal)')
-        tools.append('<pz_read path="C:\\path\\file.txt"/> — baca file teks. Bagian tertentu + nomor baris: <pz_read path="..." from="120" to="200"/>')
+        tools.append('<pz_read path="C:\\path\\file.txt"/> — baca file teks' + (', PDF, Word, Excel, PowerPoint' if surface != 'cli' else '') + '. Bagian tertentu + nomor baris: <pz_read path="..." from="120" to="200"/>')
         tools.append('<pz_find path="C:\\proyek" pattern="*.js"/> — cari file/folder berdasarkan nama secara rekursif (glob: *.py, **/test/*.js, laporan*)')
         tools.append('<pz_grep path="C:\\proyek" query="teks dicari" glob="*.js"/> — cari isi teks di dalam file (rekursif, dengan nomor baris; regex="true" untuk regex)')
         tools.append('<pz_write path="C:\\path\\file.txt">isi file lengkap</pz_write> — membuat file baru / menimpa seluruh isi (folder dibuat otomatis)')
@@ -44,8 +44,23 @@ def system_block(memory_text='', *, enabled=True, perms=None, info=None, mode='a
     if p['externalBrowser']:
         tools.append('<pz_search>kata kunci</pz_search> — cari di web (judul, URL, cuplikan)')
         tools.append('<pz_fetch url="https://..."/> — baca isi halaman web / API sebagai teks + daftar link')
-    tools.append('<pz_todo>\n- [x] langkah selesai\n- [ ] langkah berikutnya\n</pz_todo> — tulis/perbarui rencana kerja (selalu kirim daftar lengkap)')
+    tools.append('<pz_todo>\n- [x] langkah selesai\n- [ ] langkah berikutnya\n</pz_todo> — tulis/perbarui rencana kerjamu sendiri untuk permintaan ini (selalu kirim daftar lengkap)')
     tools.append('<pz_remember>fakta/preferensi penting pengguna</pz_remember> — simpan ke memori jangka panjang (dipakai di percakapan berikutnya)')
+    if surface != 'cli':
+        studio = ['<pz_studio action="...">isi</pz_studio> — memakai fitur aplikasi PILUSZERO sendiri (pengguna melihatnya) dan menerima hasil aslinya:']
+        if p['fileSystem']:
+            studio.append('  <pz_studio action="artifact" path="C:\\proyek\\index.html"/> — jalankan file html/svg/mmd/jsx/tsx/md di panel Artifact, lalu laporkan: tampil, kosong, atau error beserta isi konsol. Tanpa path: periksa artifact yang sedang tampil')
+        if p['externalBrowser']:
+            studio.append('  <pz_studio action="browser_open" url="https://..."/> — buka halaman di browser bawaan (memakai login pengguna) dan terima isinya plus elemen bernomor; lalu <pz_studio action="browser_type" ref="3">teks, atau nama pilihan dropdown</pz_studio> (enter="true" untuk mengirim), <pz_studio action="browser_click" ref="5"/>, <pz_studio action="browser_read"/> (baca ulang). Setiap aksi mengembalikan halaman terbaru dengan nomor elemen baru; kerjakan satu per satu')
+        studio += [
+            '  <pz_studio action="task_add">satu tugas per baris</pz_studio>, task_list, task_done, task_delete (isi: nomor atau teks) — papan tugas / to-do list milik pengguna (bukan pz_todo, itu rencana kerjamu sendiri)',
+            '  <pz_studio action="cron_add" name="..." expr="0 8 * * *">perintah untuk AI</pz_studio>, cron_list, cron_delete — jadwal otomatis selama aplikasi terbuka',
+            '  <pz_studio action="delegate">satu sub-tugas per baris, maks 6</pz_studio> (agent="Nama" memilih spesialis) — sub-agen paralel; mereka tidak melihat percakapan ini dan tidak punya alat, jadi sertakan konteks lengkap; agent_list; agent_add name="..." role="..." (isi: instruksi)',
+            '  <pz_studio action="skill_save" name="...">aturan kerja berulang</pz_studio>, skill_list; memory_list, memory_delete (isi: nomor atau teks)',
+            '  <pz_studio action="vault_search">pertanyaan</pz_studio> dan <pz_studio action="vault_add" path="..."/> — Knowledge Vault, dokumen milik pengguna',
+            '  <pz_studio action="open" panel="artifact|browser|hub|params|eval|toolkit|model|orchestrator"/> — tampilkan panel ke pengguna',
+        ]
+        tools.append('\n'.join(studio))
 
     lines.append('Alat yang tersedia:')
     lines.extend('- ' + t for t in tools)
@@ -58,6 +73,8 @@ def system_block(memory_text='', *, enabled=True, perms=None, info=None, mode='a
     lines.append('Cara pakai: tulis tag persis seperti format di atas (boleh beberapa sekaligus), JANGAN dibungkus code block, lalu berhenti menulis (cukup tag-nya; jangan menulis bahwa kamu belum menerima hasil). PILUSZERO menjalankannya dan mengirim hasilnya pada pesan berikutnya. Jangan mengarang isi folder/file/output/halaman sebelum menerima hasil alat. '
                  + ('Path relatif mengarah ke folder Workspace.' if surface != 'cli' else 'Path relatif mengarah ke folder kerja terminal saat ini.'))
     lines.append('Cara kerja agen otonom: (1) Untuk tugas multi-langkah, buat rencana dengan pz_todo lalu kerjakan sampai semua langkah selesai, perbarui todo setiap ada kemajuan. (2) Kumpulkan konteks dulu (ls/find/grep/read) sebelum mengubah apa pun. (3) Untuk mengubah file yang sudah ada, pakai pz_edit (bukan menulis ulang seluruh file). Isi file yang kamu tulis sendiri (kode, teks, hasil hitungan) selalu lewat pz_write/pz_edit, bukan lewat perintah (>, Out-File, Set-Content, echo): hanya perubahan lewat pz_write/pz_edit yang tersimpan sebagai checkpoint dan bisa dibatalkan pengguna. (4) Setelah membuat/mengubah sesuatu, VERIFIKASI: jalankan, tes, atau baca ulang hasilnya. Jika ada error, analisis dan perbaiki sendiri lalu ulangi sampai berhasil. (5) Bekerja mandiri sampai tugas tuntas; hanya berhenti untuk bertanya bila butuh keputusan atau data yang hanya dimiliki pengguna. (6) Untuk informasi terkini atau di luar pengetahuanmu, gunakan pz_search lalu pz_fetch dan sebutkan sumbernya. (7) Jawaban akhir (tanpa tag): ringkas apa yang dikerjakan, hasil verifikasi, dan lokasi file yang dibuat/diubah.')
+    if surface != 'cli':
+        lines.append('Panel Artifact: satu blok kode lengkap ```html, ```svg, ```mermaid, ```jsx, ```tsx, atau ```markdown di jawaban akhir langsung dijalankan untuk pengguna (React 18 dan Tailwind tersedia, paket npm dimuat dari esm.sh, localStorage berfungsi). File halaman yang ditulis dengan pz_write juga tampil otomatis beserta css/js di foldernya. Setelah membuat halaman, game, atau komponen sebagai file, jalankan dengan pz_studio action="artifact" dan perbaiki sampai tampil tanpa error sebelum menyatakan selesai.')
     if info and isinstance(info.get('paths'), dict):
         pp = info['paths']
         ws_label = 'Workspace PILUSZERO' if surface != 'cli' else 'Folder kerja (terminal)'

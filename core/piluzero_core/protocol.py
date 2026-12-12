@@ -4,6 +4,7 @@
     System   <pz_cmd> (cmd / PowerShell / background) <pz_proc/> <pz_launch/>
     Internet <pz_search> <pz_fetch/>
     Agent    <pz_todo> (plan / checklist) <pz_remember> (long-term memory)
+    Studio   <pz_studio action="…"> (desktop app only: runs in its window)
 
 Every regular expression here is the JavaScript one, translated with JS character classes
 (see jsutil) so a reply is parsed identically by the desktop UI and by the core.
@@ -14,13 +15,17 @@ import re
 
 from .jsutil import DOT, S, WS, js_slice, js_trim
 
-KINDS = 'ls|read|write|edit|find|grep|trash|cmd|proc|launch|fetch|search|todo|remember'
+KINDS = 'ls|read|write|edit|find|grep|trash|cmd|proc|launch|fetch|search|todo|remember|studio'
 _F = re.I | re.A  # JS /i without the u flag: ASCII word boundaries, ASCII case folding
 
 ATTR_VAL = '(?:"[^"]*"|\'[^\']*\'|[^' + WS + '"\'<>]+?(?=' + S + '|/?>))'
 # Some models write the tags with a space after "<" or "</" (`< pz_edit path="…">` … `</ pz_edit>`): still a call.
 TAG_RE = re.compile('<' + S + '*pz_(' + KINDS + ')\\b((?:' + S + '+[a-z_-]+' + S + '*=' + S + '*' + ATTR_VAL + ')*)'
                     + S + '*(?:/>|>([\\s\\S]*?)</' + S + '*pz_\\1' + S + '*>)', _F)
+# `<pz_studio action="browser_open" url="…">` as the last thing of a reply, without "/>" or a closing tag: models do that
+# with tools that need no body. The call is complete, so it is not a reply that was cut off.
+BARE_RE = re.compile('(<' + S + '*pz_(?:ls|read|find|grep|proc|fetch|studio)\\b(?:' + S + '+[a-z_-]+' + S + '*=' + S + '*' + ATTR_VAL + ')+)'
+                     + S + '*>(?=' + S + '*(?:\\Z|<' + S + '*pz_))', _F)
 OPEN_TAG_RE = re.compile('<' + S + '*pz_(' + KINDS + ')\\b[^>]*>', _F)
 ATTR_RE = re.compile('([a-z_-]+)' + S + '*=' + S + '*(?:"([^"]*)"|\'([^\']*)\'|([^' + WS + '"\'<>]+?)(?=' + S + '|/?>|\\Z))', _F)
 EDIT_BLOCK_RE = re.compile('<{5,}[ \\t]*(?:SEARCH|CARI)[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n={5,}[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n?>{5,}[ \\t]*(?:REPLACE|GANTI)')
@@ -38,12 +43,13 @@ LABELS = {
     'ls': 'daftar folder', 'read': 'baca file', 'write': 'tulis file', 'edit': 'edit file', 'find': 'cari file', 'grep': 'cari isi file',
     'trash': 'hapus ke Recycle Bin', 'cmd': 'perintah', 'proc': 'proses latar', 'launch': 'buka aplikasi', 'fetch': 'baca halaman web',
     'search': 'cari di web', 'todo': 'rencana kerja', 'remember': 'simpan memori',
+    'studio': 'fitur studio',
 }
 # Tool-card ids the studio UI renders for each tag.
 CARD = {
     'ls': 'pc_list_folder', 'read': 'pc_read_file', 'write': 'pc_write_file', 'edit': 'pc_edit_file', 'find': 'pc_find_files', 'grep': 'pc_search_text',
     'trash': 'pc_trash', 'cmd': 'pc_run_command', 'proc': 'pc_process', 'launch': 'pc_launch', 'fetch': 'web_fetch', 'search': 'web_search',
-    'todo': 'agent_plan', 'remember': 'agent_memory',
+    'todo': 'agent_plan', 'remember': 'agent_memory', 'studio': 'studio_action',
 }
 READ_ONLY = {'ls', 'read', 'find', 'grep', 'fetch', 'search'}
 
@@ -73,21 +79,53 @@ def _str(v) -> str:
     return v if isinstance(v, str) else ('' if not v else str(v))
 
 
+def close_bare(text) -> str:
+    return BARE_RE.sub(lambda m: m.group(1) + '/>', _str(text))
+
+
+# Some models escape the body as if the tag were XML (`n &lt; 2`): written as it is, the program does not run (seen with
+# a real combo member). Undone only when the whole body is escaped: a raw "<" or "&" means the entities are meant, and so
+# does an entity that stands inside a string, or in a file that is not code.
+_ENTITY_RE = re.compile(r'&(?:lt|gt|amp|quot|#39);')
+_CODE_FILE_RE = re.compile(r'\.(?:[cm]?[jt]sx?|py|ps1|psm1|bat|cmd|sh|c|h|cc|cpp|hpp|cs|java|kt|go|rs|php|rb|swift|sql|css|scss|vue|svelte|lua|r|dart)\Z', _F)
+_MARKUP_FILE_RE = re.compile(r'\.(?:html?|xhtml|svg|xml)\Z', _F)
+_MARKER_RE = re.compile(r'(^|\n)(?:<{5,}|={5,}|>{5,})[^\r\n]*')
+_RAW_MARK_RE = re.compile(r'<|&(?!(?:lt|gt|amp|quot|#39);)')
+_ESCAPED_EDIT_RE = re.compile(r'[ \t\r\n]*(?:&lt;){5,}[ \t]*(?:SEARCH|CARI)')
+_ESCAPED_TAG_RE = re.compile(r'[ \t\r\n]*&lt;[!?/a-z]', _F)
+_STRING_RE = re.compile(r'''(["'`])(?:\\[^\n]|(?!\1)[^\\\n])*\1''')
+
+
+def plain_body(kind, path, body) -> str:
+    b = _str(body)
+    if kind not in ('write', 'edit', 'cmd') or not _ENTITY_RE.search(b):
+        return b
+    own = _MARKER_RE.sub(r'\1', b)  # without the marker lines of pz_edit
+    if _RAW_MARK_RE.search(own):
+        return b
+    p = _str(path)
+    escaped = (_ESCAPED_EDIT_RE.match(own)
+               or (_MARKUP_FILE_RE.search(p) and _ESCAPED_TAG_RE.match(own))
+               or ((kind == 'cmd' or _CODE_FILE_RE.search(p)) and _ENTITY_RE.search(_STRING_RE.sub('""', own))))
+    return decode_entities(b) if escaped else b
+
+
 def parse_calls(text) -> list:
     calls = []
-    for m in TAG_RE.finditer(_str(text)):
+    for m in TAG_RE.finditer(close_bare(text)):
         attrs = {}
         for a in ATTR_RE.finditer(m.group(2) or ''):
             val = a.group(2) if a.group(2) is not None else a.group(3) if a.group(3) is not None else a.group(4)
             attrs[a.group(1).lower().replace('-', '_')] = decode_entities(val)
-        calls.append({'kind': m.group(1).lower(), 'attrs': attrs, 'body': m.group(3) if m.group(3) is not None else ''})
+        kind = m.group(1).lower()
+        calls.append({'kind': kind, 'attrs': attrs, 'body': plain_body(kind, attrs.get('path'), m.group(3) if m.group(3) is not None else '')})
     return calls
 
 
 def find_truncated(text):
     """A tag that was opened but never closed: the reply was cut off (usually Max Tokens).
     Tags only *mentioned* in prose (`<pz_cmd>`) are not calls."""
-    rest = _INLINE_CODE_RE.sub('', TAG_RE.sub('', _str(text)))
+    rest = _INLINE_CODE_RE.sub('', TAG_RE.sub('', close_bare(text)))
     m = OPEN_TAG_RE.search(rest)
     if not m or m.group(0).endswith('/>'):
         return None
@@ -97,7 +135,7 @@ def find_truncated(text):
 
 
 def strip_tags(text, streaming: bool = False) -> str:
-    s = TAG_RE.sub('', _str(text))
+    s = TAG_RE.sub('', close_bare(text))
     if streaming:
         s = _STREAM_TAIL_RE.sub('', s, count=1)  # hide a tag that is still being streamed
     else:

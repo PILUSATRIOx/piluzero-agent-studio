@@ -503,6 +503,13 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     return ev(() => { const m = getActiveThread().messages.slice(-1)[0]; return { content: m.content, reasoning: m.reasoning, tools: (m.tools || []).map(t => t.tool) }; });
   };
 
+  // The Python core first: without it every check would silently run on the JavaScript engine.
+  if (process.env.PILUZERO_CORE !== 'off') {
+    const core = await ev(async () => { await window.piluzeroDesktop.core.ensure().catch(() => {}); return window.piluzeroDesktop.core.status(); });
+    if (core.state !== 'ready') { console.log('  FAIL  core Python tidak jalan, E2E dihentikan: ' + JSON.stringify(core)); await app.close(); process.exit(1); }
+    console.log(`  mesin: Python ${core.info.python} (${core.info.runtime})`);
+  } else console.log('  mesin: JavaScript (PILUZERO_CORE=off)');
+
   // ---------------------------------------------------------------- 0. Shell
   await check('Shell: app:// origin, desktop bridge, offline assets', async () => {
     const r = await ev(() => ({
@@ -725,12 +732,14 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     assert(rec > 0, 'kontrol rekam tidak tampil');
     return `skill: ${art.skills.join(', ')} · MediaRecorder + tombol rekam tampil`;
   });
-  await check('03 Hermes Auto-Learn: /learn mendistilasi SKILL.md', async () => {
-    const before = await ev(() => state.skills.length);
-    await promptAndWait('/learn game');
-    const r = await ev(() => ({ n: state.skills.length, last: getActiveThread().messages.slice(-1)[0].content.slice(0, 80) }));
-    assert(r.n >= before, 'skills shrank');
-    return `skills ${before} -> ${r.n}`;
+  await check('03 Hermes Auto-Learn: /learn menyuling SKILL.md lewat model (tanpa template)', async () => {
+    const off = await ev(async () => { const k = JSON.parse(JSON.stringify(state.config)); state.config.provider = 'none'; state.config.activeModel = ''; const n = state.skills.length; const r = await window.pzAI.distill('game').then(() => 'ok', (e) => e.message); state.config = k; return { r, same: state.skills.length === n }; });
+    assert(off.same && /model AI/i.test(off.r), 'tanpa model: ' + JSON.stringify(off));
+    const rule = 'Setiap game memakai requestAnimationFrame, skor di localStorage, dan kontrol keyboard.';
+    await withProvider('mock-script', () => promptAndWait('/learn game SCRIPT=' + b64([JSON.stringify({ name: 'Aturan Game Uji', rule })])));
+    const r = await ev(() => ({ s: state.skills.find((x) => x.name === 'Aturan Game Uji'), last: getActiveThread().messages.slice(-1)[0].content.slice(0, 300) }));
+    assert(r.s && r.s.body === rule && r.last.includes('Aturan Game Uji'), JSON.stringify(r));
+    return 'aturan dari model tersimpan utuh · tanpa model: pesan jelas, tidak ada skill karangan';
   });
 
   // ---------------------------------------------------------------- 4. Local AI & Providers
@@ -1063,8 +1072,9 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     const disk = fs.readFileSync(file, 'utf8');
     assert(disk.split(note).length === 2, 'memori disk: ' + disk);
     await withProvider('mock-script', () => chatOnce('chat baru SCRIPT=' + b64([])));
-    assert(mockLog.lastSystem.includes(note) && /Memori jangka panjang/.test(mockLog.lastSystem), 'memori tidak masuk system prompt');
-    return 'tersimpan 1x (duplikat diabaikan) di userData/PILUZERO-MEMORY.md · masuk system prompt chat berikutnya';
+    const times = mockLog.lastSystem.split(note).length - 1; // in the Hub list part of the prompt, and not a second time from the file
+    assert(times === 1, `memori ${times}x di system prompt (harus tepat 1x)`);
+    return 'tersimpan 1x (duplikat diabaikan) di userData/PILUZERO-MEMORY.md · tepat 1x di system prompt chat berikutnya';
   });
 
   await check('04 Agen otonom: penjaga memori — "tolong ingat" benar-benar disimpan, bukan hanya diiyakan', async () => {
@@ -1158,9 +1168,12 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     }
     assert(r.content === `_Sang Penjaga membuka ${url} di browser bawaan._`, JSON.stringify(r.content));
     assert(shown === url, 'browser bawaan: ' + shown);
+    // With the agent tools on, the model gets the action that really sends the page back; without them it is told it only shows a page.
     const prompt = mockLog.lastSystem;
-    assert(/isinya tidak dikirim balik kepadamu \(untuk membaca isi halaman, pakai alat pz_fetch\)/.test(prompt) && !/browser_read/.test(prompt), 'prompt: ' + (prompt.match(/\[Built-in Browser Access\][^\n]*/) || [''])[0]);
-    return `halaman terbuka di browser bawaan · jawaban: "${r.content}" · prompt tidak lagi menjanjikan browser_read`;
+    assert(/<pz_studio action="browser_open"/.test(prompt) && !/\[Built-in Browser Access\]/.test(prompt), 'prompt dengan alat agen tidak menawarkan aksi browser');
+    const plain = await ev(() => { const keep = state.tools.desktopAgent; state.tools.desktopAgent = false; try { return buildEffectiveSystemPrompt(); } finally { state.tools.desktopAgent = keep; } });
+    assert(/isinya tidak dikirim balik kepadamu/.test(plain) && !/browser_read/.test(plain), 'prompt tanpa alat agen: ' + (plain.match(/\[Built-in Browser Access\][^\n]*/) || [''])[0]);
+    return `halaman terbuka di browser bawaan · jawaban: "${r.content}" · prompt: aksi browser asli bila alat agen aktif, tanpa janji membaca bila tidak`;
   });
 
   await check('04 Agen otonom: klaim "berhasil" padahal tes masih GAGAL -> diminta perbaiki & verifikasi, tes nyata lulus', async () => {
@@ -1517,7 +1530,8 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       state.config.providerKeys.openai = k;
       state.config.apiKey = k;
       safeSave(state);
-      const raw = localStorage.getItem(STORAGE_KEY);
+      pzFlushState(true);
+      const raw = window.piluzeroDesktop.stateLoad();
       const back = safeLoad();
       state.config.apiKey = ''; delete state.config.providerKeys.openai; safeSave(state);
       return { leaked: raw.includes(k), sealed: raw.includes('pzenc:'), roundtrip: back.config.apiKey === k && back.config.providerKeys.openai === k };

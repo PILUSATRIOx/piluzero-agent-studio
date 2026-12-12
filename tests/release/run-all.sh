@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Final release verification: the packaged build (dist/win-unpacked) + the real 9Router on this computer.
 #
-#   bash tests/release/run-all.sh                     # everything (~20 min)
+#   bash tests/release/run-all.sh                     # everything (~45 min)
 #   ONLY="check-dist secret-scan" bash tests/release/run-all.sh   # only the named steps
 #
 # Run `npm run dist` first. One log per step in tests/artifacts/release/<step>.log (git-ignored) and a
@@ -44,12 +44,14 @@ mem_app()     { NINEROUTER_KEY="$(nrkey)" node "$T/mem-app-probe.js" "$R" best-r
 cli_real()    { NINEROUTER_KEY="$(nrkey)" node "$T/cli-real.js" "$CLI" best-fast; }
 bug_probe()   { NINEROUTER_KEY="$(nrkey)" node "$T/bug-probe.js" "$CLI" best-reasoning 6; }
 chat_probe()  { NINEROUTER_KEY="$(nrkey)" node "$T/chat-app-probe.js" "$R" best-reasoning 5; }
+studio_ai()   { NINEROUTER_KEY="$(nrkey)" node tests/ui/studio-ai.test.js --packaged; }
 
 step check-dist     check_dist
 step secret-scan    secret_scan
 step voice          make_voice
 step core-bundled   "$R/dist/win-unpacked/resources/core/python.exe" -B -X utf8 -m unittest discover -s core/tests -t core/tests
 step e2e            node tests/run-e2e.js --packaged
+step ui             node tests/ui/all.js --packaged
 step layout-stress  node tests/layout-stress.js --packaged
 step monitor-fit    node tests/monitor-fit.js --packaged
 step offline        node tests/offline-check.js --packaged
@@ -61,5 +63,6 @@ step mem-app        mem_app
 step cli-real       cli_real
 step bug-probe      bug_probe
 step chat-probe     chat_probe
+step studio-ai      studio_ai
 echo "ALL-DONE" >> "$SUMMARY"
 cat "$SUMMARY"

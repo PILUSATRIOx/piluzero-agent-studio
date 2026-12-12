@@ -12,6 +12,7 @@ const { pathToFileURL } = require('url');
 const log = require('electron-log/main');
 const { registerBridge } = require('./src/bridge');
 const { registerCore } = require('./src/core-host');
+const { SCHEME: ARTIFACT_SCHEME, registerArtifactProtocol, guardArtifactFrames } = require('./src/artifacts/host');
 const { initUpdater, scheduleStartupCheck } = require('./src/updater');
 
 log.initialize();
@@ -27,8 +28,12 @@ app.setAppUserModelId('com.pilusatrio.piluzero');
 
 // Secure, standard custom scheme => real origin for localStorage/IndexedDB, secure context for WebGPU.
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } }
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } },
+  // What the AI makes runs in an origin of its own (src/artifacts/host.js), away from the studio's storage.
+  { scheme: ARTIFACT_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
 ]);
+// alert() / confirm() / prompt() of an artifact: Chromium switches them off in frames of another origin.
+app.commandLine.appendSwitch('disable-features', [app.commandLine.getSwitchValue('disable-features'), 'SuppressDifferentOriginSubframeJSDialogs'].filter(Boolean).join(','));
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -62,13 +67,19 @@ function registerAppProtocol() {
 function installNetworkPolicy() {
   const ses = session.defaultSession;
   const pendingOrigins = new Map();
+  // A page made by the AI reaches its own files and the internet, not the studio or another artifact.
+  ses.webRequest.onBeforeRequest({ urls: ['app://*/*', `${ARTIFACT_SCHEME}://*/*`] }, (d, callback) => {
+    let from = '';
+    try { from = d.frame ? d.frame.origin : ''; } catch (_) { /* frame already gone */ }
+    callback({ cancel: from.startsWith(ARTIFACT_SCHEME + '://') && !d.url.startsWith(from + '/') });
+  });
   const isStudio = (d) => mainWindow && !mainWindow.isDestroyed() && d.webContentsId === mainWindow.webContents.id;
 
   ses.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
     const headers = details.requestHeaders;
     if (isStudio(details) && details.resourceType === 'xhr') {
       const originKey = Object.keys(headers).find(k => k.toLowerCase() === 'origin');
-      if (originKey) {
+      if (originKey && headers[originKey] === APP_ORIGIN) { // the studio's own requests, not those of an artifact page
         pendingOrigins.set(details.id, headers[originKey]);
         // Local runtimes (Ollama/9Router) reject unknown origins; a desktop client has none.
         if (/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\//i.test(details.url)) delete headers[originKey];
@@ -110,6 +121,12 @@ function installNetworkPolicy() {
 
   ses.webRequest.onErrorOccurred({ urls: ['http://*/*', 'https://*/*'] }, (d) => pendingOrigins.delete(d.id));
   ses.webRequest.onCompleted({ urls: ['http://*/*', 'https://*/*'] }, (d) => pendingOrigins.delete(d.id));
+
+  // The studio may use the microphone (voice); pages made by the AI only get harmless permissions.
+  const artifactPerms = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'keyboardLock', 'screen-wake-lock']);
+  const fromStudio = (url) => String(url || '').startsWith(APP_ORIGIN);
+  ses.setPermissionRequestHandler((_wc, permission, cb, d) => cb(fromStudio(d.requestingUrl) || artifactPerms.has(permission)));
+  ses.setPermissionCheckHandler((_wc, permission, origin) => fromStudio(origin) || artifactPerms.has(permission));
 
   // Built-in browser partition: a normal browser, with a conservative permission set.
   const browserSes = session.fromPartition(BROWSER_PARTITION);
@@ -214,6 +231,7 @@ function createWindow() {
   screen.on('display-added', onDisplays);
   mainWindow.on('closed', () => { screen.removeListener('display-metrics-changed', onDisplays); screen.removeListener('display-removed', onDisplays); screen.removeListener('display-added', onDisplays); });
 
+  guardArtifactFrames(mainWindow);
   // Links opened by the studio (window.open / target=_blank) go to the OS browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url);
@@ -252,6 +270,7 @@ app.on('second-instance', () => {
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   registerAppProtocol();
+  registerArtifactProtocol();
   installNetworkPolicy();
   hardenWebContents();
   registerBridge(() => mainWindow);

@@ -44,6 +44,23 @@ class LLMTest(unittest.TestCase):
         self.assertEqual(req['body']['top_p'], 0.9)
         self.assertEqual(req['body']['max_tokens'], 4096)
 
+    def test_cloudflare_stream_loses_digits_so_it_is_not_used(self):
+        for model, flags in (('combo-cf', [True, True, False]), ('combo-angka', [True, True, False]), ('cf/@cf/meta/llama', [False])):
+            self.mock.requests.clear()
+            seen = []
+            out = chat(self.conn(model), [{'role': 'user', 'content': 'x'}], lambda d: seen.append(d['content']))
+            self.assertEqual(out['content'], 'buka 127.0.0.1 a=0.00', model)
+            self.assertEqual(seen[-1], 'buka 127.0.0.1 a=0.00')
+            self.assertEqual([r['body']['stream'] for r in self.mock.requests], flags, model)
+
+    def test_a_combo_that_rotates_past_cloudflare_keeps_streaming(self):
+        # Not streamed, the next member (a slow one) was waited for without any limit.
+        seen = []
+        out = chat(self.conn('combo-putar'), [{'role': 'user', 'content': 'x'}], lambda d: seen.append(d['content']))
+        self.assertEqual(out['content'], 'a=0.00')
+        self.assertEqual([r['body']['stream'] for r in self.mock.requests], [True, True])
+        self.assertNotIn('a=.', seen)
+
     def test_no_stream_without_listener(self):
         out = chat(self.conn('sse'), [{'role': 'user', 'content': 'hai'}])
         self.assertEqual(out['content'], 'tanpa stream')
@@ -197,12 +214,32 @@ class LLMTest(unittest.TestCase):
         self.assertLess(took, 3)
 
     def test_second_attempt_may_take_longer(self):
-        # A local model that is still loading: the re-sent request gets no 0.5 s limit.
+        # A local model that is still loading: the re-sent request gets twice the time.
         out, seen, took = self.no_response_chat('mute-late')
         self.assertEqual(out['content'], 'akhirnya')
         self.assertEqual(seen, [('mute-late', 1)])
         self.assertEqual(len(self.mock.requests), 2)
-        self.assertGreater(took, 1.6)
+        self.assertGreater(took, 1.2)
+
+    def test_two_silent_attempts_then_one_without_a_limit(self):
+        # Behind a router the second attempt can meet another stuck member: it used to wait there for 10 minutes.
+        out, seen, took = self.no_response_chat('mute-twice')
+        self.assertEqual(out['content'], 'yang ketiga')
+        self.assertEqual(seen, [('mute-twice', 1), ('mute-twice', 1)])
+        self.assertEqual(len(self.mock.requests), 3)
+        self.assertLess(took, 3)
+
+    def test_a_stream_that_stops_is_not_waited_for(self):
+        from piluzero_core import llm
+        old, llm.STREAM_IDLE_S = llm.STREAM_IDLE_S, 0.4
+        try:
+            t0 = time.monotonic()
+            with self.assertRaises(LLMError) as cm:
+                chat(self.conn('stalled'), [{'role': 'user', 'content': 'x'}], lambda d: None)
+            self.assertIn('timeout: server tidak mengirim data', str(cm.exception))
+            self.assertLess(time.monotonic() - t0, 2)
+        finally:
+            llm.STREAM_IDLE_S = old
 
     def test_no_limit_for_non_streaming_answers(self):
         # Non-streaming answers start only once complete, so a long one must not be cut.

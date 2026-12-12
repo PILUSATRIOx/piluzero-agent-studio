@@ -508,7 +508,7 @@
     }
   </style>
   <link rel="stylesheet" href="assets/tailwind.css" />
-  <link rel="stylesheet" href="desktop/desktop.css" />
+  <link rel="stylesheet" href="desktop/ui/desktop.css" />
 </head>
 <body class="archival-grid overflow-hidden flex flex-col h-screen">
   <!-- PILUSZERO Signal Boot Loader (Archival Cotton Press Loading Bar + Real Page Optimization) -->
@@ -762,7 +762,7 @@
     </div>
   </div>
 
-  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <div id="toast-container" role="status" aria-live="polite" class="pz-toasts"></div>
 
   <!-- Command Palette Modal (Ctrl+K / Cmd+K) -->
   <div id="cmd-palette-modal" class="hidden fixed inset-0 z-50 bg-ink/45 backdrop-blur-[1px] items-start justify-center pt-16 px-4">
@@ -997,19 +997,23 @@
 
           <!-- Model & Provider Selector Dropdown -->
           <div class="relative">
-            <button id="model-picker-btn" class="archival-btn px-2.5 py-1.5 flex items-center gap-2 text-xs font-mono">
+            <button id="model-picker-btn" popovertarget="model-picker-menu" aria-haspopup="dialog" aria-expanded="false" title="Pilih model AI" class="archival-btn px-2.5 py-1.5 flex items-center gap-2 text-xs font-mono">
               <span id="header-status-dot" class="w-2 h-2 bg-neonEye border border-ink inline-block"></span>
               <span id="active-provider-chip" class="text-[10px] uppercase px-1 bg-surfaceAlt border border-borderCol text-rust">OFF</span>
               <span id="active-model-label" class="font-medium truncate max-w-[130px] sm:max-w-[190px]">Belum terhubung</span>
               <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-inkMuted"></i>
             </button>
-            <div id="model-picker-menu" class="hidden absolute left-0 mt-1.5 w-80 archival-card-ink z-50 p-2 space-y-1">
-              <div class="px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-inkMuted border-b border-borderCol flex items-center justify-between">
-                <span>Model &amp; 9Router Combos</span>
-                <span id="picker-provider-label" class="text-rust">BELUM TERHUBUNG</span>
+            <div id="model-picker-menu" popover="auto" role="dialog" aria-label="Pilih model AI" class="pz-model-menu archival-card-ink">
+              <div class="px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-inkMuted flex items-center justify-between gap-2">
+                <span id="picker-provider-label" class="text-rust truncate">BELUM TERHUBUNG</span>
+                <span class="flex items-center gap-2 shrink-0"><span id="model-picker-count" aria-live="polite"></span>
+                <button type="button" id="model-picker-refresh" class="p-1 border border-borderCol hover:border-ink" title="Ambil ulang daftar model dari server" aria-label="Ambil ulang daftar model dari server"><i data-lucide="refresh-cw" class="w-3 h-3"></i></button></span>
               </div>
-              <div id="model-picker-options" class="space-y-1 pt-1 max-h-64 overflow-y-auto"></div>
-              <div class="pt-1.5 mt-1 border-t border-borderCol">
+              <div class="px-2 pb-2 border-b border-borderCol">
+                <input id="model-picker-search" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="model-picker-options" aria-label="Cari model" placeholder="Cari model, mis. claude, gemini, gambar…" class="w-full px-2 py-1.5 border border-borderCol bg-paper font-mono text-xs text-ink outline-none focus:border-ink" />
+              </div>
+              <div id="model-picker-options" role="listbox" aria-label="Daftar model" class="pz-model-list"></div>
+              <div class="pt-1.5 border-t border-borderCol shrink-0">
                 <button id="goto-orchestrator-btn" class="w-full text-left px-2 py-1.5 text-xs font-mono text-ink hover:bg-surfaceAlt flex items-center justify-between border-b border-borderCol/60 bg-surfaceAlt/50">
                   <span class="flex items-center gap-1.5"><i data-lucide="workflow" class="w-3.5 h-3.5 text-rust"></i> <span>Mission Orchestrator (Auto-Model)</span></span>
                   <span class="text-[9px] px-1.5 py-0.5 bg-ink text-[#D49B2A] uppercase">AUTO</span>
@@ -1221,7 +1225,7 @@
           </div>
 
           <!-- Hub Tabs -->
-          <div class="px-2.5 pt-2.5 border-b border-borderCol flex gap-0.5 bg-surfaceAlt/50 overflow-x-auto">
+          <div class="px-2.5 pt-2.5 border-b border-borderCol flex gap-0.5 bg-surfaceAlt/50">
             <button data-hub-tab="memory" class="hub-tab-btn px-2 py-1.5 font-mono text-[10px] uppercase tracking-wider border-t border-l border-r border-ink bg-surface text-ink -mb-px">Memory</button>
             <button data-hub-tab="skills" class="hub-tab-btn px-2 py-1.5 font-mono text-[10px] uppercase tracking-wider border border-transparent text-inkMuted">Skills</button>
             <button data-hub-tab="agents" class="hub-tab-btn px-2 py-1.5 font-mono text-[10px] uppercase tracking-wider border border-transparent text-inkMuted">Agents</button>
@@ -1317,8 +1321,8 @@
 
             <label id="vault-dropzone" class="block cursor-pointer p-3 border-2 border-dashed border-borderCol hover:border-ink bg-paper text-center transition-colors">
               <div class="font-mono text-[10px] uppercase tracking-wider text-ink font-semibold">Drag &amp; Drop atau Klik Unggah Dokumen</div>
-              <div class="font-mono text-[9px] text-inkMuted mt-0.5">.pdf · .md · .txt · .csv · .json · .js · .py</div>
-              <input id="vault-file-input" type="file" multiple accept=".pdf,.md,.txt,.csv,.json,.js,.ts,.py,.html,.css,.xml" class="hidden" />
+              <div class="font-mono text-[9px] text-inkMuted mt-0.5">.pdf · .docx · .xlsx · .pptx · .md · .txt · .csv · .json · kode</div>
+              <input id="vault-file-input" type="file" multiple accept=".pdf,.docx,.xlsx,.pptx,.md,.txt,.csv,.json,.js,.ts,.py,.html,.css,.xml" class="hidden" />
             </label>
 
             <div class="space-y-1.5 border-b border-borderCol pb-3">
@@ -1456,44 +1460,46 @@
         <!-- Right Slide-over: Live Artifact Preview Drawer (Resizable & Expandable) -->
         <aside id="artifact-drawer" class="hidden w-full md:w-[500px] xl:w-[580px] bg-surface border-l border-ink flex-col shrink-0 absolute md:relative inset-0 z-20">
           <div class="drawer-resize-handle hidden md:flex" data-resize-target="artifact-drawer" title="Seret kiri/kanan untuk mengubah lebar Artifact"></div>
-          <div class="p-3.5 border-b border-borderCol flex items-center justify-between gap-2 bg-surfaceAlt/70">
+          <div class="px-3.5 py-2.5 border-b border-borderCol flex items-center justify-between gap-2 bg-surfaceAlt/70">
             <div class="min-w-0">
-              <div id="artifact-title" class="font-serif text-xl leading-none truncate">Artifact Workspace</div>
-              <div id="artifact-meta" class="font-mono text-[10px] uppercase tracking-widest text-inkMuted mt-1">HTML / SVG / Code Inspector</div>
+              <div id="artifact-title" class="font-serif text-xl leading-tight truncate">Artifact Workspace</div>
+              <div id="artifact-meta" class="font-mono text-[10px] uppercase tracking-widest text-inkMuted truncate">Belum ada artifact aktif</div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <button id="artifact-viewport-btn" class="archival-btn px-2 py-1 font-mono text-[10px] uppercase" title="Ganti ukuran preview Desktop / Mobile">Desktop</button>
-              <button id="artifact-copy-btn" class="archival-btn px-2 py-1 font-mono text-[10px] uppercase flex items-center gap-1">
-                <i data-lucide="copy" class="w-3 h-3"></i> Copy
-              </button>
-              <button id="artifact-download-btn" class="archival-btn px-2 py-1 font-mono text-[10px] uppercase flex items-center gap-1">
-                <i data-lucide="download" class="w-3 h-3"></i> Save
-              </button>
-              <button id="expand-artifact-btn" class="p-1.5 border border-borderCol bg-surface hover:border-ink text-inkMuted hover:text-ink" title="Perluas / Kembalikan ukuran Panel Artifact" aria-label="Perluas Panel Artifact">
-                <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
-              </button>
-              <button id="close-artifact-btn" class="p-1.5 border border-borderCol bg-surface hover:border-ink">
-                <i data-lucide="x" class="w-3.5 h-3.5"></i>
-              </button>
+              <button id="expand-artifact-btn" class="p-1.5 border border-borderCol bg-surface hover:border-ink text-inkMuted hover:text-ink" title="Perluas / Kembalikan ukuran Panel Artifact" aria-label="Perluas Panel Artifact"><i data-lucide="maximize-2" class="w-3.5 h-3.5"></i></button>
+              <button id="close-artifact-btn" class="p-1.5 border border-borderCol bg-surface hover:border-ink" title="Tutup panel" aria-label="Tutup panel Artifact"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
             </div>
           </div>
-          <div class="px-3.5 pt-2.5 border-b border-borderCol flex items-center justify-between bg-surface gap-2">
-            <div class="flex gap-1">
-              <button id="art-tab-preview" class="px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider border-t border-l border-r border-ink bg-paper text-ink -mb-px">Live Preview</button>
-              <button id="art-tab-code" class="px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider border border-transparent text-inkMuted hover:text-ink">Source Code</button>
-              <button id="art-tab-edit" class="px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider border border-transparent text-inkMuted hover:text-ink">Live Edit</button>
+          <div class="px-3 pt-2 border-b border-borderCol flex items-center justify-between bg-surface gap-2">
+            <div class="flex gap-0.5 shrink-0" role="tablist" aria-label="Tampilan artifact">
+              <button id="art-tab-preview" role="tab" class="pz-art-tab is-on">Preview</button>
+              <button id="art-tab-code" role="tab" class="pz-art-tab">Kode</button>
+              <button id="art-tab-edit" role="tab" class="pz-art-tab">Edit</button>
             </div>
-            <select id="artifact-selector" class="archival-input text-[11px] font-mono px-2 py-1 mb-1 max-w-[160px]"></select>
+            <select id="artifact-selector" class="hidden archival-input text-[11px] font-mono px-2 py-1 mb-1 min-w-0 flex-1 max-w-[240px]" aria-label="Pilih artifact"></select>
           </div>
-          <div class="flex-1 min-h-0 relative bg-paper flex justify-center overflow-auto">
-            <iframe id="artifact-iframe" sandbox="allow-scripts" class="w-full h-full border-0 bg-white transition-all duration-200"></iframe>
-            <pre id="artifact-code-view" class="hidden w-full h-full m-0 p-4 overflow-auto font-mono text-xs leading-relaxed bg-[#1B130C] text-[#F4ECE0]"></pre>
-            <textarea id="artifact-edit-view" class="hidden w-full h-full m-0 p-4 font-mono text-xs leading-relaxed bg-[#1B130C] text-[#F4ECE0] outline-none resize-none" spellcheck="false"></textarea>
+          <div class="flex-1 min-h-0 relative bg-paper flex flex-col overflow-hidden">
+            <div id="artifact-stage" class="hidden pz-art-stage"><div id="artifact-note" class="hidden pz-art-note" role="status"></div></div>
+            <div id="artifact-console" class="hidden pz-art-console" aria-label="Konsol artifact"></div>
+            <pre id="artifact-code-view" class="hidden flex-1 min-h-0 w-full m-0 p-4 overflow-auto font-mono text-xs leading-relaxed bg-[#1B130C] text-[#F4ECE0]"></pre>
+            <textarea id="artifact-edit-view" class="hidden flex-1 min-h-0 w-full m-0 p-4 font-mono text-xs leading-relaxed bg-[#1B130C] text-[#F4ECE0] outline-none resize-none" spellcheck="false" aria-label="Edit kode artifact"></textarea>
             <div id="artifact-empty-state" class="hidden absolute inset-0 flex flex-col items-center justify-center p-8 text-center">
               <i data-lucide="layers" class="w-8 h-8 text-borderCol mb-3"></i>
               <div class="font-serif text-2xl text-ink mb-1">Belum Ada Artifact</div>
-              <p class="text-xs text-inkMuted max-w-xs">Minta Sang Penjaga membuat komponen HTML, SVG, atau snippet kode, lalu klik tombol Preview untuk meninjaunya langsung di sini.</p>
+              <p class="text-xs text-inkMuted max-w-xs">Minta Sang Penjaga membuat halaman web, game, komponen React, gambar SVG, atau diagram. Hasilnya langsung berjalan di sini.</p>
             </div>
+          </div>
+          <div id="artifact-tools" class="hidden pz-art-tools">
+            <span id="artifact-status" class="pz-art-status" aria-live="polite"></span>
+            <button id="artifact-console-btn" class="hidden pz-art-btn" aria-controls="artifact-console">Konsol</button>
+            <button id="artifact-fix-btn" class="hidden pz-art-btn is-main">Minta AI perbaiki</button>
+            <button id="artifact-save-file-btn" class="hidden pz-art-btn is-main">Simpan ke file</button>
+            <span class="flex-1"></span>
+            <button id="artifact-viewport-btn" class="pz-art-btn" title="Lebar pratinjau: desktop atau ponsel"><i data-lucide="smartphone" class="w-3 h-3"></i><span>Desktop</span></button>
+            <button id="artifact-reload-btn" class="pz-art-btn" title="Jalankan ulang" aria-label="Jalankan ulang artifact"><i data-lucide="refresh-cw" class="w-3 h-3"></i></button>
+            <button id="artifact-copy-btn" class="pz-art-btn" title="Salin kode" aria-label="Salin kode artifact"><i data-lucide="copy" class="w-3 h-3"></i></button>
+            <button id="artifact-download-btn" class="pz-art-btn" title="Simpan sebagai file" aria-label="Simpan artifact sebagai file"><i data-lucide="download" class="w-3 h-3"></i></button>
+            <button id="artifact-delete-btn" class="pz-art-btn" title="Hapus artifact dari daftar" aria-label="Hapus artifact dari daftar"><i data-lucide="trash-2" class="w-3 h-3"></i></button>
           </div>
         </aside>
 
@@ -2269,7 +2275,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           <div class="archival-card p-5">
             <div class="flex items-center justify-between mb-3">
               <h2 class="font-serif text-2xl leading-none">Model &amp; Combo Registry</h2>
-              <span class="font-mono text-[10px] uppercase tracking-widest text-inkMuted">Klik untuk aktifkan di header</span>
+              <input id="model-registry-search" type="search" autocomplete="off" spellcheck="false" aria-label="Cari model di registry" placeholder="Cari model…" class="w-56 max-w-full px-2 py-1.5 border border-borderCol bg-paper font-mono text-xs text-ink outline-none focus:border-ink" />
             </div>
             <div id="model-registry-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
           </div>
@@ -2472,13 +2478,29 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
 
     function safeLoad() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('piluzero_agent_studio_v2');
+        const d = window.piluzeroDesktop;
+        const raw = (d && d.stateLoad && d.stateLoad()) || localStorage.getItem(STORAGE_KEY) || localStorage.getItem('piluzero_agent_studio_v2');
         return raw ? pzMapSecrets(JSON.parse(raw), pzUnsealValue) : null;
       } catch (e) { return null; }
     }
     function safeSave(data) {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(pzMapSecrets(data, pzSealValue))); } catch (e) {}
+      const d = window.piluzeroDesktop;
+      if (!d || !d.stateSave) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(pzMapSecrets(data, pzSealValue))); } catch (e) {} return; }
+      _pzSave.data = data;
+      if (!_pzSave.timer) _pzSave.timer = setTimeout(pzFlushState, 250);
     }
+    const _pzSave = { data: null, timer: 0 };
+    function pzFlushState(closing) {
+      clearTimeout(_pzSave.timer);
+      _pzSave.timer = 0;
+      if (!_pzSave.data) return;
+      const failed = (why) => showToast('Riwayat gagal disimpan: ' + why, 'error');
+      const text = JSON.stringify(pzMapSecrets(_pzSave.data, pzSealValue));
+      _pzSave.data = null;
+      if (closing === true) { const why = window.piluzeroDesktop.stateSaveSync(text); if (why) failed(why); } else window.piluzeroDesktop.stateSave(text).then(() => { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem('piluzero_agent_studio_v2'); }, (e) => failed(e.message)); // the copy of an older version is in the file now
+    }
+    window.addEventListener('pagehide', () => pzFlushState(true));
+    window.addEventListener('beforeunload', () => pzFlushState(true));
 
     function copyText(text, label) {
       const done = () => showToast(label || 'Tersalin ke clipboard');
@@ -2505,7 +2527,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       const container = document.getElementById('toast-container');
       const el = document.createElement('div');
       const isErr = type === 'error';
-      el.className = `pointer-events-auto px-3.5 py-2.5 border font-mono text-xs shadow-[3px_3px_0_var(--shadow-ink)] flex items-center gap-2 transition-all ${
+      el.className = `pz-toast px-3.5 py-2.5 border font-mono text-xs shadow-[3px_3px_0_var(--shadow-ink)] ${
         isErr ? 'bg-rust text-[#FAF5EC] border-ink' : 'bg-surface text-ink border-ink'
       }`;
       el.textContent = message;
@@ -2514,7 +2536,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         el.style.opacity = '0';
         el.style.transform = 'translateY(-6px)';
         setTimeout(() => el.remove(), 220);
-      }, 2600);
+      }, Math.min(9000, Math.max(isErr ? 4200 : 2600, String(message).length * 60)));
     }
 
     let audioCtx = null;
@@ -3752,6 +3774,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         if (!inp) return;
         const txt = inp.value.trim();
         if (!txt) return;
+        if (isStreaming) { showToast('Tunggu balasan yang sedang berjalan selesai dulu', 'error'); return; }
         inp.value = '';
         petState.excitedUntil = performance.now() + 2600;
         if (typeof sendPrompt === 'function') sendPrompt(txt);
@@ -4008,6 +4031,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
     ];
 
     const SLASH_COMMANDS = [
+      { cmd: '/help ', usage: '/help', desc: 'Daftar semua perintah.' },
+      { cmd: '/browse ', usage: '/browse https://...', desc: 'Buka halaman di Browser Bawaan dan baca isinya.' },
       { cmd: '/run ', usage: '/run <kode JS>', desc: 'Jalankan JavaScript di sandbox lokal & lihat output.' },
       { cmd: '/convert ', usage: '/convert 15 kW to HP', desc: 'Konversi satuan daya, suhu, data, panjang, energi.' },
       { cmd: '/hash ', usage: '/hash <teks>', desc: 'Hitung hash kriptografi SHA-256 asli di browser.' },
@@ -4034,7 +4059,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       { id: 'iot', name: 'IoT & Elektro', prompt: 'Anda adalah insinyur Teknik Elektro & IoT (ESP32, SCADA, sistem tenaga 3 fasa). Berikan kalkulasi teknis presisi dan diagram pin/arsitektur yang jelas.' }
     ];
 
-    const DEFAULT_MODELS = []; // filled from the server that is really connected (desktop/real-ai.js)
+    const DEFAULT_MODELS = []; // filled from the server that is really connected (desktop/ai/connection.js)
 
     const DEFAULT_SKILLS = [
       { id: 'sk_1', name: 'Code & UI Reviewer', enabled: true, version: 1, origin: 'preset', uses: 0, body: 'Audit kode untuk bug runtime, aksesibilitas, dan performa sebelum merespons.' },
@@ -4042,10 +4067,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       { id: 'sk_3', name: 'Release Changelog', enabled: false, version: 1, origin: 'preset', uses: 0, body: 'Format catatan rilis model menjadi bagian Added, Fixed, dan Benchmark.' }
     ];
 
-    const DEFAULT_MEMORIES = [
-      { id: 'mem_1', text: 'Brand utama: PILUSZERO dengan estetika Archival Cotton Press & maskot Sang Penjaga.' },
-      { id: 'mem_2', text: 'Preferensi UI: minimalis, tanpa emoji, fungsional, mendukung 9Router & Ollama.' }
-    ];
+    const DEFAULT_MEMORIES = []; // filled from PILUZERO-MEMORY.md (desktop/ai/memory.js)
 
     const DEFAULT_AGENTS = [
       { id: 'ag_arch', name: 'Architect', role: 'Web & Code Systems', model: '', instructions: 'Bertindak sebagai arsitek sistem senior. Fokus pada kode bersih, desain minimalis, dan diagram Mermaid yang jelas.' },
@@ -4178,7 +4200,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
     }
 
     let state = safeLoad() || createDefaultState();
-    if (!state.threads || !state.threads.length) state = createDefaultState();
+    if (!state.config) state = createDefaultState();
+    if (!state.threads || !state.threads.length) state.threads = [{ id: 'thr_' + Date.now(), title: 'Sesi Baru', updatedAt: Date.now(), pinned: false, messages: [] }]; // settings, keys and the Hub used to be lost here
     if (!state.memories) state.memories = DEFAULT_MEMORIES.slice();
     if (!state.skills) state.skills = DEFAULT_SKILLS.slice();
     if (!state.tasks) state.tasks = DEFAULT_TASKS.slice();
@@ -4296,14 +4319,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           sys += '\n\n[Auto-Matched Contextual Skills]\n' + matched.map(s => `- ${s.name}: ${s.body}`).join('\n');
         }
       }
-      const perms = state.permissions || { fileSystem: true, externalBrowser: true, deviceControl: true };
-      const grantedList = [];
-      if (perms.fileSystem) grantedList.push('FULL_FILE_SYSTEM_ACCESS');
-      if (perms.externalBrowser) grantedList.push('EXTERNAL_BROWSER_CONTROL');
-      if (perms.deviceControl) grantedList.push('OS_DEVICE_AUTOMATION');
-      sys += `\n\n[System Permissions]: ${grantedList.length ? grantedList.join(', ') : 'RESTRICTED_SANDBOX'}`;
-      sys += `\n\n[Execution Mode: ${(state.execMode || 'auto').toUpperCase()}]`;
-      if (state.tools.browserBridge && typeof window.piluzeroBrowser !== 'undefined') {
+      if (state.tools.browserBridge && typeof window.piluzeroBrowser !== 'undefined' && !(state.tools.desktopAgent !== false && window.pzAgentTools)) {
         const curUrl = window.piluzeroBrowser.getCurrentUrl();
         sys += `\n\n[Built-in Browser Access]: Browser bawaan aktif (URL saat ini: ${curUrl}). Kamu bisa menampilkan halaman ke pengguna di browser bawaan dengan <browser_open url="https://..." />. Tag ini hanya membuka halaman untuk dilihat pengguna; isinya tidak dikirim balik kepadamu${state.tools.desktopAgent !== false && window.pzAgentTools ? ' (untuk membaca isi halaman, pakai alat pz_fetch)' : ''}.`;
       }
@@ -4314,8 +4330,10 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         }
       }
       if (state.tools.autoLearn) {
-        sys += '\n\n[Hermes Self-Learning Protocol]: Jika pengguna memberi aturan kerja berulang, preferensi format, atau alur teknis yang berguna untuk sesi berikutnya, kamu boleh menyertakan blok <skill_create name="Nama Skill">aturan ringkas</skill_create> atau <skill_update name="Nama Skill">tambahan aturan</skill_update> di akhir respons.';
+        if (state.tools.desktopAgent !== false && window.pzStudio) sys += '\n\n[Hermes Self-Learning Protocol]: Jika pengguna memberi aturan kerja berulang, preferensi format, atau alur teknis untuk sesi berikutnya, simpan sebagai skill (pz_studio action="skill_save" bila alat itu tersedia).';
+        else sys += '\n\n[Hermes Self-Learning Protocol]: Jika pengguna memberi aturan kerja berulang, preferensi format, atau alur teknis yang berguna untuk sesi berikutnya, kamu boleh menyertakan blok <skill_create name="Nama Skill">aturan ringkas</skill_create> atau <skill_update name="Nama Skill">tambahan aturan</skill_update> di akhir respons.';
       }
+      if (window.pzAI) sys += window.pzAI.connectionNote();
       const langMap = {
         id: 'Bahasa Indonesia',
         en: 'English',
@@ -4371,7 +4389,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       const exprMatch = text.match(/([\d.]+(?:\s*[\+\-\*\/\^\%]\s*[\d.\(\)]+)+)/);
       if (exprMatch) {
         const rawExpr = exprMatch[1].replace(/\^/g, '**').trim();
-        if (/^[0-9+\-*/().%\s*]+$/.test(rawExpr)) {
+        const plain = /^[\d.\s/-]+$/.test(rawExpr) && !/\b(hitung|berapa|kalkulasi|hasil|calculate)\b|=/i.test(text) && text.trim() !== exprMatch[1].trim();
+        if (!plain && /^[0-9+\-*/().%\s*]+$/.test(rawExpr)) {
           try {
             const val = Function('"use strict"; return (' + rawExpr + ')')();
             if (typeof val === 'number' && isFinite(val)) {
@@ -4652,14 +4671,14 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
 
     async function fetchWebUrlBridge(rawUrl) {
       const url = String(rawUrl || '').trim();
-      if (!/^https:\/\//i.test(url)) {
-        return { ok: false, url, error: 'Gunakan URL publik berawalan https://' };
+      if (!/^https?:\/\//i.test(url)) {
+        return { ok: false, url, error: 'Gunakan URL berawalan https:// atau http://' };
       }
       try {
-        const res = await fetch('https://r.jina.ai/' + url);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const text = (await res.text()).slice(0, 6000);
-        return { ok: true, url, chars: text.length, tokensEst: estimateTokens(text), excerpt: text.slice(0, 1200), fullText: text };
+        const r = await window.piluzeroDesktop.webFetch(url);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const text = String(r.text || '').slice(0, 24000);
+        return { ok: true, url: r.url || url, title: r.title || '', chars: text.length, tokensEst: estimateTokens(text), excerpt: text.slice(0, 1200), fullText: text };
       } catch (err) {
         return { ok: false, url, error: err.message };
       }
@@ -4672,15 +4691,11 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       if (!cleanName || !cleanBody) return null;
 
       const norm = cleanName.toLowerCase();
-      const existing = state.skills.find(sk =>
-        sk.name.toLowerCase() === norm ||
-        (norm.length > 5 && (sk.name.toLowerCase().includes(norm) || norm.includes(sk.name.toLowerCase())))
-      );
+      const existing = state.skills.find(sk => sk.name.toLowerCase() === norm);
 
       if (existing) {
-        const alreadyHas = existing.body.toLowerCase().includes(cleanBody.toLowerCase().slice(0, 32));
-        if (!alreadyHas) {
-          existing.body = existing.body.replace(/\s+$/, '') + ' | ' + cleanBody;
+        if (existing.body.trim() !== cleanBody) {
+          existing.body = cleanBody;
           existing.version = (existing.version || 1) + 1;
         }
         existing.enabled = true;
@@ -4720,60 +4735,6 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       }
       cleaned = cleaned.replace(tagRe, '').trim();
       return { cleaned, learned };
-    }
-
-    function inferSkillFromPromptAndTools(userText, toolResults) {
-      const txt = String(userText || '').trim();
-      const lower = txt.toLowerCase();
-      if (!txt || txt.startsWith('/skill ') || txt.startsWith('/remember ') || txt.startsWith('/todo ')) return null;
-
-      // 1. Explicit preference / SOP / workflow pattern ("mulai sekarang", "selalu", "biasakan", "aturan", "kalau bikin")
-      const prefTrigger = /(mulai sekarang|selalu |jangan pernah|biasakan |aturan |standar |sop |formatnya harus|kalau bikin|setiap kali)/i;
-      if (prefTrigger.test(lower) && txt.length >= 22) {
-        let skillName = 'User Workflow SOP';
-        if (/(trafo|3[- ]?fasa|listrik|panel|mcb|tegangan|arus|iot|esp32)/i.test(lower)) skillName = 'Electrical & Panel SOP';
-        else if (/(html|css|ui|komponen|web|landing|minimalis|design)/i.test(lower)) skillName = 'UI & Web Craft SOP';
-        else if (/(kode|code|js|javascript|python|bug|refactor|api)/i.test(lower)) skillName = 'Coding Standard SOP';
-        else if (/(laporan|report|ringkas|tabel|json|markdown)/i.test(lower)) skillName = 'Output Format Standard';
-        else if (/(9router|ollama|model|eval|benchmark|telegram)/i.test(lower)) skillName = 'Agent Ops & Routing SOP';
-        return upsertLearnedSkill(skillName, txt.replace(/^(mulai sekarang|tolong|ingat)[,\s]+/i, '').trim(), 'auto');
-      }
-
-      // 2. Procedural skill distillation when complex tools executed (JS Sandbox / 3-Phase / Unit / Artifact)
-      if (toolResults && toolResults.length) {
-        const t = toolResults[0];
-        if (t.tool === 'js_sandbox' && t.output && t.output.ok) {
-          return upsertLearnedSkill('JS Sandbox Automation', `Gunakan verifikasi JS sandbox untuk komputasi logika (${txt.slice(0, 70)}).`, 'auto');
-        }
-        if (t.tool === 'sandbox_calc' && t.output && t.output.active_power_W !== undefined) {
-          return upsertLearnedSkill('Electrical & IoT Calc', 'Hitung P=sqrt(3)*V*I*pf, S=sqrt(3)*V*I, dan Q=sqrt(S^2-P^2) dalam tabel SI lengkap.', 'auto');
-        }
-      }
-
-      if ((lower.includes('html') || lower.includes('komponen')) && lower.includes('archival')) {
-        return upsertLearnedSkill('Archival Cotton UI Kit', 'Gunakan palet #F4ECE0/#FAF5EC/#1B130C/#B04125, border 1px solid, shadow keras 3px, tanpa emoji.', 'auto');
-      }
-
-      return null;
-    }
-
-    function distillSkillFromThread(focusHint) {
-      const thread = getActiveThread();
-      const userMsgs = thread.messages.filter(m => m.role === 'user' && !m.content.startsWith('/learn'));
-      if (!userMsgs.length && !focusHint) return null;
-      const sample = (focusHint && focusHint.trim())
-        ? focusHint.trim()
-        : userMsgs.slice(-3).map(m => m.content).join(' ; ').slice(0, 180);
-      const lower = sample.toLowerCase();
-      let name = focusHint && focusHint.trim() ? ('Learned: ' + focusHint.trim().slice(0, 26)) : 'Session Workflow Skill';
-      if (!focusHint) {
-        if (/(trafo|fasa|listrik|volt|ampere|iot)/i.test(lower)) name = 'Learned Electrical Workflow';
-        else if (/(html|komponen|ui|css|web)/i.test(lower)) name = 'Learned UI Architecture';
-        else if (/(9router|ollama|model|eval|telegram)/i.test(lower)) name = 'Learned Agent Operations';
-        else if (/(js|javascript|json|regex|hash)/i.test(lower)) name = 'Learned Dev Automation';
-      }
-      const rule = `Pola terverifikasi dari sesi "${thread.title}": ${sample}`;
-      return upsertLearnedSkill(name, rule, 'auto');
     }
 
     // ---------- MARKDOWN RENDERER (WITH TABLES, ORDERED LISTS, LINKS & RUN JS) ----------
@@ -4863,14 +4824,12 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       const activeSkills = state.skills.filter(s => s.enabled).map(s => s.name);
 
       const steps = [
-        'Alat lokal dijalankan langsung di perangkat ini (tanpa model AI).',
-        state.tools.memory ? `Memuat ${state.memories.length} memori persisten ke context window.` : 'Persistent Memory nonaktif.',
-        state.tools.skills && activeSkills.length ? `Skill aktif: ${activeSkills.join(', ')}.` : 'Tidak ada skill tambahan yang diaktifkan.',
-        state.tools.rtk ? 'RTK Token Saver aktif: kompresi keluaran & penghematan token konteks.' : 'Mode respons penuh.'
+        'Alat lokal dijalankan langsung di perangkat ini (tanpa model AI).'
       ];
-      if (toolResults.length) steps.push(`Menjalankan ${toolResults.length} local tool sebelum sintesis.`);
       const reasoning = steps.join('\n');
 
+      const pzShown = window.pzCommands.reply(toolResults);
+      if (pzShown) return { reasoning, content: pzShown };
       // Direct Computer Workspace FS + Antigravity Approval Gate
       const brHit = toolResults.find(t => t.tool === 'builtin_browser_navigate');
       if (brHit) {
@@ -4879,10 +4838,12 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           content: `### Browser Bawaan PILUSZERO Terbuka\n\nHalaman **${brHit.output.url}** sudah dibuka otomatis di panel **Browser Bawaan** sebelah kanan.\n\n**Ringkasan Konten yang Terbaca:**\n\n> ${brHit.output.excerpt.slice(0, 900).replace(/\n+/g, ' ')}\n\nKamu juga bisa klik tombol **Eksternal** di panel Browser untuk membukanya di Chrome/Edge sistem.`
         };
       }
+      const errHit = toolResults.find(t => t.tool === 'slash_error');
+      if (errHit) return { reasoning, content: `**Perintah gagal:** \`${errHit.input.command.split(' ')[0]}\`\n\n> ${errHit.output.error}` };
       const fsListHit = toolResults.find(t => t.tool === 'workspace_fs_list');
       if (fsListHit) {
         if (fsListHit.output.error) return { reasoning, content: `**Workspace Komputer:** ${fsListHit.output.error}` };
-        return { reasoning, content: `### Isi Folder Komputer: \`${fsListHit.output.folder}\` (${fsListHit.output.total} file)\n\n\`\`\`text\n${fsListHit.output.files.join('\n')}\n\`\`\`\n\nGunakan \`/read nama_file\` untuk membaca isi file langsung atau \`/write nama_file | isi\` untuk menulis file.` };
+        return { reasoning, content: `### Isi Folder Komputer: \`${fsListHit.output.folder}\` (${fsListHit.output.total} file)\n\n\`\`\`text\n${fsListHit.output.files.map(f => typeof f === 'string' ? f : (f.type === 'dir' ? '[DIR] ' : '      ') + f.name).join('\n')}\n\`\`\`\n\nGunakan \`/read nama_file\` untuk membaca isi file langsung atau \`/write nama_file | isi\` untuk menulis file.` };
       }
       const fsReadHit = toolResults.find(t => t.tool === 'workspace_fs_read');
       if (fsReadHit) {
@@ -4981,8 +4942,9 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       return { reasoning: '', content: String(text || '') };
     }
 
-    async function callSingleModelRequest(url, modelName, messagesPayload, onDelta, pzNoResponseMs) {
-      streamAbortController = new AbortController();
+    async function callSingleModelRequest(url, modelName, messagesPayload, onDelta, pzNoResponseMs, pzSignal) {
+      if (!pzSignal) streamAbortController = new AbortController();
+      const pzStop = pzSignal || streamAbortController.signal;
       const activeProv = getAllProviders().find(p => p.id === state.config.provider);
       const isAnthropic = (activeProv && activeProv.protocol === 'anthropic') || url.includes('api.anthropic.com');
       const apiKeyVal = (state.config.apiKey || '').trim();
@@ -5000,7 +4962,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           method: 'POST',
           headers: aHeaders,
           body: JSON.stringify({ model: modelName, max_tokens: Math.max(Number(state.config.maxTokens) || 0, window.pzAgentMinTokens || 0) || state.config.maxTokens, temperature: state.config.temperature, system: sysMsg || undefined, messages: chatMsgs }),
-          signal: streamAbortController.signal
+          signal: pzStop
         });
         if (!aRes.ok) {
           const eTxt = await aRes.text().catch(() => '');
@@ -5018,7 +4980,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       const headers = { 'Content-Type': 'application/json' };
       if (apiKeyVal) headers['Authorization'] = 'Bearer ' + apiKeyVal;
 
-      const wantStream = !!state.config.streaming && typeof onDelta === 'function';
+      let wantStream = !!state.config.streaming && typeof onDelta === 'function' && !/@cf\//.test(String(modelName || ''));
       const body = {
         model: modelName,
         messages: messagesPayload,
@@ -5028,15 +4990,17 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         stream: wantStream
       };
 
+      let pzLossyRuns = 0;
       const pzPost = async () => {
-        if (!(wantStream && pzNoResponseMs > 0)) return fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: streamAbortController.signal });
+        const pzLimit = wantStream ? pzNoResponseMs : pzLossyRuns > 1 ? pzNoResponseMs * 2 : 0;
+        if (!(pzLimit > 0)) return fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: pzStop });
         const pzFuse = new AbortController();
-        const pzTimer = setTimeout(() => pzFuse.abort(), pzNoResponseMs);
+        const pzTimer = setTimeout(() => pzFuse.abort(), pzLimit);
         try {
-          return await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.any([streamAbortController.signal, pzFuse.signal]) });
+          return await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.any([pzStop, pzFuse.signal]) });
         } catch (pzE) {
-          if (pzFuse.signal.aborted && !streamAbortController.signal.aborted) {
-            const pzErr = new Error(`timeout: server belum mulai menjawab dalam ${Math.round(pzNoResponseMs / 1000)} detik`);
+          if (pzFuse.signal.aborted && !pzStop.aborted) {
+            const pzErr = new Error(`timeout: server belum mulai menjawab dalam ${Math.round(pzLimit / 1000)} detik`);
             pzErr.pzNoResponse = true;
             throw pzErr;
           }
@@ -5066,17 +5030,18 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         throw err;
       }
 
-      const contentType = (res.headers.get('content-type') || '').toLowerCase();
-      if (wantStream && res.body && contentType.includes('text/event-stream')) {
+      while (wantStream && res.body && (res.headers.get('content-type') || '').toLowerCase().includes('text/event-stream')) {
         const reader = res.body.getReader();
         const decoder = new TextDecoder('utf-8');
         let buffer = '';
         let fullContent = '';
         let fullReasoning = '';
         let pzStreamErr = null;
+        let pzLossy = false;
 
-        while (true) {
-          const { value, done } = await reader.read();
+        while (!pzLossy) {
+          let pzIdle;
+          const { value, done } = await (fullContent ? Promise.race([reader.read(), new Promise((_, no) => { pzIdle = setTimeout(() => { no(new Error('timeout: server tidak mengirim data selama 120 detik')); reader.cancel().catch(() => {}); }, window.pzStreamIdleMs || 120000); })]).finally(() => clearTimeout(pzIdle)) : reader.read());
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
           const lines = buffer.split('\n');
@@ -5091,6 +5056,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
               if (evt && evt.error && !(evt.choices && evt.choices.length)) pzStreamErr = evt.error;
               const choice = evt.choices && evt.choices[0];
               const delta = choice && (choice.delta || choice.message);
+              if ((evt && typeof evt.model === 'string' && evt.model.includes('@cf/')) || (delta && typeof delta.content === 'number')) { pzLossy = true; break; }
               if (delta) {
                 if (delta.reasoning_content) fullReasoning += delta.reasoning_content;
                 else if (typeof delta.reasoning === 'string') fullReasoning += delta.reasoning;
@@ -5100,13 +5066,21 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
             } catch (e) {}
           }
         }
-        if (pzStreamErr && !fullContent) {
+        if (pzLossy) {
+          reader.cancel().catch(() => {});
+          if (++pzLossyRuns > 1) wantStream = body.stream = false;
+          res = await pzPost();
+          if (!res.ok) { const pzE = new Error(`HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 180) || res.statusText}`); pzE.status = res.status; throw pzE; }
+        }
+        if (!pzLossy && pzStreamErr && !fullContent) {
           const pzE = new Error('Stream error: ' + (typeof pzStreamErr === 'string' ? pzStreamErr : (pzStreamErr.message || JSON.stringify(pzStreamErr))).slice(0, 220));
           pzE.status = Number(pzStreamErr.code || pzStreamErr.status) || 502;
           throw pzE;
         }
-        const parsed = parseThinkBlocks(fullContent);
-        return { content: parsed.content || fullContent, reasoning: fullReasoning || parsed.reasoning, usedModel: modelName };
+        if (!pzLossy) {
+          const parsed = parseThinkBlocks(fullContent);
+          return { content: parsed.content || fullContent, reasoning: fullReasoning || parsed.reasoning, usedModel: modelName };
+        }
       }
 
       const pzRawBody = await res.text();
@@ -5146,7 +5120,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       return finalOut;
     }
 
-    async function callLiveHttpsModel(messagesPayload, onDelta, overrideModel) {
+    async function callLiveHttpsModel(messagesPayload, onDelta, overrideModel, pzOpts) {
+      const pzSignal = pzOpts && pzOpts.signal;
       const chatUrl = normalizeChatUrl(state.config.endpointUrl);
       if (!chatUrl) {
         throw new Error('URL endpoint belum diisi. Buka tab Providers & Deploy untuk mengatur URL 9Router / Ollama / API.');
@@ -5165,12 +5140,13 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         try {
           if (i > 0) showToast(`Fallback otomatis ke ${candidateModel}...`);
           const pzFuseMs = Number(window.pzNoResponseMs) > 0 ? Number(window.pzNoResponseMs) : 90000;
-          try {
-            return await callSingleModelRequest(chatUrl, candidateModel, messagesPayload, onDelta, pzFuseMs);
-          } catch (pzE) {
-            if (!pzE || !pzE.pzNoResponse) throw pzE;
-            showToast(`${candidateModel} belum mulai menjawab dalam ${Math.round(pzFuseMs / 1000)} detik, dikirim ulang...`);
-            return await callSingleModelRequest(chatUrl, candidateModel, messagesPayload, onDelta);
+          for (const pzWait of [pzFuseMs, pzFuseMs * 2, 0]) { // only the last attempt may take as long as it needs
+            try {
+              return await callSingleModelRequest(chatUrl, candidateModel, messagesPayload, onDelta, pzWait, pzSignal);
+            } catch (pzE) {
+              if (!pzE || !pzE.pzNoResponse || !pzWait) throw pzE;
+              showToast(`${candidateModel} belum mulai menjawab dalam ${Math.round(pzWait / 1000)} detik, dikirim ulang...`);
+            }
           }
         } catch (err) {
           lastErr = err;
@@ -5184,26 +5160,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
 
     // ---------- ARTIFACTS ----------
     function registerArtifactsFromContent(content, sourceTitle) {
-      const regex = /```(html|svg|mermaid)\n([\s\S]*?)```/gi;
-      let match;
-      let latest = null;
-      while ((match = regex.exec(content)) !== null) {
-        const art = {
-          id: 'art_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-          title: sourceTitle ? sourceTitle.slice(0, 32) : `Artifact ${state.artifacts.length + 1}`,
-          lang: match[1].toLowerCase(),
-          code: match[2].trim(),
-          createdAt: Date.now()
-        };
-        state.artifacts.unshift(art);
-        latest = art;
-      }
-      if (latest) {
-        state.activeArtifactId = latest.id;
-        updateArtifactBadge();
-        renderArtifactDrawer();
-        openRightDrawer('artifact');
-      }
+      return window.pzArtifacts ? window.pzArtifacts.fromReply(content, sourceTitle) : Promise.resolve(null);
     }
 
     function updateArtifactBadge() {
@@ -5222,12 +5179,15 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         el.classList.add('hidden');
         el.classList.remove('flex');
       });
+      if (window.pzArtifacts) window.pzArtifacts.closed();
     }
 
-    function openRightDrawer(which) {
+    // stay: keep the panel open when it already is (the header buttons toggle it).
+    function openRightDrawer(which, stay) {
       const targetId = which + '-drawer';
       const el = document.getElementById(targetId);
       const isOpen = !el.classList.contains('hidden');
+      if (isOpen && stay) { if (which === 'artifact') renderArtifactDrawer(); if (which === 'hub') renderHubDrawer(); return; }
       closeAllRightDrawers();
       if (!isOpen) {
         el.classList.remove('hidden');
@@ -5237,133 +5197,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       }
     }
 
-    let artifactTab = 'preview';
-    function setArtifactTabUI(tab) {
-      artifactTab = tab;
-      ['preview', 'code', 'edit'].forEach(t => {
-        const btn = document.getElementById('art-tab-' + t);
-        btn.className = t === tab
-          ? 'px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider border-t border-l border-r border-ink bg-paper text-ink -mb-px'
-          : 'px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider border border-transparent text-inkMuted hover:text-ink';
-      });
-      renderArtifactDrawer();
-    }
-
-    function buildMermaidFallbackSvg(code, isDark) {
-      const bg = isDark ? '#14100C' : '#F4ECE0';
-      const card = isDark ? '#1D1712' : '#FAF5EC';
-      const ink = isDark ? '#F2E8D8' : '#1B130C';
-      const accent = isDark ? '#D25A38' : '#B04125';
-      const nodes = [];
-      const nodeMap = new Map();
-      const edges = [];
-      String(code || '').split('\n').forEach(raw => {
-        const line = raw.trim();
-        if (!line || /^(graph|flowchart|sequenceDiagram|%%|subgraph|end)/i.test(line)) return;
-        const m = line.match(/^([A-Za-z0-9_]+)(?:\[([^\]]+)\]|\(([^)]+)\)|\{([^}]+)\})?\s*(?:-->|--\s*([^->]+?)\s*-->|->)\s*([A-Za-z0-9_]+)(?:\[([^\]]+)\]|\(([^)]+)\)|\{([^}]+)\})?/);
-        if (m) {
-          const aId = m[1], aLbl = m[2] || m[3] || m[4] || aId;
-          const bId = m[6], bLbl = m[7] || m[8] || m[9] || bId;
-          if (!nodeMap.has(aId)) { nodeMap.set(aId, { id: aId, label: aLbl }); nodes.push(nodeMap.get(aId)); }
-          if (!nodeMap.has(bId)) { nodeMap.set(bId, { id: bId, label: bLbl }); nodes.push(nodeMap.get(bId)); }
-          edges.push({ from: aId, to: bId, label: (m[5] || '').trim() });
-        }
-      });
-      if (!nodes.length) {
-        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 140" width="520" height="140"><rect width="520" height="140" fill="${bg}"/><rect x="20" y="24" width="480" height="92" fill="${card}" stroke="${ink}" stroke-width="1.5"/><text x="260" y="66" text-anchor="middle" fill="${ink}" font-family="monospace" font-size="13">Mermaid Diagram Ready</text><text x="260" y="90" text-anchor="middle" fill="${accent}" font-family="monospace" font-size="11">${escapeHtml(String(code || '').split('\n')[0].slice(0, 52))}</text></svg>`;
-      }
-      const w = 520, rowH = 74, pad = 28, h = Math.max(160, nodes.length * rowH + pad * 2);
-      const pos = new Map();
-      nodes.forEach((n, idx) => pos.set(n.id, { x: w / 2, y: pad + idx * rowH + 22 }));
-      let edgeSvg = '';
-      edges.forEach(e => {
-        const p1 = pos.get(e.from), p2 = pos.get(e.to);
-        if (!p1 || !p2) return;
-        edgeSvg += `<line x1="${p1.x}" y1="${p1.y + 18}" x2="${p2.x}" y2="${p2.y - 20}" stroke="${accent}" stroke-width="2" marker-end="url(#arr)"/>`;
-        if (e.label) edgeSvg += `<text x="${p1.x + 12}" y="${(p1.y + p2.y) / 2}" fill="${accent}" font-family="monospace" font-size="10">${escapeHtml(e.label)}</text>`;
-      });
-      let nodeSvg = '';
-      nodes.forEach(n => {
-        const p = pos.get(n.id);
-        nodeSvg += `<rect x="${p.x - 135}" y="${p.y - 18}" width="270" height="36" fill="${card}" stroke="${ink}" stroke-width="1.6"/><text x="${p.x}" y="${p.y + 4}" text-anchor="middle" fill="${ink}" font-family="monospace" font-size="12">${escapeHtml(n.label.slice(0, 34))}</text>`;
-      });
-      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="${accent}"/></marker></defs><rect width="${w}" height="${h}" fill="${bg}"/>${edgeSvg}${nodeSvg}</svg>`;
-    }
-
-    function buildMermaidPreviewHtml(code, isDark) {
-      const bg = isDark ? '#14100C' : '#F4ECE0';
-      const ink = isDark ? '#F2E8D8' : '#1B130C';
-      const fallbackSvg = buildMermaidFallbackSvg(code, isDark);
-      const safeCode = JSON.stringify(String(code || ''));
-      return `<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>body{margin:0;padding:24px;min-height:100vh;background:${bg};color:${ink};display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:monospace;}#diag svg{max-width:100%;height:auto;}</style><script src="${PZ_ASSET_URL('assets/vendor/mermaid.min.js')}"><\/script></head><body><div id="diag">${fallbackSvg}</div><script>
-        (async () => {
-          if (typeof mermaid === 'undefined') return;
-          try {
-            mermaid.initialize({ startOnLoad: false, theme: ${isDark ? "'dark'" : "'base'"}, themeVariables: { primaryColor: '${isDark ? '#282019' : '#FAF5EC'}', primaryTextColor: '${ink}', primaryBorderColor: '${ink}', lineColor: '#B04125', fontFamily: 'monospace' } });
-            const out = await mermaid.render('mmd_svg_' + Date.now(), ${safeCode});
-            if (out && out.svg) document.getElementById('diag').innerHTML = out.svg;
-          } catch (e) {}
-        })();
-      <\/script></body></html>`;
-    }
-
-    function renderArtifactDrawer() {
-      const sel = document.getElementById('artifact-selector');
-      const iframe = document.getElementById('artifact-iframe');
-      const codeView = document.getElementById('artifact-code-view');
-      const editView = document.getElementById('artifact-edit-view');
-      const empty = document.getElementById('artifact-empty-state');
-      const titleEl = document.getElementById('artifact-title');
-      const metaEl = document.getElementById('artifact-meta');
-
-      sel.innerHTML = '';
-      if (!state.artifacts.length) {
-        empty.classList.remove('hidden');
-        iframe.classList.add('hidden');
-        codeView.classList.add('hidden');
-        editView.classList.add('hidden');
-        titleEl.textContent = 'Artifact Workspace';
-        metaEl.textContent = 'Belum ada artifact aktif';
-        return;
-      }
-      empty.classList.add('hidden');
-      state.artifacts.forEach(a => {
-        const opt = document.createElement('option');
-        opt.value = a.id;
-        opt.textContent = `${a.title} (${a.lang.toUpperCase()})`;
-        if (a.id === state.activeArtifactId) opt.selected = true;
-        sel.appendChild(opt);
-      });
-
-      const active = state.artifacts.find(a => a.id === state.activeArtifactId) || state.artifacts[0];
-      state.activeArtifactId = active.id;
-      titleEl.textContent = active.title;
-      metaEl.textContent = `${active.lang.toUpperCase()} · ${active.code.length} chars`;
-      codeView.textContent = active.code;
-      if (document.activeElement !== editView) editView.value = active.code;
-
-      iframe.classList.add('hidden');
-      codeView.classList.add('hidden');
-      editView.classList.add('hidden');
-
-      if (artifactTab === 'preview') {
-        iframe.classList.remove('hidden');
-        iframe.style.width = artifactViewport === 'mobile' ? '375px' : '100%';
-        iframe.style.borderLeft = artifactViewport === 'mobile' ? '1px solid #1B130C' : 'none';
-        iframe.style.borderRight = artifactViewport === 'mobile' ? '1px solid #1B130C' : 'none';
-        if (active.lang === 'svg') {
-          iframe.srcdoc = `<!DOCTYPE html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#F4ECE0;">${active.code}</body></html>`;
-        } else if (active.lang === 'mermaid') {
-          iframe.srcdoc = buildMermaidPreviewHtml(active.code, state.theme === 'dark');
-        } else {
-          iframe.srcdoc = active.code;
-        }
-      } else if (artifactTab === 'code') {
-        codeView.classList.remove('hidden');
-      } else {
-        editView.classList.remove('hidden');
-      }
-    }
+    function setArtifactTabUI(tab) { if (window.pzArtifacts) window.pzArtifacts.setTab(tab); }
+    function renderArtifactDrawer() { if (window.pzArtifacts) window.pzArtifacts.render(); }
 
     // ---------- HERMES HUB DRAWER (MEMORY / SKILLS / CRON / TASKS) ----------
     function updateHubBadge() {
@@ -5382,8 +5217,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       document.querySelectorAll('.hub-tab-btn').forEach(btn => {
         const active = btn.getAttribute('data-hub-tab') === activeHubTab;
         btn.className = active
-          ? 'hub-tab-btn px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider border-t border-l border-r border-ink bg-surface text-ink -mb-px'
-          : 'hub-tab-btn px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider border border-transparent text-inkMuted hover:text-ink';
+          ? 'hub-tab-btn flex-1 px-1 py-1.5 text-center font-mono text-[10px] uppercase tracking-wide border-t border-l border-r border-ink bg-surface text-ink -mb-px'
+          : 'hub-tab-btn flex-1 px-1 py-1.5 text-center font-mono text-[10px] uppercase tracking-wide border border-transparent text-inkMuted hover:text-ink';
       });
 
       const memList = document.getElementById('memory-list');
@@ -5536,6 +5371,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         </button>
       `).join('');
       pop.classList.remove('hidden');
+      const pzSel = list.children[slashSelectedIdx];
+      if (pzSel) list.scrollTop = pzSel.offsetTop - list.offsetTop - (list.clientHeight - pzSel.offsetHeight) / 2;
     }
 
     // ---------- COMMAND PALETTE (CTRL+K) ----------
@@ -5569,13 +5406,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           label: `Ganti Model ke ${m.id}`,
           group: 'Model',
           run: () => {
-            state.config.activeModel = m.id;
-            if (m.ctx) state.config.contextLimit = m.ctx;
-            safeSave(state);
-            renderModelPicker();
-            renderModelConfigView();
-            updateContextMeter();
-            showToast(`Model aktif: ${m.id}`);
+            window.pzModelMenu.pick(m.id);
           }
         });
       });
@@ -5601,7 +5432,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
 
     function renderCommandPaletteList(query) {
       const q = (query || '').trim().toLowerCase();
-      const items = getCommandPaletteItems().filter(i => i.label.toLowerCase().includes(q) || i.group.toLowerCase().includes(q));
+      const words = q.split(/\s+/).filter(Boolean);
+      const items = getCommandPaletteItems().filter(i => { const hay = (i.label + ' ' + i.group).toLowerCase(); return words.every(w => hay.includes(w)); }).slice(0, 60);
       const list = document.getElementById('cmd-palette-list');
       if (!items.length) {
         list.innerHTML = '<div class="p-4 text-center font-mono text-xs text-inkMuted">Perintah tidak ditemukan.</div>';
@@ -5614,6 +5446,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           <span class="font-mono text-[10px] uppercase px-1.5 py-0.5 border border-borderCol bg-surfaceAlt text-rust">${escapeHtml(item.group)}</span>
         </button>
       `).join('');
+      const cur = list.children[cmdSelectedIdx];
+      if (cur) cur.scrollIntoView({ block: 'nearest' });
     }
 
     function applyTheme(mode) {
@@ -5711,7 +5545,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
             <h1 class="font-serif text-3xl sm:text-[42px] text-ink leading-tight max-w-xl">${escapeHtml((I18N[state.lang] || I18N.id).heroHeading)}</h1>
             <p id="hero-penjaga-quip" class="text-sm text-inkMuted mt-2 max-w-md font-sans">${escapeHtml((I18N[state.lang] || I18N.id).heroSub)}</p>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-2xl mt-5 text-left">
+            <div class="pz-starters grid gap-2.5 w-full max-w-2xl mt-5 text-left">
               <button data-starter="Buat komponen kartu status rilis model AI bergaya Archival Cotton Press dalam HTML." class="archival-card p-3.5 hover:border-ink hover:shadow-[3px_3px_0_var(--shadow-ink)] transition-all">
                 <div class="font-mono text-[10px] uppercase tracking-widest text-rust mb-1">Live Artifact</div>
                 <div class="text-sm font-medium text-ink">Generate Kartu Status Model HTML</div>
@@ -5735,6 +5569,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
             </div>
           </div>
         `;
+        document.getElementById('chat-scroll').scrollTop = 0;
         updateContextMeter();
         if (typeof translateDomTree === 'function' && state.lang && state.lang !== 'id') translateDomTree(state.lang);
         return;
@@ -5758,7 +5593,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
                   </div>
                 </div>
                 ${filesHtml}
-                <div class="text-sm leading-relaxed whitespace-pre-wrap text-ink">${escapeHtml(m.content)}</div>
+                <div class="text-sm leading-relaxed whitespace-pre-wrap text-ink">${escapeHtml(m.content.length > 12000 ? m.content.slice(0, 10000) : m.content)}${m.content.length > 12000 ? `<div class="font-mono text-[10px] text-inkMuted mt-2">… ${(m.content.length - 10000).toLocaleString('id-ID')} karakter lagi tidak ditampilkan, tetapi tetap dikirim ke model.</div>` : ''}</div>
               </div>
             </div>
           `;
@@ -6195,8 +6030,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       safeSave(state);
       renderModelPicker();
       renderModelConfigView();
-      copyTextSafe(`ollama run ${ollamaTag}`);
-      showToast(`Ollama diset ke "${ollamaTag}" · Perintah "ollama run ${ollamaTag}" disalin!`);
+      copyText(`ollama run ${ollamaTag}`, `Ollama diset ke ${ollamaTag} · perintah disalin: ollama run ${ollamaTag}`);
     }
 
     async function searchHuggingFaceLocalModels() {
@@ -6246,7 +6080,6 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       const gotoLocal = document.getElementById('goto-local-ai-btn');
       if (gotoLocal) {
         gotoLocal.addEventListener('click', () => {
-          document.getElementById('model-picker-menu').classList.add('hidden');
           switchView('model');
           switchModelSubtab('localai');
         });
@@ -6355,8 +6188,16 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           toolResults.push({ tool: 'data_profiler', input: { file: f.name }, output: f.profile });
         });
       }
-      const txt = userMsg.content;
+      const txt = window.pzCommands.normalize(userMsg.content);
       const modeNow = state.execMode || 'auto';
+      isStreaming = true; // a slow command (/delegate, /browse, /learn) must not let a second message in
+      streamCancelFlag = false;
+      document.getElementById('stop-stream-btn').classList.remove('hidden');
+      document.getElementById('send-btn').classList.add('hidden');
+      renderChat();
+      try {
+      const pzAsked = window.pzCommands.check(txt);
+      if (pzAsked) toolResults.push(pzAsked);
       if (txt.startsWith('/browse ') || txt.startsWith('/open ')) {
         const targetUrl = txt.replace(/^\/(browse|open)\s+/i, '').trim();
         if (targetUrl && window.piluzeroBrowser) {
@@ -6365,10 +6206,10 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           toolResults.push({
             tool: 'builtin_browser_navigate',
             input: { url: pageData.url },
-            output: { opened_in_drawer: true, url: pageData.url, title: pageData.title || '', excerpt: pageData.text ? pageData.text.slice(0, 2600) : 'Halaman dibuka di Browser Bawaan.' }
+            output: { opened_in_drawer: true, url: pageData.url, title: pageData.title || '', excerpt: pageData.text.slice(0, 2600), error: pageData.error }
           });
         }
-      } else if (state.tools.browserBridge && /\b(buka|browse|cek web|baca halaman|lihat situs)\b/i.test(txt) && /https?:\/\/[^\s]+/i.test(txt)) {
+      } else if (state.tools.browserBridge && !(state.tools.desktopAgent !== false && window.pzStudio) && /\b(buka|browse|cek web|baca halaman|lihat situs)\b/i.test(txt) && /https?:\/\/[^\s]+/i.test(txt)) {
         const uMatch = txt.match(/https?:\/\/[^\s]+/i);
         if (uMatch && window.piluzeroBrowser) {
           window.piluzeroBrowser.open(uMatch[0]);
@@ -6376,7 +6217,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           toolResults.push({
             tool: 'builtin_browser_navigate',
             input: { url: pageData.url },
-            output: { opened_in_drawer: true, url: pageData.url, excerpt: pageData.text ? pageData.text.slice(0, 2600) : 'Halaman dibuka di Browser Bawaan.' }
+            output: { opened_in_drawer: true, url: pageData.url, excerpt: pageData.text.slice(0, 2600), error: pageData.error }
           });
         }
       }
@@ -6441,7 +6282,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       if (txt.startsWith('/remember ')) {
         const fact = txt.slice(10).trim();
         if (fact) {
-          state.memories.unshift({ id: 'mem_' + Date.now(), text: fact });
+          await window.pzMemory.add(fact);
           updateHubBadge();
           toolResults.push({ tool: 'memory_save', input: { text: fact }, output: { saved: fact, total_memories: state.memories.length } });
         }
@@ -6463,7 +6304,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         }
       } else if (txt === '/learn' || txt.startsWith('/learn ')) {
         const hint = txt.slice(6).trim();
-        const res = distillSkillFromThread(hint);
+        const res = await window.pzAI.distill(hint);
         if (res) {
           toolResults.push({ tool: 'skill_auto_learn', input: { focus: hint || 'active_thread' }, output: { action: res.action, skill: res.skill.name, version: res.skill.version, rule: res.skill.body } });
         }
@@ -6526,6 +6367,9 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         }
       }
 
+      } catch (pzErr) {
+        toolResults.push({ tool: 'slash_error', input: { command: txt.slice(0, 200) }, output: { ok: false, error: String((pzErr && pzErr.message) || pzErr).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') } });
+      }
       const asstMsg = {
         id: 'a_' + Date.now(),
         role: 'assistant',
@@ -6542,16 +6386,12 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       renderSidebarThreads();
       renderChat();
 
-      isStreaming = true;
-      streamCancelFlag = false;
-      document.getElementById('stop-stream-btn').classList.remove('hidden');
-      document.getElementById('send-btn').classList.add('hidden');
       setAgentMood('thinking');
 
       const tStart = performance.now();
       let ttftMs = 0;
 
-      const isDirectSlash = toolResults.some(t => ['memory_save', 'task_add', 'skill_create', 'skill_auto_learn', 'delegate_task', 'js_sandbox', 'crypto_hash', 'base64_codec', 'json_validator', 'workspace_fs_list', 'workspace_fs_read', 'workspace_fs_write', 'approval_gate'].includes(t.tool));
+      const isDirectSlash = toolResults.some(t => ['memory_save', 'task_add', 'skill_create', 'skill_auto_learn', 'delegate_task', 'js_sandbox', 'crypto_hash', 'base64_codec', 'json_validator', 'workspace_fs_list', 'workspace_fs_read', 'workspace_fs_write', 'approval_gate', 'slash_error'].includes(t.tool)) || window.pzCommands.isAnswer(toolResults, txt);
       try {
         if (state.tools.ragVault && !isDirectSlash && typeof retrieveRagChunks === 'function') {
           const ragHits = retrieveRagChunks(userMsg.content, 3);
@@ -6700,10 +6540,6 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           const parsedTags = extractSkillTagsFromLiveReply(asstMsg.content);
           asstMsg.content = parsedTags.cleaned;
           const learnedItems = parsedTags.learned.slice();
-          if (!learnedItems.length) {
-            const autoRes = inferSkillFromPromptAndTools(userMsg.content, toolResults);
-            if (autoRes) learnedItems.push(autoRes);
-          }
           if (learnedItems.length) {
             learnedItems.forEach(lr => {
               asstMsg.tools.push({
@@ -6895,38 +6731,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           ? 'Provider: belum terhubung - gunakan Deteksi di atas kolom chat'
           : `Provider: ${preset.name} · ${state.config.activeModel}`;
 
-      const menu = document.getElementById('model-picker-options');
-      menu.innerHTML = state.models.map(m => {
-        const active = m.id === state.config.activeModel;
-        return `
-          <button data-pick-model="${escapeHtml(m.id)}" class="w-full text-left p-2 border transition-colors ${
-            active ? 'bg-paper border-ink' : 'bg-surface border-transparent hover:bg-surfaceAlt'
-          }">
-            <div class="flex items-center justify-between">
-              <span class="font-mono text-xs font-semibold text-ink">${escapeHtml(m.id)}</span>
-              <span class="flex items-center gap-1">${isModelVoiceCapable(m.id) ? '<span class="font-mono text-[9px] px-1 py-0.5 border border-ink bg-paper text-[#166534]">VOICE</span>' : ''}<span class="font-mono text-[9px] px-1.5 py-0.5 bg-surfaceAlt border border-borderCol text-rust">${escapeHtml(m.tag)}</span></span>
-            </div>
-            <div class="text-[11px] text-inkMuted mt-0.5">${escapeHtml(m.desc)}</div>
-          </button>
-        `;
-      }).join('');
-
-      const grid = document.getElementById('model-registry-grid');
-      if (grid) {
-        grid.innerHTML = state.models.map(m => `
-          <div class="border p-3.5 ${m.id === state.config.activeModel ? 'border-ink bg-paper shadow-[2px_2px_0_var(--shadow-ink)]' : 'border-borderCol bg-surface'}">
-            <div class="flex items-center justify-between mb-1">
-              <span class="font-mono text-xs font-semibold">${escapeHtml(m.id)}</span>
-              <span class="font-mono text-[9px] uppercase px-1.5 py-0.5 border border-borderCol text-rust">${escapeHtml(m.tag)}</span>
-            </div>
-            <p class="text-xs text-inkMuted mb-3">${escapeHtml(m.desc)}</p>
-            <div class="flex items-center justify-between font-mono text-[10px]">
-              <span class="text-inkMuted">CTX ${Math.round((m.ctx || 128000) / 1000)}K</span>
-              <button data-pick-model="${escapeHtml(m.id)}" class="text-rust hover:underline uppercase">${m.id === state.config.activeModel ? 'Aktif' : 'Gunakan'}</button>
-            </div>
-          </div>
-        `).join('');
-      }
+      if (window.pzModelMenu) window.pzModelMenu.refresh();
       updateVoiceCapabilityUI();
       renderArenaSelectors();
     }
@@ -7506,32 +7311,16 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       });
 
       // Model Picker Dropdown
-      const pickerMenu = document.getElementById('model-picker-menu');
-      document.getElementById('model-picker-btn').addEventListener('click', (e) => {
-        e.stopPropagation();
-        pickerMenu.classList.toggle('hidden');
-      });
       document.addEventListener('click', (e) => {
-        if (!e.target.closest('#model-picker-menu') && !e.target.closest('#model-picker-btn')) pickerMenu.classList.add('hidden');
         if (!e.target.closest('#tools-popover') && !e.target.closest('#tools-popover-btn')) document.getElementById('tools-popover').classList.add('hidden');
         if (!e.target.closest('#slash-popover') && !e.target.closest('#prompt-input')) document.getElementById('slash-popover').classList.add('hidden');
       });
       document.addEventListener('click', (e) => {
         const pick = e.target.closest('[data-pick-model]');
         if (!pick) return;
-        const modelId = pick.getAttribute('data-pick-model');
-        state.config.activeModel = modelId;
-        const found = state.models.find(m => m.id === modelId);
-        if (found && found.ctx) state.config.contextLimit = found.ctx;
-        pickerMenu.classList.add('hidden');
-        safeSave(state);
-        renderModelPicker();
-        renderModelConfigView();
-        updateContextMeter();
-        showToast(`Model aktif: ${modelId}`);
+        window.pzModelMenu.pick(pick.getAttribute('data-pick-model'));
       });
       document.getElementById('goto-model-config-btn').addEventListener('click', () => {
-        pickerMenu.classList.add('hidden');
         switchView('model');
       });
 
@@ -7550,16 +7339,14 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       document.getElementById('memory-add-btn').addEventListener('click', () => {
         const inp = document.getElementById('memory-new-input');
         const txt = inp.value.trim();
-        if (!txt) return;
-        state.memories.unshift({ id: 'mem_' + Date.now(), text: txt });
+        if (!txt) { inp.focus(); showToast('Tulis dulu fakta yang mau diingat', 'error'); return; }
         inp.value = '';
-        safeSave(state); renderHubDrawer(); updateContextMeter(); showToast('Memori ditambahkan');
+        window.pzMemory.add(txt).then(() => { renderHubDrawer(); updateContextMeter(); showToast('Memori ditambahkan'); }, (err) => { inp.value = txt; showToast('Memori gagal disimpan: ' + err.message, 'error'); });
       });
       document.getElementById('memory-list').addEventListener('click', (e) => {
         const del = e.target.closest('[data-del-mem]');
         if (!del) return;
-        state.memories = state.memories.filter(m => m.id !== del.getAttribute('data-del-mem'));
-        safeSave(state); renderHubDrawer(); updateContextMeter();
+        window.pzMemory.remove(del.getAttribute('data-del-mem')).then(() => { safeSave(state); renderHubDrawer(); updateContextMeter(); }, (err) => showToast('Memori gagal dihapus: ' + err.message, 'error'));
       });
       const hubAutoCtx = document.getElementById('hub-autocontext-toggle');
       if (hubAutoCtx) {
@@ -7676,9 +7463,10 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       });
 
       document.getElementById('skill-distill-btn').addEventListener('click', () => {
-        const res = distillSkillFromThread('');
-        if (!res) { showToast('Kirim minimal 1 pesan di chat agar Hermes bisa mempelajari polanya', 'error'); return; }
-        showToast(`Skill "${res.skill.name}" (v${res.skill.version}) berhasil dipelajari!`);
+        const btn = document.getElementById('skill-distill-btn');
+        btn.disabled = true;
+        showToast('Model sedang menyuling skill dari percakapan ini...');
+        window.pzAI.distill('').then((res) => showToast(`Skill "${res.skill.name}" (v${res.skill.version}) berhasil dipelajari!`), (err) => showToast(err.message, 'error')).finally(() => { btn.disabled = false; });
       });
       document.getElementById('skill-add-btn').addEventListener('click', () => {
         const n = document.getElementById('skill-new-name');
@@ -7945,50 +7733,8 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         }
       });
 
-      // Artifact Controls (Live Preview, Code, Live Edit, Desktop/Mobile)
-      document.getElementById('art-tab-preview').addEventListener('click', () => setArtifactTabUI('preview'));
-      document.getElementById('art-tab-code').addEventListener('click', () => setArtifactTabUI('code'));
-      document.getElementById('art-tab-edit').addEventListener('click', () => setArtifactTabUI('edit'));
-      document.getElementById('artifact-edit-view').addEventListener('input', (e) => {
-        const active = state.artifacts.find(x => x.id === state.activeArtifactId);
-        if (active) {
-          active.code = e.target.value;
-          document.getElementById('artifact-code-view').textContent = active.code;
-          document.getElementById('artifact-meta').textContent = `${active.lang.toUpperCase()} · ${active.code.length} chars (edited)`;
-          safeSave(state);
-        }
-      });
-      document.getElementById('artifact-viewport-btn').addEventListener('click', (e) => {
-        artifactViewport = artifactViewport === 'desktop' ? 'mobile' : 'desktop';
-        e.target.textContent = artifactViewport === 'desktop' ? 'Desktop' : 'Mobile 375';
-        renderArtifactDrawer();
-      });
-      document.getElementById('artifact-selector').addEventListener('change', (e) => {
-        state.activeArtifactId = e.target.value; renderArtifactDrawer();
-      });
-      document.getElementById('artifact-copy-btn').addEventListener('click', () => {
-        const a = state.artifacts.find(x => x.id === state.activeArtifactId);
-        if (a) copyText(a.code, 'Kode artifact tersalin');
-      });
-      document.getElementById('artifact-download-btn').addEventListener('click', () => {
-        const a = state.artifacts.find(x => x.id === state.activeArtifactId);
-        if (!a) return;
-        let content = a.code;
-        let ext = a.lang || 'html';
-        let mime = 'text/plain;charset=utf-8';
-        if (a.lang === 'mermaid') {
-          const iframe = document.getElementById('artifact-iframe');
-          const liveSvg = iframe && iframe.contentDocument && iframe.contentDocument.querySelector('#diag svg');
-          content = liveSvg ? liveSvg.outerHTML : buildMermaidFallbackSvg(a.code, state.theme === 'dark');
-          ext = 'svg';
-          mime = 'image/svg+xml;charset=utf-8';
-        }
-        const blob = new Blob([content], { type: mime });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url; link.download = `piluzero_artifact.${ext}`; link.click();
-        URL.revokeObjectURL(url); showToast('Artifact berhasil diunduh');
-      });
+      // Artifact controls
+      if (window.pzArtifacts) window.pzArtifacts.bind();
 
       // Composer & Attachments
       const promptInput = document.getElementById('prompt-input');
@@ -8004,7 +7750,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           const items = Array.from(slashPop.querySelectorAll('[data-slash-pick]'));
           if (e.key === 'ArrowDown' && items.length) { e.preventDefault(); slashSelectedIdx = (slashSelectedIdx + 1) % items.length; updateSlashPopover(); return; }
           if (e.key === 'ArrowUp' && items.length) { e.preventDefault(); slashSelectedIdx = (slashSelectedIdx - 1 + items.length) % items.length; updateSlashPopover(); return; }
-          if ((e.key === 'Tab' || e.key === 'Enter') && items[slashSelectedIdx]) {
+          if (e.key === 'Enter' && /^\/(help|ls|learn)$/i.test(promptInput.value.trim())) { /* complete: sent below */ } else if ((e.key === 'Tab' || e.key === 'Enter') && items[slashSelectedIdx]) {
             e.preventDefault();
             promptInput.value = items[slashSelectedIdx].getAttribute('data-slash-pick');
             slashPop.classList.add('hidden');
@@ -8032,15 +7778,15 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
           };
           reader.readAsDataURL(file);
         } else {
-          const reader = new FileReader();
-          reader.onload = () => {
-            const raw = String(reader.result || '').slice(0, 60000);
-            const profile = profileStructuredData(file.name, raw);
-            attachedFiles.push({ name: file.name, isImage: false, profile, content: raw });
-            renderAttachments(); updateContextMeter();
-            if (profile) showToast(`Data Profiler: ${profile.totalRows} baris, ${profile.columns.length} kolom siap dianalisis`);
-          };
-          reader.readAsText(file);
+          let raw = '';
+          try { raw = await window.pzDocs.ofFile(file); } catch (err) { showToast(`${file.name}: ${err.message}`, 'error'); return; }
+          const cut = raw.length > 200000;
+          if (cut) raw = raw.slice(0, 200000);
+          const profile = window.pzDocs.isDocument(file.name) ? null : profileStructuredData(file.name, raw);
+          attachedFiles.push({ name: file.name, isImage: false, profile, content: raw + (cut ? '\n…(dipotong di 200.000 karakter)' : '') });
+          renderAttachments(); updateContextMeter();
+          if (profile) showToast(`Data Profiler: ${profile.totalRows} baris, ${profile.columns.length} kolom siap dianalisis`);
+          else if (window.pzDocs.isDocument(file.name)) showToast(`${file.name}: ${raw.length.toLocaleString('id-ID')} karakter teks terbaca`);
         }
       }
 
@@ -8104,12 +7850,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         if (previewBtn) {
           const el = document.querySelector(`[data-code-store="${previewBtn.getAttribute('data-preview-code')}"]`);
           if (el) {
-            const txt = el.textContent.trim();
-            const isMmd = /^(graph|flowchart|sequenceDiagram|classDiagram|stateDiagram|erDiagram|gantt|pie)\b/i.test(txt);
-            const art = { id: 'art_' + Date.now(), title: getActiveThread().title, lang: isMmd ? 'mermaid' : (txt.startsWith('<svg') ? 'svg' : 'html'), code: el.textContent, createdAt: Date.now() };
-            state.artifacts.unshift(art);
-            state.activeArtifactId = art.id;
-            updateArtifactBadge(); openRightDrawer('artifact');
+            window.pzArtifacts.fromBlock(previewBtn.getAttribute('data-preview-code'), el.textContent);
           }
           return;
         }
@@ -8473,7 +8214,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
 
       document.getElementById('add-custom-model-btn').addEventListener('click', () => {
         const id = document.getElementById('cfg-model-id').value.trim();
-        if (!id) return;
+        if (!id) { document.getElementById('cfg-model-id').focus(); showToast('Tulis dulu ID model', 'error'); return; }
         const hasVoice = !!document.getElementById('cfg-model-voice')?.checked;
         const existingModel = state.models.find(m => m.id === id);
         if (!existingModel) {
@@ -8957,7 +8698,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
           base = window.location.origin + window.location.pathname;
         } else {
-          return ''; // desktop: desktop/remote-lan.js builds the real LAN link
+          return ''; // desktop: desktop/remote/remote-lan.js builds the real LAN link
         }
       }
       const sep = base.includes('?') ? '&' : '?';
@@ -9068,6 +8809,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         const passed = state.evalSuite.filter(e => e.status === 'pass').length;
         reply = `Eval Bench selesai: ${passed}/${state.evalSuite.length} PASS pada ${state.config.activeModel}.`;
       } else {
+        while (isStreaming) await new Promise((r) => setTimeout(r, 250));
         await sendPrompt(cmd);
         const t = getActiveThread();
         const last = t.messages[t.messages.length - 1];
@@ -9564,31 +9306,15 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       return chunks;
     }
 
-    function extractReadableTextFromPdfBuffer(buf) {
-      const bytes = new Uint8Array(buf);
-      let raw = '';
-      for (let i = 0; i < Math.min(bytes.length, 600000); i++) {
-        const c = bytes[i];
-        raw += (c >= 32 && c <= 126) || c === 10 || c === 13 ? String.fromCharCode(c) : ' ';
-      }
-      const matches = [];
-      const re = /\(([^()\\]{3,200})\)/g;
-      let m;
-      while ((m = re.exec(raw)) !== null) {
-        const s = m[1].replace(/\s+/g, ' ').trim();
-        if (/[a-zA-Z0-9]{2,}/.test(s)) matches.push(s);
-      }
-      return matches.length > 8 ? matches.join(' ') : raw.replace(/[^a-zA-Z0-9\s.,:;!?()\-\/\n]/g, ' ').replace(/\s{2,}/g, ' ').slice(0, 24000);
-    }
-
     function addDocumentToVault(name, text) {
       const chunks = chunkDocumentText(text);
-      if (!chunks.length) { showToast('Dokumen kosong atau tidak dapat dibaca teksnya', 'error'); return; }
+      if (!chunks.length) { showToast('Dokumen kosong atau tidak dapat dibaca teksnya', 'error'); return null; }
       const doc = { id: 'vdoc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name, enabled: true, chars: text.length, chunks, ts: Date.now() };
       ragVaultState.docs.unshift(doc);
       saveVaultDocToDB(doc);
       renderVaultUI();
       showToast(`"${name}" diindeks (${chunks.length} chunk) ke Knowledge Vault`);
+      return doc;
     }
 
     function retrieveRagChunks(query, topK = 3) {
@@ -9652,15 +9378,9 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       const handleFiles = async (fileList) => {
         for (const f of Array.from(fileList || [])) {
           try {
-            if (f.name.toLowerCase().endsWith('.pdf')) {
-              const buf = await f.arrayBuffer();
-              addDocumentToVault(f.name, extractReadableTextFromPdfBuffer(buf));
-            } else {
-              const txt = await f.text();
-              addDocumentToVault(f.name, txt);
-            }
+            addDocumentToVault(f.name, await window.pzDocs.ofFile(f));
           } catch (err) {
-            showToast(`Gagal membaca ${f.name}`, 'error');
+            showToast(`${f.name}: ${err.message}`, 'error');
           }
         }
       };
@@ -9691,6 +9411,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         testBtn.addEventListener('click', () => {
           const q = (document.getElementById('vault-test-query').value || '').trim();
           const out = document.getElementById('vault-test-out');
+          if (!q) { document.getElementById('vault-test-query').focus(); showToast('Tulis dulu pertanyaan untuk diuji ke Vault', 'error'); }
           if (!q || !out) return;
           const hits = retrieveRagChunks(q, 3);
           out.classList.remove('hidden');
@@ -9929,8 +9650,6 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       const gotoOrch = document.getElementById('goto-orchestrator-btn');
       if (gotoOrch) {
         gotoOrch.addEventListener('click', () => {
-          const pm = document.getElementById('model-picker-menu');
-          if (pm) pm.classList.add('hidden');
           switchView('orchestrator');
         });
       }
@@ -9946,7 +9665,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       const runBtn = document.getElementById('orch-run-btn');
       if (runBtn) runBtn.addEventListener('click', () => runOrchestratorMission(false));
       const stopBtn = document.getElementById('orch-stop-btn');
-      if (stopBtn) stopBtn.addEventListener('click', () => { orchState.cancelled = true; });
+      if (stopBtn) stopBtn.addEventListener('click', () => { orchState.cancelled = true; if (window.pzAI.stopMission) window.pzAI.stopMission(); });
       const clrBtn = document.getElementById('orch-clear-btn');
       if (clrBtn) clrBtn.addEventListener('click', () => {
         orchState.cancelled = true;
@@ -9972,7 +9691,7 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         if (!orchState.finalWalkthrough) return;
         const th = getActiveThread();
         th.messages.push({ id: 'u_' + Date.now(), role: 'user', content: `[Mission Orchestrator] ${orchState.goal}`, ts: Date.now() });
-        th.messages.push({ id: 'a_' + (Date.now() + 1), role: 'assistant', model: state.config.activeModel, content: orchState.finalWalkthrough, ts: Date.now(), telemetry: { ttftMs: 120, tokens: estimateTokens(orchState.finalWalkthrough), tps: 85 } });
+        th.messages.push({ id: 'a_' + (Date.now() + 1), role: 'assistant', model: state.config.activeModel, content: orchState.finalWalkthrough, ts: Date.now(), telemetry: null });
         safeSave(state);
         switchView('chat');
         renderChat();
@@ -10011,14 +9730,14 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       if (!perms.fileSystem) return { ok: false, error: 'Izin Akses File & Folder dinonaktifkan di Params.' };
       if (window.piluzeroDesktop && typeof window.piluzeroDesktop.writeFile === 'function') {
         try {
-          await window.piluzeroDesktop.writeFile(targetPath, content);
-          return { ok: true, path: targetPath, method: 'Native OS Disk' };
+          const res = (await window.piluzeroDesktop.writeFile(targetPath, content)) || {};
+          if (res.ok === false) return { ok: false, error: res.denied ? 'Ditolak pengguna.' : (res.error || 'File tidak tertulis.') };
+          return { ok: true, path: res.path || targetPath, method: 'Native OS Disk' };
         } catch (err) {
           return { ok: false, error: err.message };
         }
       }
-      downloadTextFile(String(targetPath || 'output.txt').split('/').pop(), content, 'text/plain');
-      return { ok: true, path: targetPath, method: 'Unduh ke Komputer' };
+      return { ok: false, error: 'Menulis file hanya tersedia di aplikasi desktop PILUSZERO.' };
     }
 
     function openExternalUrlSafely(url) {
@@ -10043,6 +9762,14 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
     function pzGetWebview() {
       const vp = document.getElementById('hdr-br-viewport');
       return (vp && vp.querySelector('webview')) || null;
+    }
+    function pzAddress(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      if (/^https?:\/\//i.test(s)) { try { return new URL(s).href; } catch (_) { return ''; } }
+      if (!/\s/.test(s) && /^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?([/?#]|$)/i.test(s)) return pzAddress('http://' + s);
+      if (!/\s/.test(s) && /^[^/?#@]+\.[^/?#.@\s]{2,}(:\d+)?([/?#]|$)/.test(s)) return pzAddress('https://' + s);
+      return 'https://www.bing.com/search?q=' + encodeURIComponent(s);
     }
     function pzWebviewNavigate(vp, url) {
       let wv = pzGetWebview();
@@ -10200,9 +9927,9 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       const hdrBrHist = ['https://pilusprofile.web.app'];
       let hdrBrIdx = 0;
       const navHdrBrowser = (rawUrl, push = true) => {
-        let u = String(rawUrl || '').trim();
-        if (!u) return;
-        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+        if (!String(rawUrl || '').trim()) return;
+        const u = pzAddress(rawUrl);
+        if (!u) { showToast(`Alamat tidak valid: ${String(rawUrl).slice(0, 80)}`, 'error'); return; }
         const inEl = document.getElementById('hdr-br-url');
         if (inEl) inEl.value = u;
         if (push) {
@@ -10256,17 +9983,13 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
         },
         openExternal: (url) => openExternalUrlSafely(url || window.piluzeroBrowser.getCurrentUrl()),
         readPage: async (url) => {
-          const target = /^https?:\/\//i.test(url) ? url : ('https://' + url);
+          const target = pzAddress(url);
+          if (!target) return { url: String(url), title: '', text: '', error: 'Alamat tidak valid.' };
           const live = await pzWebviewRead(target);
           if (live) return live;
-          try {
-            const res = await fetch('https://r.jina.ai/' + target);
-            if (res.ok) {
-              const md = await res.text();
-              return { url: target, title: 'Web Page', text: md.slice(0, 6000) };
-            }
-          } catch (_) {}
-          return { url: target, title: 'Web Page', text: `Halaman ${target} sudah dibuka di Browser Bawaan PILUSZERO.` };
+          const r = await fetchWebUrlBridge(target);
+          if (r.ok) return { url: r.url, title: r.title || '', text: r.fullText.slice(0, 6000) };
+          return { url: target, title: '', text: '', error: 'Isi halaman tidak terbaca: ' + r.error };
         }
       };
 
@@ -11029,16 +10752,32 @@ return { P_kW: Number((P_watt / 1000).toFixed(3)), pf };</textarea>
       if (typeof lucide !== 'undefined') lucide.createIcons();
     });
   </script>
-  <script src="desktop/icons.js"></script>
-  <script src="desktop/desktop-ui.js"></script>
-  <script src="desktop/agent-tools.js"></script>
-  <script src="desktop/approval-ui.js"></script>
-  <script src="desktop/agent-ui.js"></script>
-  <script src="desktop/real-ai.js"></script>
-  <script src="desktop/remote-lan.js"></script>
-  <script src="desktop/voice.js"></script>
-  <script src="desktop/stream-render.js"></script>
-  <script src="desktop/layout-guard.js"></script>
-  <script src="desktop/core-client.js"></script>
+  <script src="desktop/ui/icons.js"></script>
+  <script src="desktop/ui/update-dialog.js"></script>
+  <script src="desktop/ui/model-menu.js"></script>
+  <script src="desktop/artifact/parse.js"></script>
+  <script src="desktop/artifact/panel.js"></script>
+  <script src="desktop/files/documents.js"></script>
+  <script src="desktop/agent/tools.js"></script>
+  <script src="desktop/agent/approval.js"></script>
+  <script src="desktop/agent/activity.js"></script>
+  <script src="desktop/ai/connection.js"></script>
+  <script src="desktop/ai/orchestrator.js"></script>
+  <script src="desktop/ai/delegate.js"></script>
+  <script src="desktop/ai/cron.js"></script>
+  <script src="desktop/ai/sketch.js"></script>
+  <script src="desktop/ai/learn.js"></script>
+  <script src="desktop/ai/memory.js"></script>
+  <script src="desktop/ai/studio.js"></script>
+  <script src="desktop/remote/remote-lan.js"></script>
+  <script src="desktop/chat/voice.js"></script>
+  <script src="assets/vendor/marked.umd.js"></script>
+  <script src="assets/vendor/purify.min.js"></script>
+  <script src="desktop/chat/markdown.js"></script>
+  <script src="desktop/chat/commands.js"></script>
+  <script src="desktop/chat/stream-render.js"></script>
+  <script src="desktop/ui/layout-guard.js"></script>
+  <script src="desktop/agent/core-client.js"></script>
+  <script src="desktop/agent/follow-up.js"></script>
 </body>
 </html>

@@ -41,5 +41,14 @@ const names = Object.keys(built);
 add(`core di paket identik dengan out/core-runtime (${Object.keys(packed).length} file)`,
   names.length > 0 && names.length === Object.keys(packed).length && names.every((k) => packed[k] === built[k]));
 
+// The ready-made Rust parts: ripgrep (file search) and oxc (JSX / TSX in the Artifact panel). A .node file only loads
+// from outside the archive.
+const res = path.join(root, 'dist', 'win-unpacked', 'resources');
+const rg = path.join(res, 'bin', 'rg.exe');
+const rgOut = fs.existsSync(rg) ? require('child_process').spawnSync(rg, ['--version'], { encoding: 'utf8' }).stdout || '' : '';
+add(`ripgrep di paket jalan (${rgOut.split('\n')[0].trim() || 'tidak ada'})`, /^ripgrep \d/.test(rgOut));
+const natives = Object.keys(hashes(path.join(res, 'app.asar.unpacked'))).filter((f) => f.endsWith('.node'));
+add(`oxc di luar asar (${natives.join(', ') || 'tidak ada'})`, natives.some((f) => /oxc/i.test(f)));
+
 for (const [n, ok] of checks) console.log((ok ? 'PASS ' : 'FAIL ') + n);
 process.exit(checks.every((c) => c[1]) ? 0 : 1);

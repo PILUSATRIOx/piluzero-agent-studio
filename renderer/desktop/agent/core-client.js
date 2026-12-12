@@ -123,11 +123,13 @@
   const noResponseToast = (p) => { try { showToast(`${p.model} belum mulai menjawab dalam ${p.seconds} detik, dikirim ulang...`); } catch (_) {} };
 
   // ------------------------------------------------------------------ model calls -> core llm.chat
-  window.callLiveHttpsModel = async function (messagesPayload, onDelta, overrideModel) {
+  // opts.signal: the caller has its own way to stop (cron, sub-agents); the Stop button then leaves this call alone.
+  window.callLiveHttpsModel = async function (messagesPayload, onDelta, overrideModel, opts) {
     const conn = connection();
+    const own = opts && opts.signal;
     // The Stop button aborts streamAbortController; this call listens to it (a fresh one per call, as before).
     const ctrl = new AbortController();
-    streamAbortController = ctrl;
+    if (!own) streamAbortController = ctrl;
     const wantDeltas = typeof onDelta === 'function';
     try {
       const r = await run('llm.chat', {
@@ -138,7 +140,7 @@
         stream: !!state.config.streaming && wantDeltas,
         wantDeltas
       }, {
-        signal: ctrl.signal,
+        signal: own || ctrl.signal,
         onNotify: (method, p) => {
           if (method === 'llm.delta' && wantDeltas) onDelta({ content: p.content || '', reasoning: p.reasoning || '', usedModel: p.usedModel });
           else if (method === 'llm.fallback') fallbackToast(p.model);
@@ -150,7 +152,7 @@
     } catch (e) {
       if (!unavailable(e)) throw e;
       useJavascript(e);
-      return jsLive(messagesPayload, onDelta, overrideModel);
+      return jsLive(messagesPayload, onDelta, overrideModel, opts);
     }
   };
 
@@ -161,28 +163,30 @@
   const userStopped = () => typeof streamCancelFlag !== 'undefined' && !!streamCancelFlag;
   const within = (p, ms, fallback) => Promise.race([p, new Promise((r) => setTimeout(() => r(fallback), ms))]);
 
-  T.call = async function (payload, asstMsg, onDelta) {
-    if (!agentOn()) return window.callLiveHttpsModel(payload, onDelta);
+  T.call = async function (payload, asstMsg, onDelta, opts) {
+    const o = opts || {};
+    if (!agentOn()) return window.callLiveHttpsModel(payload, onDelta, undefined, o);
     const st = await D.core.ensure().catch(() => null);
     if (!st || st.state !== 'ready') {
       useJavascript(new Error((st && st.error) || 'Core Python tidak tersedia.'));
-      return jsCall(payload, asstMsg, onDelta);
+      return jsCall(payload, asstMsg, onDelta, opts);
     }
     const conn = connection();
     const info = await within(T.ready, 1500, null);
     let memoryText = '';
     try { memoryText = ((await within(D.memRead(), 1500, null)) || {}).text || ''; } catch (_) {}
+    if (window.pzMemory) memoryText = window.pzMemory.missingFrom(payload[0] && payload[0].content, memoryText);
 
     // Checkpoint run: every file the agent writes / edits / deletes is recorded so it can be undone.
     const startedAt = Date.now();
     let runId = null;
-    try { runId = D.agentBegin ? await D.agentBegin() : null; } catch (_) {}
+    try { runId = o.run || (D.agentBegin ? await D.agentBegin() : null); } catch (_) {} // o.run: see agent/follow-up.js
     if (asstMsg) { asstMsg.pzRun = runId; asstMsg.pzStarted = startedAt; }
-    window.pzAgentMinTokens = T.AGENT_MIN_TOKENS;
-    const ctx = { plan: null, instructions: new Set() };
+    if (!o.background) window.pzAgentMinTokens = T.AGENT_MIN_TOKENS;
+    const ctx = { plan: null, instructions: new Set(), background: !!o.background };
     const ctrl = new AbortController();
-    streamAbortController = ctrl;
-    const poll = setInterval(() => { if (userStopped() && !ctrl.signal.aborted) ctrl.abort(); }, 150);
+    if (o.signal) o.signal.addEventListener('abort', () => ctrl.abort(), { once: true }); else streamAbortController = ctrl;
+    const poll = o.signal ? 0 : setInterval(() => { if (userStopped() && !ctrl.signal.aborted) ctrl.abort(); }, 150);
     let r;
     try {
       r = await run('agent.run', {
@@ -204,11 +208,11 @@
       usedPython();
     } finally {
       clearInterval(poll);
-      window.pzAgentMinTokens = 0;
-      if (runId) { try { await D.agentEnd(runId); } catch (_) {} }
+      if (!o.background) window.pzAgentMinTokens = 0;
+      if (runId && !o.run) { try { await D.agentEnd(runId); } catch (_) {} }
       if (asstMsg) asstMsg.pzDurationMs = Date.now() - startedAt;
     }
-    T.notifyDone(r.steps, Date.now() - startedAt, asstMsg);
+    if (!o.background && !o.run) T.notifyDone(r.steps, Date.now() - startedAt, asstMsg);
     return { content: r.content, reasoning: r.reasoning, usedModel: r.usedModel, steps: r.steps };
   };
 })();

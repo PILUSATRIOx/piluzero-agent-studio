@@ -87,6 +87,18 @@ class MockModels:
                         return self._send(200, json.dumps({'choices': [{'message': {'content': 'tanpa stream'}}]}).encode())
                     ev = sse([delta(reasoning='r1 '), delta(reasoning='r2'), delta(content='Ha'), delta(content='lo 🙂'), delta(content=' dunia')])
                     return self._send(200, b'', 'text/event-stream', chunks=[(ev[i:i + 7], 0) for i in range(0, len(ev), 7)])
+                if model == 'combo-putar':  # round robin: Cloudflare first, then another member
+                    first = sum(1 for r in mock.requests if r['body'].get('model') == model) == 1
+                    if first:
+                        return self._send(200, sse([{'model': '@cf/meta/llama', 'choices': [{'delta': {'content': 'a=.'}}]}]), 'text/event-stream')
+                    return self._send(200, sse([{'model': 'lain', 'choices': [{'delta': {'content': 'a=0.00'}}]}]), 'text/event-stream')
+                if model in ('combo-cf', 'combo-angka', 'cf/@cf/meta/llama'):  # what Cloudflare really sends (2026-12-12)
+                    if not stream:
+                        return self._send(200, json.dumps({'model': '@cf/meta/llama', 'choices': [{'message': {'content': 'buka 127.0.0.1 a=0.00'}}]}).encode())
+                    ev = sse([delta(content='buka '), delta(content=127), delta(content='.'), delta(content='.1 a=')])
+                    if model == 'combo-cf':
+                        ev = sse([{'model': '@cf/meta/llama', 'choices': [{'delta': {'content': 'buka '}}]}, {'model': '@cf/meta/llama', 'choices': [{'delta': {'content': '.1 a='}}]}])
+                    return self._send(200, ev, 'text/event-stream')
                 if model == 'think':
                     return self._send(200, json.dumps({'choices': [{'message': {'content': '<think>rahasia</think>\n\nJawaban akhir'}}]}).encode())
                 if model == 'ssebody':
@@ -132,13 +144,17 @@ class MockModels:
                     return self._send(200, json.dumps({'choices': [{'message': {'content': json.dumps(body)}}]}).encode())
                 # A router stuck on one provider: takes the request, sends nothing (not even headers).
                 n = mock.calls[model] = mock.calls.get(model, 0) + 1
-                if model in ('mute', 'mute-late') and n % 2 == 1 or model == 'deaf':
+                if model in ('mute', 'mute-late') and n % 2 == 1 or model == 'deaf' or model == 'mute-twice' and n < 3:
                     mock.release.wait(4)
                     return None
+                if model == 'mute-twice':
+                    return self._send(200, sse([delta(content='yang ketiga')]), 'text/event-stream')
+                if model == 'stalled':  # begins to answer, then nothing more
+                    return self._send(200, b'', 'text/event-stream', chunks=[(sse([delta(content='sepa')]), 0), (sse([delta(content='ruh')]), 3)])
                 if model == 'mute':
                     return self._send(200, b'', 'text/event-stream', chunks=[(sse([delta(content='dijawab ulang')]), 0)])
                 if model == 'mute-late':  # the second attempt is slow too, but it does answer
-                    time.sleep(1.2)
+                    time.sleep(0.8)
                     return self._send(200, b'', 'text/event-stream', chunks=[(sse([delta(content='akhirnya')]), 0)])
                 if model == 'latejson':  # a non-streaming answer is only sent once it is complete
                     time.sleep(1.2)

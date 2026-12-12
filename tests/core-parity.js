@@ -1,6 +1,6 @@
 /**
  * Parity test: the Python core (core/piluzero_core) must parse and decide exactly like the JavaScript
- * agent (renderer/desktop/agent-tools.js) — same tool calls, same truncation verdicts, same stripped
+ * agent (renderer/desktop/agent/tools.js) — same tool calls, same truncation verdicts, same stripped
  * text, same edit blocks, same plans, same guards, same system prompt.
  *
  *   node tests/core-parity.js            (uses `python` from PATH, or PILUZERO_PYTHON)
@@ -13,7 +13,7 @@ const vm = require('vm');
 const { spawnSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
-const python = process.env.PILUZERO_PYTHON || 'python';
+const python = require('./python')();
 
 function loadAgentTools(info) {
   const window = {
@@ -22,7 +22,7 @@ function loadAgentTools(info) {
   };
   const ctx = { window, console, setTimeout, clearTimeout, Promise, state: { execMode: 'auto', tools: { desktopAgent: true } }, getSystemPermissions: () => ({ fileSystem: true, externalBrowser: true, deviceControl: true }) };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(root, 'renderer', 'desktop', 'agent-tools.js'), 'utf8'), ctx, { filename: 'agent-tools.js' });
+  vm.runInContext(fs.readFileSync(path.join(root, 'renderer', 'desktop', 'agent', 'tools.js'), 'utf8'), ctx, { filename: 'agent-tools.js' });
   return { T: window.pzAgentTools, ctx };
 }
 
@@ -51,6 +51,16 @@ const hand = [
   '<pz_proc id=1 action=stop/>',
   '<pz_proc/>',
   '<pz_remember>suka kopi</pz_remember> <pz_remember>suka teh</pz_remember>',
+  '<pz_studio action="task_add">\n- beli kopi\n- uji trafo\n</pz_studio>',
+  'Kujalankan halamannya.\n<pz_studio action="artifact" path="C:\\\\proyek\\\\index.html"></pz_studio>',
+  '<pz_studio action="browser_type" ref="3" enter="true">kata kunci</pz_studio>',
+  '<pz_studio action="browser_open" url="https://example.com/?a=1&b=2"/>',
+  'Aku buka.\n<pz_studio action="browser_open" url="https://example.com/">\n\n',
+  '<pz_ls path="C:\\\\a">\n<pz_read path="b.txt" >',
+  '<pz_read path="b.txt"> lalu kulanjutkan',
+  '<pz_studio action="task_add">\n- beli',
+  '<pz_cmd cwd="C:\\\\a">',
+  '<pz_write path="a.txt">',
   '<pz_write path="a.txt">isi tanpa penutup',
   '<pz_cmd>echo 1</pz_cmd> sisa <pz_cmd',
   '<think>hmm\nmikir</think>\n\nJawaban',
@@ -191,6 +201,8 @@ const intentHand = [
   'Saya akan terlebih dahulu memeriksa test.js.', 'Saya akan terlebih  dahulu memeriksa', 'kami bakal bikinin', 'gw mau ngedit', 'yuk kita mulai', 'izinkan saya menganalisa',
   'we’ll set  up the project', 'I need to look at the code', 'I shall proceed', 'Let us go ahead and fix it', 'Now let me first try to run it', 'PZ_NO_TOOL', ''
 ];
+const intentAny = ['Saya perlu membaca halaman rilis resmi untuk memverifikasi versi terbaru sebelum menyimpan hasilnya.', 'Aku harus mengecek dulu filenya', 'Saya ingin memperbaiki ini', 'Saya perlu mengetahui folder mana yang dimaksud.', 'Saya perlu meminta izinmu', 'Kamu perlu membaca dokumentasi', 'saya perlu bantuan', 'Menunggu hasil pencarian dari formulir.', 'Saya masih menunggu output perintahnya', 'Waiting for the test results.', 'Tunggu pengumuman hasilnya', 'menunggu ' + 'x'.repeat(39) + ' hasil', 'menunggu ' + 'x'.repeat(40) + ' hasil', 'a menunggu hasil', 'menunggu🙂hasil', 'I am awaiting a response', 'menunggu hasil?', 'Saya akan mereproduksi kegagalan, lalu memperbaiki.', 'Aku mau meninjau kodenya', 'Saya akan menjawab dengan santai.', 'Saya akan memanggilmu bro.', 'saya akan meng-upgrade paketnya', 'saya akan me',
+  'saya akan mengingatnya', 'Saya akan mengingatkanmu besok', "I'll reproduce the failure first.", 'I will be happy to help.', 'Let me know!', 'Let me reproduce it', 'we will not', 'I will always help', 'saya akan mereproduksi?', 'Jika mau, saya akan mereproduksi', 'biar saya menelaah', 'ſaya akan meninjau', 'saya akan menİnjau'];
 const intentFrags = ['saya', 'aku', 'kami', 'kita', 'gw', 'I', 'i', 'Let', 'let', 'me', "'ll", '’s', ' will', ' akan', ' mau', ' akan', ' coba', ' dulu', ' terlebih dahulu',
   ' cek', ' memeriksa', ' membaca', 'nya', 'kan', ' check', ' fix', ' first', ' now', ' set', ' up', 'Jika', 'Kalau', 'if', 'Untuk itu', ',', '.', '!', '?', ':', ';', ' ', '  ',
   '\n', ' ', ' ', '- ', '* ', '•', '#', '1.', 'x'.repeat(30), 'Oke', 'baik', 'bro', 'dengan', 'mari', 'biar', 'izinkan', 'test.js', '🙂', 'ſ', 'K', 'K', 'İ'];
@@ -250,6 +262,10 @@ for (let i = 0; i < 2500; i++) {
 }
 // Requests to write a file (turns the write-claim guard on).
 const askWriteHand = [
+  'buatkan game tebak angka 1-100 pakai HTML, CSS, dan JS terpisah di folder C:\\Users\\a\\tebak (index.html, gaya.css, game.js). pastikan benar benar jalan',
+  'bikin website portofolio lengkap dengan animasi, galeri foto, dan formulir kontak yang rapi di folder D:\\web', 'Buat game ular. Taruh di folder C:\\game ya',
+  'buat ringkasan singkat tentang penjualan tahun ini dan perbandingannya dengan tahun lalu dari folder D:\\data', 'create a landing page with a hero section, pricing table and footer in the folder D:\\site',
+  'buat ' + 'x'.repeat(190) + ' di folder a', 'buat ' + 'x'.repeat(199) + ' di folder a', 'buat ' + 'x'.repeat(200) + ' di folder a', 'buat a. di folder b', 'jangan taruh di folder C:\\x', 'put it in the directory', 'buat puisi tentang folder',
   'Baca data.csv di folder ini, hitung rata-rata kolom nilai, lalu tulis hasilnya ke file ringkasan.txt dengan format: rata-rata = <angka>.',
   'buat file index.html berisi game snake', 'bikinin game tetris di snake.html', 'tolong simpan hasilnya sebagai hasil.csv', 'create a new file called notes.md',
   'save it to out.txt', 'buat ringkasan dari file data.csv', 'tulis ringkasannya saja di sini', 'simpan ke memori bahwa aku suka kopi', 'buat folder baru bernama proyek',
@@ -344,6 +360,7 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
     add('claim', [t], I.claimsSuccess(t));
     add('writeClaim', [t], I.claimsWrite(t));
     add('askWrite', [t], I.asksWrite(t));
+    add('notWritten', [t], I.NOT_WRITTEN_RE.test(t));
     add('intent', [t], I.announcesIntent(t));
     add('tagOnly', [t], I.tagOnly(t));
     add('transient', [t], I.TRANSIENT_RE.test(t));
@@ -353,11 +370,21 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
     for (const c of calls) add('cmdKey', [c], I.cmdKey(c));
     add('parseEditBlocks', [t, null], T.parseEditBlocks(t, null));
   }
+  // Escaped bodies: every kind x file type x body, and the bodies glued together.
+  const escBodies = ['if (n &lt; 2) return;\nfor (let i = 0; i &lt;= n; i++) x();', "s.replace('&amp;', 'dan')", 's.replace(/</g, "&lt;")', 'a &amp;&amp; b', 'a && b &amp; c', 'a => b &gt; 1', '&lt;!DOCTYPE html>\n&lt;h1>Halo &amp; kawan&lt;/h1>', '<h1>Tom &amp; Jerry</h1>', 'Tom &amp; Jerry',
+    'print(&quot;a&quot;)', 'print("&quot;")', "x = 'it\\'s &lt;' + y", "// don't\nif (a &lt; b) c = 'd';", '<<<<<<< SEARCH\na &lt; b\n=======\na &lt;= b\n>>>>>>> REPLACE', '<<<<<<< SEARCH\na &lt; b\n=======\na < b\n>>>>>>> REPLACE', '&lt;&lt;&lt;&lt;&lt;&lt;&lt; SEARCH\na\n=======\nb\n&gt;&gt;&gt;&gt;&gt;&gt;&gt; REPLACE',
+    '{"t":"a &lt; b"}', '&amp;lt;', 'cd x &amp;&amp; node y.js > o.txt', '\r\n&lt;svg xmlns="x"/>', '&#39;a&#39;', '& "C:\\x.exe" &amp;', '', 'a\r\n=====\r\n&lt;', '`${a &lt; b}`', '"a\n&lt;"'];
+  const escPaths = ['a.js', 'A.JSX', 'b.tsx', 'c.mjs', 'd.py', 'e.html', 'F.HTM', 'g.svg', 'h.json', 'i.md', 'j.txt', 'k', '', null, 'l.ps1', 'm.vue', 'n.css', 'o.js.txt', 'p.js\n'];
+  for (const kind of ['write', 'edit', 'cmd', 'read', 'todo', 'studio']) for (const p of escPaths) for (const b of escBodies) add('plainBody', [kind, p, b], I.plainBody(kind, p, b));
+  for (const x of escBodies) for (const y of escBodies) add('plainBody', ['write', 'a.js', x + '\n' + y], I.plainBody('write', 'a.js', x + '\n' + y));
+  for (const b of escBodies) { const t = `<pz_write path="a.js">${b}</pz_write><pz_cmd>${b}</pz_cmd><pz_edit path='b.html'>${b}</pz_edit>`; add('parseCalls', [t], T.parseCalls(t)); }
   for (const t of rememberHand) add('remember', [t], I.REMEMBER_RE.test(I.typedText(t)));
   for (const t of leakHand) add('leak', [t], I.LEAK_RE.test(t));
   for (const t of claimHand) add('claim', [t], I.claimsSuccess(t));
   for (const t of intentHand) add('intent', [t], I.announcesIntent(t));
+  for (const t of intentHand.concat(intentAny)) add('intent', [t, true], I.announcesIntent(t, true));
   for (const t of writeClaimHand) add('writeClaim', [t], I.claimsWrite(t));
+  for (const t of writeClaimHand.concat(claimHand, ['File belum dibuat: kosong.', 'Tidak ada file yang dibuat karena x', "I couldn't create the file", 'Belum.\nDibuat', 'gagal menulis'])) add('notWritten', [t], I.NOT_WRITTEN_RE.test(t));
   for (const t of askWriteHand) add('askWrite', [t], I.asksWrite(t));
   for (const t of askRunHand) add('askRun', [t], I.asksRun(t));
   const tagHand = ['</final>', '<final></final>', '  </final>\n', '</FINAL>', '< /final >', '</final >', '<final/>', '</final>x', 'x</final>', '</finale>',
@@ -403,7 +430,7 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
   add('ranCommand', [[]], I.ranCommand([]));
   // Guard messages sent to the model: the same text in both engines.
   const nudgeLines = ['pz_cmd node test.js -> exit 1', 'pz_edit src\diskon.js -> GAGAL: teks SEARCH tidak ditemukan'];
-  add('constants', [nudgeLines], { NUDGE_MARK: I.NUDGE_MARK, RESULT_MARK: I.RESULT_MARK, NO_TOOL: I.NO_TOOL, LEAK_NUDGE: I.LEAK_NUDGE, LEAK_SHOWN: I.LEAK_SHOWN, CLAIM_NUDGE: I.claimNudge(nudgeLines), EMPTY_NUDGE: I.EMPTY_NUDGE, REASONING_ONLY: I.REASONING_ONLY, INTENT_NUDGE: I.INTENT_NUDGE, INTENT_MAX: I.INTENT_MAX, WRITE_NUDGE: I.WRITE_NUDGE, WRITE_WARN: I.WRITE_WARN, RUN_NUDGE: I.RUN_NUDGE, RUN_WARN: I.RUN_WARN, MEM_WARN: I.MEM_WARN });
+  add('constants', [nudgeLines], { NUDGE_MARK: I.NUDGE_MARK, RESULT_MARK: I.RESULT_MARK, NO_TOOL: I.NO_TOOL, LEAK_NUDGE: I.LEAK_NUDGE, LEAK_SHOWN: I.LEAK_SHOWN, CLAIM_NUDGE: I.claimNudge(nudgeLines), EMPTY_NUDGE: I.EMPTY_NUDGE, REASONING_ONLY: I.REASONING_ONLY, INTENT_NUDGE: I.INTENT_NUDGE, INTENT_MAX: I.INTENT_MAX, WRITE_NUDGE: I.WRITE_NUDGE, WRITE_WARN: I.WRITE_WARN, RUN_NUDGE: I.RUN_NUDGE, AGAIN: [I.WRITE_MAX, I.WRITE_AGAIN, I.RUN_MAX, I.RUN_AGAIN], RUN_WARN: I.RUN_WARN, MEM_WARN: I.MEM_WARN });
   for (const v of ['1', 'true', 'TRUE', 'ya', 'Yes', 'yes ', ' yes', 'no', '', 'yeſ', 'truе']) add('isTrue', [v], I.isTrue(v));
 
   // Context compaction on long runs.
