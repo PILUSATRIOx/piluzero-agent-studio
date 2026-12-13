@@ -53,6 +53,10 @@ def run(case):
         return agent.ran_command(a[0])
     if fn == 'fileWork':
         return agent.file_work(a[0])
+    if fn == 'memorySettled':
+        return agent.memory_settled(a[0])
+    if fn == 'rememberNote':
+        return agent.remember_note(a[0])
     if fn == 'writeDenied':
         return agent.write_denied(a[0])
     if fn == 'cmdKey':
@@ -67,7 +71,7 @@ def run(case):
                 'LEAK_NUDGE': agent.LEAK_NUDGE, 'LEAK_SHOWN': agent.LEAK_SHOWN,
                 'CLAIM_NUDGE': agent.claim_nudge(a[0] if a else []), 'EMPTY_NUDGE': agent.EMPTY_NUDGE,
                 'REASONING_ONLY': agent.REASONING_ONLY, 'INTENT_NUDGE': agent.INTENT_NUDGE, 'INTENT_MAX': agent.INTENT_MAX,
-                'WRITE_NUDGE': agent.WRITE_NUDGE, 'WRITE_WARN': agent.WRITE_WARN, 'RUN_NUDGE': agent.RUN_NUDGE, 'AGAIN': [agent.WRITE_MAX, agent.WRITE_AGAIN, agent.RUN_MAX, agent.RUN_AGAIN], 'RUN_WARN': agent.RUN_WARN, 'MEM_WARN': agent.MEM_WARN}
+                'WRITE_NUDGE': agent.WRITE_NUDGE, 'WRITE_WARN': agent.WRITE_WARN, 'RUN_NUDGE': agent.RUN_NUDGE, 'AGAIN': [agent.WRITE_MAX, agent.WRITE_AGAIN, agent.RUN_MAX, agent.RUN_AGAIN], 'RUN_WARN': agent.RUN_WARN, 'MEM_WARN': agent.MEM_WARN, 'MEM_SAVED': agent.MEM_SAVED}
     if fn == 'transient':
         return agent.TRANSIENT_RE.search(a[0]) is not None
     if fn == 'thinkBlocks':

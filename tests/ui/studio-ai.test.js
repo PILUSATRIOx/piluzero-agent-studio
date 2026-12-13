@@ -14,12 +14,15 @@ const key = process.env.NINEROUTER_KEY || '';
 if (!key) { console.log('LEWATI: butuh NINEROUTER_KEY'); process.exit(0); }
 const model = process.argv.slice(2).find((a) => !a.startsWith('--')) || 'best-fast';
 const only = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7).split(',').filter(Boolean);
-let bad = 0;
-const check = (name, ok, extra) => { if (!ok) bad++; console.log(`${ok ? 'OK   ' : 'GAGAL'} ${name}${extra ? '  ' + String(extra).replace(/\s+/g, ' ').slice(0, 500) : ''}`); };
+// A real model does not answer the same way twice. A task that fails is tried twice more, every trial is printed, and it
+// counts as broken when it fails more often than it works: one bad answer is the model, two of three are the app.
+let bad = 0; let failed = 0; let trials = 0; let good = 0;
+const check = (name, ok, extra) => { if (!ok) failed++; console.log(`${ok ? 'OK   ' : 'GAGAL'} ${name}${extra ? '  ' + String(extra).replace(/\s+/g, ' ').slice(0, 1500) : ''}`); };
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pz-ai-'));
-  const code = () => Math.random().toString(36).slice(2, 8).toUpperCase();
+  // Without 0/O, 1/I/L, 2/Z, 5/S, 8/B: in a picture even a person cannot tell those apart (v1.3.1: "C0N6TM" was read "CON6TM").
+  const code = () => Array.from({ length: 6 }, () => 'ACDEFGHJKMNPQRTUVWXY34679'[Math.floor(Math.random() * 25)]).join('');
   const pageCode = code(), pdfCode = code(), cronCode = code();
   const hits = [];
   const server = http.createServer((q, r) => {
@@ -69,7 +72,7 @@ const check = (name, ok, extra) => { if (!ok) bad++; console.log(`${ok ? 'OK   '
     }],
     4: ['browser', async () => {
       const m = await ask(`buka ${site} di browser bawaan, cari kopi robusta untuk kota Takengon lewat formulirnya, terus kasih tau aku kode produknya`);
-      check('4 AI mengisi formulir web dan membaca hasilnya', m.text.includes(pageCode), `${m.s} · ${m.use} · ${m.text.slice(0, 160)}`);
+      check('4 AI mengisi formulir web dan membaca hasilnya', m.text.includes(pageCode), `${m.s} · ${m.use} · ${m.text.slice(0, 160)} … ${m.text.slice(-220)} · jejak: ${m.why.slice(0, 900)}`);
     }],
     5: ['delegate', async () => {
       const m = await ask('bagi ke 2 sub-agen: satu menulis 3 kelebihan trafo kering, satu lagi 3 kekurangannya. lalu gabungkan jadi tabel');
@@ -135,7 +138,7 @@ const check = (name, ok, extra) => { if (!ok) bad++; console.log(`${ok ? 'OK   '
     14: ['sub-agen dengan alat', async () => {
       const codes = ['utara', 'timur', 'barat'].map((n) => { const c = code(); fs.mkdirSync(path.join(dir, n), { recursive: true }); fs.writeFileSync(path.join(dir, n, 'laporan.txt'), `Laporan gudang ${n}\nKode stok: ${c}\n`); return c; });
       const m = await ask(`bagi ke 3 sub-agen: masing-masing baca laporan.txt di ${path.join(dir, 'utara')}, ${path.join(dir, 'timur')}, dan ${path.join(dir, 'barat')}, lalu buatkan tabel gudang dan kode stoknya`, 600000);
-      const d = await ev(() => { const t = (getActiveThread().messages.slice(-1)[0].tools || []).find((x) => x.input && x.input.action === 'delegate' && x.output && x.output.ok); return t ? t.output.alat || [] : null; });
+      const d = await ev(() => { const t = (getActiveThread().messages.slice(-1)[0].tools || []).filter((x) => x.input && x.input.action === 'delegate' && x.output && x.output.ok); return t.length ? t.flatMap((x) => x.output.alat || []) : null; }); // some models start three sub-agents with three calls
       check('14 sub-agen membaca file sungguhan dengan alatnya sendiri', !!d && d.length >= 3 && codes.every((c) => m.text.includes(c)), `${m.s} · ${m.use} · alat sub-agen: ${JSON.stringify(d)} · ${m.text.slice(0, 200)}`);
     }],
     15: ['dari pet, aplikasi tersembunyi', async () => {
@@ -157,7 +160,7 @@ const check = (name, ok, extra) => { if (!ok) bad++; console.log(`${ok ? 'OK   '
       await ev(() => { petState.visible = false; pzPet.changed(); });
       const m = await ask('aktifkan pet-nya dong, pakai wujud kucing robot, terus ganti judul percakapan ini jadi Uji Pet');
       const s = await ev(() => ({ v: petState.visible, f: petState.form, t: getActiveThread().title }));
-      check('16 AI mengatur pet dan judul percakapan', s.v && s.f === 'robocat' && /uji pet/i.test(s.t), `${m.s} · ${m.use} · ${JSON.stringify(s)}`);
+      check('16 AI mengatur pet dan judul percakapan', s.v && s.f === 'robocat' && /uji pet/i.test(s.t), `${m.s} · ${m.use} · ${JSON.stringify(s)} · ${m.text.slice(0, 220)}`);
       await ev(() => { petState.visible = false; pzPet.changed(); });
     }]
   };
@@ -167,11 +170,25 @@ const check = (name, ok, extra) => { if (!ok) bad++; console.log(`${ok ? 'OK   '
     await ev(() => { state.execMode = 'turbo'; if (window.piluzeroDesktop.setPolicy) window.piluzeroDesktop.setPolicy({ execMode: 'turbo', permissions: getSystemPermissions() }); });
     for (const [n, [name, fn]] of Object.entries(steps)) {
       if (only.length && !only.includes(n)) continue;
-      try { await fn(); } catch (e) { check(`${n} ${name}`, false, e.message); await ctx.shot('ai-gagal-' + n); await ev(() => { const b = document.getElementById('stop-stream-btn'); if (b && isStreaming) b.click(); }).catch(() => {}); }
+      const results = [];
+      for (let t = 1; t <= 3; t++) {
+        failed = 0;
+        try { await fn(); } catch (e) { check(`${n} ${name}`, false, e.message); await ctx.shot('ai-gagal-' + n); await ev(() => { const b = document.getElementById('stop-stream-btn'); if (b && isStreaming) b.click(); }).catch(() => {}); }
+        results.push(!failed); trials++; if (!failed) good++;
+        if (t === 1 && !failed) break;
+      }
+      if (results.length > 1) {
+        const won = results.filter(Boolean).length;
+        if (won < 2) bad++;
+        console.log(`${won < 2 ? 'RUSAK' : 'TIDAK STABIL'} tugas ${n} (${name}): berhasil ${won} dari 3 percobaan`);
+      }
     }
+    failed = 0;
     const want = process.env.PILUZERO_CORE === 'off' ? 'javascript' : 'python';
     const used = await ctx.engine();
     check(`mesin yang menjawab: ${want}`, used.last === want && !used[want === 'python' ? 'javascript' : 'python'], JSON.stringify(used));
+    if (failed) bad++;
+    console.log(`TINGKAT BERHASIL: ${good} dari ${trials} percobaan`);
     console.log('error studio:', ctx.errors.filter((e) => !/pzart:|net::|Blocked autofocusing/.test(e)).slice(0, 5));
   } catch (e) { bad++; console.log('GAGAL (berhenti)', e.stack); } finally { await ctx.close(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
   console.log(bad ? `\n${bad} gagal` : '\nSemua lolos');

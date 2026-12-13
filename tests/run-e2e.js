@@ -10,6 +10,7 @@ const { _electron: electron } = require('playwright-core');
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
+const { watchWindow, tellOutside } = require('./ui/lib');
 const os = require('os');
 
 const root = path.resolve(__dirname, '..');
@@ -456,6 +457,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   // 1440x900 page inside a smaller window looks cut off to anyone watching the run).
   await win.waitForLoadState('domcontentloaded');
   await win.waitForFunction(() => typeof state !== 'undefined' && document.querySelector('header'), null, { timeout: 20000 });
+  await watchWindow(app);
   const shot = (n) => win.screenshot({ path: path.join(outDir, n + '.png') }).catch(() => {});
   const ev = (fn, arg) => win.evaluate(fn, arg);
   const b64 = (arr) => Buffer.from(JSON.stringify(arr), 'utf8').toString('base64');
@@ -2093,7 +2095,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
   // ---------------------------------------------------------------- Console hygiene
   await win.waitForTimeout(800);
   await shot('99-final');
-  await app.close();
+  await tellOutside(app); await app.close();
   mock.close();
 
   const ignorable = (t) => /Electron Security Warning/.test(t);

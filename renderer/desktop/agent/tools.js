@@ -523,6 +523,8 @@
     'lalu berikan jawaban akhir berdasarkan output itu. Jika kamu perlu bertanya dulu kepada pengguna, perintah itu ' +
     'memang tidak bisa dijalankan di komputer ini dan jawabanmu sudah menjelaskan alasannya, atau pengguna tidak ' +
     'meminta perintah dijalankan (mis. hanya menceritakan perintah yang sudah ia jalankan sendiri), balas persis: ' + NO_TOOL;
+  const MEM_SAVED = '_Catatan PILUSZERO: modelnya tidak menyimpan permintaanmu, jadi PILUSZERO sendiri yang menyimpan kalimatmu apa adanya ke ' +
+    'memori jangka panjang._';
   const MEM_WARN = '_Catatan PILUSZERO: permintaanmu untuk diingat BELUM tersimpan ke memori jangka panjang (tidak ada pz_remember ' +
     'yang dijalankan), jadi tidak akan terbawa ke percakapan berikutnya. Kirim ulang permintaanmu untuk menyimpannya._';
   const RUN_WARN = '_Catatan PILUSZERO: kamu meminta perintah dijalankan, tetapi dalam tugas ini tidak ada perintah yang benar-benar ' +
@@ -575,9 +577,11 @@
     'yang dikerjakan dan tidak ada hasil yang perlu ditunggu. Kerjakan SEKARANG: panggil alat yang sesuai (hanya tag) dan lanjutkan sampai permintaan pengguna ' +
     'tuntas, jangan berhenti hanya untuk mengumumkan rencana. Jika permintaan ini memang tidak membutuhkan alat, atau ' +
     'kamu perlu jawaban dari pengguna dulu, balas persis: ' + NO_TOOL;
+  // The whole answer is the caption of a step ("Menentukan kota Takengon."), seen with best-fast after one column of a form.
+  const CAPTION_RE = new RegExp('^(sedang\\s+)?(menentukan|memilih|mengisi|mengisikan|mengetik|mengetikkan|mengklik|menekan|membuka|memeriksa|mengecek|mencari|membaca|menjalankan|menganalisis|memuat|mengirim|mengirimkan|melanjutkan|mengambil|mengumpulkan|memproses)\\b[^\\n.!?:\\ud800-\\udfff]{0,60}[.…]{0,3}$', 'i');
   function announcesIntent(text, nothingRun) {
     const t = String(text || '').trim();
-    return !!t && !t.endsWith('?') && (nothingRun ? INTENT_ANY_RE : INTENT_RE).test(t);
+    return !!t && !t.endsWith('?') && ((nothingRun ? INTENT_ANY_RE : INTENT_RE).test(t) || CAPTION_RE.test(t));
   }
   function claimsSuccess(text) {
     for (const m of String(text || '').matchAll(CLAIM_ALL)) if (!m[1]) return true;
@@ -667,6 +671,15 @@
   // Only what the user typed: attached files are appended as "[File: name]" sections and their names /
   // contents (a sketch, a CSV, a PDF) must not make a plain question look like a request about this computer.
   const typedText = (t) => String(t || '').split(/\n\n\[File: /)[0];
+  // The clearest requests to remember: when the model does not save it even after being asked, PILUSZERO saves the user's
+  // own sentence (v1.3.1). "Mulai sekarang ..." alone is not enough, it may be about this task only.
+  const KEEP_RE = /\b(di)?ingat(lah|kan)?\b|\b(memori|memory|ingatan)\b|\bjangan\s+(sampai\s+)?lupa(kan)?\b|\buntuk\s+seterusnya\b|\bremember\b|\bkeep\s+in\s+mind\b/i;
+  function rememberNote(text) {
+    const note = typedText(text).trim().replace(/\s+/g, ' ');
+    return note.length <= 600 && !note.endsWith('?') && KEEP_RE.test(note) ? note : '';
+  }
+  /** Whether a pz_remember really saved something (or the user said no): a call that failed saved nothing. */
+  const memorySettled = (round) => round.some(([c, r]) => c.kind === 'remember' && (deniedResult(r) || !failedLine(r)));
   const joinText = (a, b) => (a && b ? a + '\n\n' + b : a || b || '');
 
   // Long autonomous runs: shrink old tool results so the conversation stays inside the model's context.
@@ -748,7 +761,8 @@
     const p0 = perms();
     const canUseTools = !!(p0.fileSystem || p0.deviceControl);
     const askedAboutComputer = canUseTools && COMPUTER_RE.test(typedText(lastUserText(msgs)));
-    const askedToRemember = REMEMBER_RE.test(typedText(lastUserText(msgs)));
+    const request = lastUserText(msgs); // the questions of the guards below are user messages too
+    const askedToRemember = REMEMBER_RE.test(typedText(request));
     const askedToWrite = canUseTools && asksWrite(lastUserText(msgs));
     let wroteFiles = false;
     let userDenied = false;
@@ -930,12 +944,20 @@
             if (runNudges || !(userDenied || claimOpen)) { shown = joinText(shown, RUN_WARN); noted = true; }
           }
           // Still nothing saved after the memory check, and the model did not answer that nothing was to be saved
-          // (PZ_NO_TOOL): say so, instead of letting the user believe it will be remembered.
-          if (askedToRemember && memNudged && !remembered && !noTool && !noted) shown = joinText(shown, MEM_WARN);
+          // (PZ_NO_TOOL): the user's own sentence is saved; when that is not possible the answer says so.
+          if (askedToRemember && memNudged && !remembered && !noTool) {
+            const note = rememberNote(request);
+            if (note && !cancelled()) {
+              const call = { kind: 'remember', attrs: {}, body: note };
+              const r = await execCall(call, ctx);
+              if (asstMsg && Array.isArray(asstMsg.tools)) asstMsg.tools.push(r.card);
+              remembered = memorySettled([[call, r]]) && !deniedResult(r);
+            }
+            if (!noted) shown = joinText(shown, remembered ? MEM_SAVED : MEM_WARN);
+          }
           break;
         }
         if (cancelled()) break;
-        if (calls.some((c) => c.kind === 'remember')) remembered = true;
         // Text written next to a tool call is narration ("let me check..."), not the answer:
         // keep it in the reasoning trace so the final reply only holds the real result.
         if (text) { narration.push(text); reasoning = joinText(reasoning, `[Langkah ${step + 1}] ${text}`); }
@@ -977,6 +999,7 @@
         }
         ({ cmd: cmdFails, other: otherFails } = trackFailures(cmdFails, round));
         if (fileWork(round)) wroteFiles = true;
+        if (memorySettled(round)) remembered = true;
         if (writeDenied(round)) userDenied = true;
         // Guard: the same tool calls again and again means the model is stuck.
         const sig = JSON.stringify(calls.map((c) => [c.kind, c.attrs, c.body]));
@@ -1025,6 +1048,6 @@
   window.pzAgentTools = {
     systemBlock, parseCalls, parseEditBlocks, parseTodo, findTruncated, stripTags, execCall, call, compactContext, notifyDone,
     ready: infoReady, MAX_STEPS, AGENT_MIN_TOKENS,
-    internals: { NOT_WRITTEN_RE, WRITE_MAX, WRITE_AGAIN, RUN_MAX, RUN_AGAIN, plainBody, COMPUTER_RE, REMEMBER_RE, INTENT_RE, INTENT_NUDGE, INTENT_MAX, announcesIntent, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, WRITE_CLAIM_RE, ASK_WRITE_RE, WRITE_NUDGE, WRITE_WARN, claimsWrite, asksWrite, fileWork, writeDenied, ASK_RUN_RE, RUN_NUDGE, RUN_WARN, asksRun, ranCommand, TAG_ONLY_RE, tagOnly, MEM_WARN,TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
+    internals: { NOT_WRITTEN_RE, WRITE_MAX, WRITE_AGAIN, RUN_MAX, RUN_AGAIN, plainBody, COMPUTER_RE, REMEMBER_RE, INTENT_RE, INTENT_NUDGE, INTENT_MAX, announcesIntent, LEAK_RE, LEAK_NUDGE, LEAK_SHOWN, EMPTY_NUDGE, REASONING_ONLY, CLAIM_RE, claimsSuccess, claimNudge, failedLine, cmdKey, trackFailures, WRITE_CLAIM_RE, ASK_WRITE_RE, WRITE_NUDGE, WRITE_WARN, claimsWrite, asksWrite, fileWork, writeDenied, ASK_RUN_RE, RUN_NUDGE, RUN_WARN, asksRun, ranCommand, TAG_ONLY_RE, tagOnly, MEM_WARN, MEM_SAVED, rememberNote, memorySettled, TRANSIENT_RE, typedText, textOf, lastUserText, isTrue, trimBody, decodeEntities, RESULT_MARK, NUDGE_MARK, NO_TOOL, LABELS, CARD }
   };
 })();

@@ -94,13 +94,33 @@
     return '';
   }
 
+  const portOf = (r) => { try { return new URL(r.baseUrl).port; } catch (_) { return (LOCAL_INFO[r.id] || {}).port || ''; } };
+  const wantsKey = (r) => r.needsKey === true && r.keyAccepted === false;
+
+  /** One sentence about a server that answered wrongly, not at all, or without models. An open port proves a program, not which one. */
+  function sayServer(r) {
+    if (r.ok) return `${r.name} berjalan, tetapi belum punya model.`;
+    if (r.state === 'off') return `${r.name} tidak berjalan.`;
+    if (r.state === 'busy') return `${r.name} ${r.error}, padahal port ${portOf(r)} terbuka. Mungkin sedang sibuk atau macet: klik Deteksi ulang, atau mulai ulang ${r.name}.`;
+    return `${r.name} (port ${portOf(r)}): ${r.error}.`;
+  }
+  /** Why no server could be used. Only what was really seen: refused, silent, an error, or no models. */
+  function whyNoServer(res) {
+    if (!res.length) return status.detectError ? `Pemeriksaan server model gagal: ${status.detectError}` : 'Tidak ada server model yang ditemukan.';
+    const there = res.filter((r) => r.state !== 'off');
+    const off = res.filter((r) => r.state === 'off').map((r) => r.name);
+    if (!there.length) return 'Tidak ada server model yang berjalan: 9Router (port 20128), Ollama (11434), dan LM Studio (1234) tidak menjawab.';
+    const said = there.map(sayServer);
+    if (off.length) said.push(`${off.join(' dan ')} tidak berjalan.`);
+    return said.join(' ');
+  }
+
   function detectSummary() {
     const r = status.results;
     if (!r) return '';
     return r.map((x) => {
-      const info = LOCAL_INFO[x.id] || { port: '' };
-      if (!x.ok) return `- **${x.name}** (port ${info.port}): ${x.error || 'tidak ditemukan'}`;
-      if (x.needsKey && !x.keyAccepted) return `- **${x.name}**: berjalan, ${x.total} model — **butuh API key**`;
+      if (!x.ok) return `- **${x.name}** (port ${portOf(x)}${x.state === 'busy' ? ' terbuka' : ''}): ${x.error || 'tidak ditemukan'}`;
+      if (wantsKey(x)) return `- **${x.name}**: berjalan, ${x.total} model — **butuh API key**`;
       return `- **${x.name}**: berjalan, ${x.total} model`;
     }).join('\n');
   }
@@ -273,16 +293,45 @@
     return k;
   }
 
+  // Every search, connection or provider choice gets a number. A search that waited for a slow server only goes on when
+  // nothing newer was started meanwhile: it must never overwrite what the user chose while it was waiting.
+  let turn = 0;
+
+  const PATIENT = 45; // seconds (PATIENCE_MS in src/ai-detect.js)
+  /**
+   * The quick look found no usable server, but some accept connections and stay silent: those are waited for, and the bar
+   * says so. Returns the results with the new answers filled in.
+   */
+  async function waitForSlow(res, ids) {
+    const slow = res.filter((r) => r.state === 'busy' && (!ids || ids.includes(r.id)));
+    if (!slow.length || !D || typeof D.detectAI !== 'function') return res;
+    const mine = turn;
+    if (!isConnected()) status.kind = 'checking';
+    status.text = `${slow.map((r) => `${r.name} lambat menjawab (port ${portOf(r)} terbuka)`).join(', ')}. Masih ditunggu, paling lama ${PATIENT} detik...`;
+    renderBar();
+    const late = await D.detectAI({ keys: providerKeysForDetect(), only: slow.map((r) => r.id), patient: true }).catch(() => []);
+    if (mine !== turn) return res;
+    status.results = (status.results || res).map((r) => late.find((x) => x.id === r.id) || r);
+    status.at = Date.now();
+    rememberDetect();
+    return status.results;
+  }
+  function rememberDetect() {
+    window.pzLastDetect = status.results.map((r) => ({ id: r.id, ok: r.ok, state: r.state, total: r.total, needsKey: r.needsKey, keyAccepted: r.keyAccepted, error: r.error }));
+  }
+
   let detecting = null;
   function detect() {
     if (!D || typeof D.detectAI !== 'function') return Promise.resolve([]);
     if (detecting) return detecting;
     status.kind = isConnected() ? status.kind : 'checking';
+    if (status.kind === 'checking') status.text = '';
+    status.detectError = '';
     renderBar();
     detecting = D.detectAI({ keys: providerKeysForDetect() }).then((res) => {
       status.results = Array.isArray(res) ? res : [];
       status.at = Date.now();
-      window.pzLastDetect = status.results.map((r) => ({ id: r.id, ok: r.ok, total: r.total, needsKey: r.needsKey, keyAccepted: r.keyAccepted, error: r.error }));
+      rememberDetect();
       return status.results;
     }).catch((e) => { status.results = []; status.detectError = e.message; return []; })
       .finally(() => { detecting = null; });
@@ -311,9 +360,11 @@
     renderBar();
     let chosen = null;
     let verdict = null;
+    const mine = turn;
     const preferred = o.model && ranked.includes(o.model) ? [o.model, ...ranked.filter((x) => x !== o.model)] : ranked;
     for (const id of preferred.slice(0, 4)) {
       verdict = await verifyModel(id);
+      if (mine !== turn) return false; // the user chose something else meanwhile: that choice stays
       if (verdict.ok) { chosen = id; break; }
       if (verdict.status === 401 || verdict.status === 403) break;
     }
@@ -341,29 +392,45 @@
 
   async function autoConnect(opts) {
     const o = opts || {};
-    const res = await detect();
+    const mine = ++turn;
+    let res = await detect();
+    if (mine !== turn) return isConnected();
     const c = state.config;
     // Already configured: only refresh the real model metadata of the current local provider.
     if (isConnected() && !o.force) {
-      const cur = res.find((r) => r.id === c.provider && r.ok);
-      if (cur && cur.models.length) mergeModels(cur.models, cur.id);
+      const find = () => res.find((r) => r.id === c.provider);
+      // "Refresh" in the model menu: a slow server is waited for, and a list that could not be refreshed is said.
+      if (o.refresh && find() && find().state === 'busy') res = await waitForSlow(res, [c.provider]);
+      if (mine !== turn) return isConnected();
+      const cur = find();
+      if (cur && cur.ok && cur.models.length) mergeModels(cur.models, cur.id);
+      else if (o.refresh && cur) toast(`Daftar model belum diperbarui: ${cur.name} ${cur.ok ? 'belum punya model' : cur.error}`, 'error');
       status.kind = 'connected';
+      if (o.refresh) status.text = '';
       refreshUi();
       return true;
     }
-    const usable = res.filter((r) => r.ok && r.models.length && !(r.needsKey && !r.keyAccepted));
+    // keyAccepted null = the key check was not answered in time: the real test request below decides.
+    const usableIn = (list) => list.filter((r) => r.ok && r.models.length && !wantsKey(r));
+    let usable = usableIn(res);
+    if (!usable.length) {
+      res = await waitForSlow(res);
+      if (mine !== turn) return isConnected();
+      usable = usableIn(res);
+    }
     usable.sort((a, b) => (b.id === c.provider) - (a.id === c.provider));
     for (const r of usable) {
       if (await connectTo(r, { silent: !!o.silent })) return true;
+      if (mine !== turn) return isConnected();
     }
-    const keyed = res.find((r) => r.ok && r.needsKey && !r.keyAccepted);
+    const keyed = res.find((r) => r.ok && wantsKey(r));
     if (keyed) {
       status.kind = 'needs-key';
       status.needsKey = keyed.id;
       status.text = `${keyed.name} terdeteksi di komputer ini (${keyed.total} model) dan meminta API key.`;
-    } else if (status.kind !== 'error') {
+    } else if (!usable.length) {
       status.kind = 'none';
-      status.text = 'Tidak ada server model yang berjalan: 9Router (port 20128), Ollama (11434), dan LM Studio (1234) tidak menjawab.';
+      status.text = whyNoServer(res);
     }
     refreshUi();
     return false;
@@ -374,8 +441,19 @@
     if (!k) { toast('Isi API key terlebih dahulu', 'error'); return false; }
     const r = (status.results || []).find((x) => x.id === providerId && x.ok);
     if (!r) { toast('Server tidak terdeteksi lagi, klik Deteksi ulang', 'error'); return false; }
+    const mine = ++turn;
     status.kind = 'checking'; status.text = `Memeriksa API key ${r.name}...`; renderBar();
-    const chk = D && D.checkAIKey ? await D.checkAIKey(r.baseUrl, k) : { keyAccepted: true };
+    const chk = D && D.checkAIKey ? await D.checkAIKey(r.baseUrl, k) : { reachable: true, keyAccepted: true };
+    if (mine !== turn) return isConnected();
+    if (!chk.reachable) {
+      // No answer says nothing about the key: it stays in the field, ready for another try.
+      status.kind = 'needs-key'; status.needsKey = providerId;
+      status.text = `API key belum sempat diperiksa: ${r.name} ${chk.error || 'belum menjawab'}. Klik Hubungkan untuk mencoba lagi.`;
+      renderBar();
+      const inp = document.getElementById('pz-ai-key');
+      if (inp) inp.value = k;
+      return false;
+    }
     if (!chk.keyAccepted) {
       status.kind = 'needs-key'; status.text = `API key ditolak oleh ${r.name}${chk.message ? ' (' + chk.message + ')' : ''}.`;
       renderBar(); return false;
@@ -389,18 +467,24 @@
   // Provider tile clicked in Providers & Deploy.
   async function onProviderSelected(p) {
     if (!p) return;
+    const mine = ++turn;
     if (LOCAL_IDS.includes(p.id)) {
       state.config.activeModel = '';
-      const res = await detect();
+      let res = await detect();
+      if (mine !== turn) return;
+      res = await waitForSlow(res, [p.id]);
+      if (mine !== turn) return;
       const r = res.find((x) => x.id === p.id);
       if (!r || !r.ok) {
         status.kind = 'error';
-        status.text = `${p.name} tidak berjalan di komputer ini (${r ? r.error : 'tidak ditemukan'}). Jalankan ${p.name} lalu klik Deteksi ulang.`;
+        status.text = !r ? `${p.name} tidak ditemukan di komputer ini.`
+          : r.state === 'off' ? `${p.name} tidak berjalan di komputer ini. Jalankan ${p.name} lalu klik Deteksi ulang.`
+          : sayServer(r);
         toast(status.text, 'error');
         refreshUi();
         return;
       }
-      if (r.needsKey && !r.keyAccepted) {
+      if (wantsKey(r)) {
         status.kind = 'needs-key'; status.needsKey = r.id;
         status.text = `${r.name} berjalan (${r.total} model) dan meminta API key.`;
         mergeModels(r.models, r.id);
@@ -410,14 +494,16 @@
       await connectTo(r);
       return;
     }
-    if (p.id === 'webgpu') return;
-    // Cloud preset: the user still has to supply a key; "Simpan Konfigurasi" verifies it for real.
+    // WebGPU: the model is loaded in Local AI Runner. Cloud preset: the user still has to supply a key; "Simpan
+    // Konfigurasi" verifies it for real. Either way a search that was still waiting ends here, and so does its text.
+    status.text = '';
     status.kind = isConnected() ? 'connected' : 'none';
     refreshUi();
   }
 
   // "Simpan Konfigurasi": prove the saved settings answer, with one tiny real request.
   async function afterSave() {
+    turn++;
     if (!httpReady()) { status.kind = 'none'; refreshUi(); return; }
     const v = await verifyModel(state.config.activeModel);
     if (v.ok) {

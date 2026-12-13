@@ -48,12 +48,14 @@ studio_ai()   { NINEROUTER_KEY="$(nrkey)" node tests/ui/studio-ai.test.js --pack
 
 step check-dist     check_dist
 step secret-scan    secret_scan
+# The step most likely to find something comes first: a problem is known after 25 minutes instead of 75.
+step studio-ai      studio_ai
 step voice          make_voice
 step core-bundled   "$R/dist/win-unpacked/resources/core/python.exe" -B -X utf8 -m unittest discover -s core/tests -t core/tests
-step e2e            node tests/run-e2e.js --packaged
+step e2e            node -e "const r=require('./tests/run-one')(['tests/run-e2e.js','--packaged']);console.log(r.out);process.exit(r.ok?0:1)"
 step ui             node tests/ui/all.js --packaged
-step layout-stress  node tests/layout-stress.js --packaged
-step monitor-fit    node tests/monitor-fit.js --packaged
+step layout-stress  node -e "const r=require('./tests/run-one')(['tests/layout-stress.js','--packaged']);console.log(r.out);process.exit(r.ok?0:1)"
+step monitor-fit    node -e "const r=require('./tests/run-one')(['tests/monitor-fit.js','--packaged']);console.log(r.out);process.exit(r.ok?0:1)"
 step offline        node tests/offline-check.js --packaged
 step real-ai-probe  node tests/real-ai-probe.js --packaged
 step installer      node tests/installer-check.js
@@ -63,6 +65,5 @@ step mem-app        mem_app
 step cli-real       cli_real
 step bug-probe      bug_probe
 step chat-probe     chat_probe
-step studio-ai      studio_ai
 echo "ALL-DONE" >> "$SUMMARY"
 cat "$SUMMARY"

@@ -6,6 +6,13 @@
  * and whether the server demands an API key. Nothing here is guessed: every field comes
  * from the server's own answer.
  *
+ * "No answer in time" is never reported as "not running". Every entry says what was seen:
+ *   state 'ok'    the server gave its model list
+ *   state 'off'   nothing accepts a connection on that port
+ *   state 'busy'  the port accepts connections, but no answer came in time (slow or stuck)
+ *   state 'http'  something answered, but not with a model list (an error, or another program)
+ * (Seen while releasing v1.3.0: 9Router needed more than 9 s for its list and was called "not running".)
+ *
  * The key check costs no tokens: it sends a chat request for a model id that cannot exist.
  * A server that wants a key rejects it with 401/403 before looking at the model; a server
  * that accepted the key answers "model not found" (400/404/422).
@@ -20,6 +27,11 @@ const DEFAULT_TARGETS = [
 ];
 const PROBE_MODEL = 'pz-key-probe-model-that-does-not-exist';
 const MAX_BODY = 8 * 1024 * 1024;
+// How long a server that accepts connections but stays silent is waited for, when no other server answered. 9Router asks
+// its providers for their models one after another, up to 5 s each, on every request for the list: two slow providers are
+// enough to pass the 9 s of the first look.
+const PATIENCE_MS = 45000;
+const seconds = (ms) => Math.round(ms / 1000);
 
 function request(url, { method = 'GET', headers = {}, body = null, timeoutMs = 4000 } = {}) {
   return new Promise((resolve) => {
@@ -27,15 +39,23 @@ function request(url, { method = 'GET', headers = {}, body = null, timeoutMs = 4
     try { u = new URL(url); } catch (e) { resolve({ ok: false, status: 0, error: 'URL tidak valid: ' + url }); return; }
     const lib = u.protocol === 'https:' ? https : http;
     const t0 = Date.now();
-    const req = lib.request(u, { method, headers: { Accept: 'application/json', ...headers }, timeout: timeoutMs }, (res) => {
+    let open = false; // the port accepted the connection: a program is listening there
+    let late = false;
+    // agent false = a connection of its own. A kept-alive one may be closed by the server just as it is used again
+    // ("socket hang up", Node docs: request.reusedSocket), which would look like a server that refuses to answer.
+    const req = lib.request(u, { method, agent: false, headers: { Accept: 'application/json', ...headers }, timeout: timeoutMs }, (res) => {
       const chunks = [];
       let size = 0;
       res.on('data', (c) => { size += c.length; if (size <= MAX_BODY) chunks.push(c); });
-      res.on('end', () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, ms: Date.now() - t0, text: Buffer.concat(chunks).toString('utf8') }));
-      res.on('error', (e) => resolve({ ok: false, status: res.statusCode || 0, ms: Date.now() - t0, error: e.message }));
+      res.on('end', () => resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, open: true, status: res.statusCode, ms: Date.now() - t0, text: Buffer.concat(chunks).toString('utf8') }));
+      res.on('error', () => resolve({ ok: false, open: true, status: 0, ms: Date.now() - t0, error: late ? `belum selesai menjawab dalam ${seconds(timeoutMs)} detik` : 'koneksi terputus sebelum jawabannya lengkap' }));
     });
-    req.on('timeout', () => { req.destroy(new Error(`timeout ${timeoutMs}ms`)); });
-    req.on('error', (e) => resolve({ ok: false, status: 0, ms: Date.now() - t0, error: e.code === 'ECONNREFUSED' ? 'tidak berjalan (koneksi ditolak)' : e.message }));
+    req.on('socket', (s) => { if (s.connecting) s.once('connect', () => { open = true; }); else open = true; });
+    req.on('timeout', () => { late = true; req.destroy(new Error('timeout')); });
+    req.on('error', (e) => resolve({ ok: false, open, status: 0, ms: Date.now() - t0,
+      error: late && open ? `belum menjawab dalam ${seconds(timeoutMs)} detik`
+        : open ? 'memutus koneksi tanpa menjawab'
+        : e.code === 'ECONNREFUSED' ? 'tidak berjalan (koneksi ditolak)' : late ? 'tidak berjalan (port tidak menjawab)' : e.message }));
     if (body) req.write(typeof body === 'string' ? body : JSON.stringify(body));
     req.end();
   });
@@ -68,7 +88,7 @@ function normaliseModel(item, kind) {
   };
 }
 
-async function keyCheck(base, key, timeoutMs = 8000) {
+async function keyCheck(base, key, timeoutMs = 30000) {
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = 'Bearer ' + key;
   const r = await request(base.replace(/\/+$/, '') + '/chat/completions', {
@@ -82,37 +102,54 @@ async function keyCheck(base, key, timeoutMs = 8000) {
   return { reachable: true, keyAccepted: true, status: r.status, message: String(msg).slice(0, 160) };
 }
 
-async function probeTarget(t, keys) {
+/** @param {number} [patience] wait this long for every answer instead of the target's own, short limit */
+async function probeTarget(t, keys, patience) {
   const base = t.base.replace(/\/+$/, '');
   const listUrl = t.kind === 'ollama' ? base.replace(/\/v1$/, '') + t.list : base + t.list;
-  const out = { id: t.id, name: t.name, baseUrl: base, ok: false, ms: 0, models: [], total: 0, needsKey: null, keyAccepted: null, error: '' };
+  const out = { id: t.id, name: t.name, baseUrl: base, ok: false, state: 'off', status: 0, ms: 0, models: [], total: 0, needsKey: null, keyAccepted: null, error: '' };
   const key = (keys && keys[t.id]) || '';
   const headers = key ? { Authorization: 'Bearer ' + key } : {};
-  const r = await request(listUrl, { headers, timeoutMs: t.timeoutMs || 4000 });
+  const r = await request(listUrl, { headers, timeoutMs: patience || t.timeoutMs || 4000 });
   out.ms = r.ms || 0;
-  if (!r.ok) { out.error = r.error || ('HTTP ' + r.status); return out; }
+  out.status = r.status;
+  if (!r.ok) {
+    out.state = r.status ? 'http' : r.open ? 'busy' : 'off';
+    out.error = r.status === 401 || r.status === 403 ? (key ? 'menolak API key yang tersimpan' : 'meminta API key untuk daftar modelnya')
+      : r.status ? `menjawab HTTP ${r.status}, bukan daftar model` : r.error;
+    return out;
+  }
   const j = parseJson(r.text || '');
-  const arr = j ? (Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : []) : [];
+  // Any web server answers 200 on an unknown path if it wants to: without a list it is not a model server.
+  if (!j || typeof j !== 'object' || !('data' in j || 'models' in j)) {
+    out.state = 'http';
+    out.error = 'portnya dipakai program lain (jawabannya bukan daftar model)';
+    return out;
+  }
+  const arr = Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : [];
   out.ok = true;
+  out.state = 'ok';
   out.models = arr.map((m) => normaliseModel(m, t.kind)).filter(Boolean);
   out.total = out.models.length;
   // Auth: Ollama never asks for a key; 9Router, LM Studio (server auth option) and other
   // OpenAI-compatible routers may, so they are asked with the zero-token probe.
   if (t.id === 'ollama') { out.needsKey = false; out.keyAccepted = true; return out; }
-  const anon = await keyCheck(base, '', 6000);
+  const anon = await keyCheck(base, '', patience || 6000);
   out.needsKey = anon.reachable ? anon.keyAccepted === false : null;
-  if (out.needsKey && key) out.keyAccepted = (await keyCheck(base, key, 6000)).keyAccepted;
+  // null = not answered in time: neither accepted nor rejected.
+  if (out.needsKey && key) out.keyAccepted = (await keyCheck(base, key, patience || 6000)).keyAccepted;
   else out.keyAccepted = out.needsKey === false ? true : (out.needsKey ? false : null);
   return out;
 }
 
 /**
- * @param {{ targets?: Array, keys?: Record<string,string> }} [opts]
+ * @param {{ targets?: Array, keys?: Record<string,string>, only?: string[], patience?: number }} [opts]
+ *   only: ask just these servers; patience: wait this many ms for each answer
  * @returns {Promise<Array>} one entry per target, in target order
  */
 async function detectProviders(opts = {}) {
-  const targets = Array.isArray(opts.targets) && opts.targets.length ? opts.targets : DEFAULT_TARGETS;
-  return Promise.all(targets.map((t) => probeTarget(t, opts.keys || {}).catch((e) => ({ id: t.id, name: t.name, baseUrl: t.base, ok: false, models: [], total: 0, error: e.message }))));
+  const all = Array.isArray(opts.targets) && opts.targets.length ? opts.targets : DEFAULT_TARGETS;
+  const targets = Array.isArray(opts.only) ? all.filter((t) => opts.only.includes(t.id)) : all;
+  return Promise.all(targets.map((t) => probeTarget(t, opts.keys || {}, opts.patience).catch((e) => ({ id: t.id, name: t.name, baseUrl: t.base, ok: false, state: 'off', status: 0, models: [], total: 0, needsKey: null, keyAccepted: null, error: e.message }))));
 }
 
 /** E2E hook: PILUZERO_DETECT_TARGETS='9router=http://127.0.0.1:5555/v1;ollama=off' */
@@ -124,4 +161,4 @@ function targetsFromEnv(spec) {
   return DEFAULT_TARGETS.filter((t) => map[t.id] && map[t.id] !== 'off').map((t) => ({ ...t, base: map[t.id], timeoutMs: 3000 }));
 }
 
-module.exports = { detectProviders, keyCheck, normaliseModel, targetsFromEnv, DEFAULT_TARGETS, PROBE_MODEL };
+module.exports = { detectProviders, keyCheck, normaliseModel, targetsFromEnv, DEFAULT_TARGETS, PROBE_MODEL, PATIENCE_MS };

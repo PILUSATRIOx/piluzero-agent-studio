@@ -175,7 +175,7 @@
         for (const type of ['keyDown', 'char', 'keyUp']) await w.sendInputEvent({ type, keyCode: type === 'char' ? '\r' : 'Enter' });
       }
       await settle(webview());
-      return readPage('browser_type', { ref, text: text.slice(0, 120) });
+      return readPage('browser_type', { ref, text: text.slice(0, 120), enter: T.internals.isTrue(a.enter) || undefined });
     },
 
     // ---- Tasks

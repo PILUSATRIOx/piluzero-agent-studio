@@ -8,6 +8,7 @@
 const { _electron: electron } = require('playwright-core');
 const path = require('path');
 const fs = require('fs');
+const { watchWindow, tellOutside } = require('./ui/lib');
 const os = require('os');
 
 (async () => {
@@ -15,8 +16,9 @@ const os = require('os');
   const packaged = process.argv.includes('--packaged');
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'piluzero-stress-'));
   const exe = packaged ? path.join(root, 'dist', 'win-unpacked', 'PILUZERO.exe') : require('electron');
-  const app = await electron.launch({ executablePath: exe, args: packaged ? [`--user-data-dir=${userData}`, '--disable-backgrounding-occluded-windows'] : [root, `--user-data-dir=${userData}`, '--disable-backgrounding-occluded-windows'], env: { ...process.env, PILUZERO_E2E: '1' } });
+  const app = await electron.launch({ executablePath: exe, args: packaged ? [`--user-data-dir=${userData}`, '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding'] : [root, `--user-data-dir=${userData}`, '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding'], env: { ...process.env, PILUZERO_E2E: '1' } });
   const win = await app.firstWindow();
+  await win.waitForLoadState('domcontentloaded'); await watchWindow(app);
   await win.waitForFunction(() => typeof state !== 'undefined' && document.getElementById('pz-intro-overlay').classList.contains('is-hidden'), null, { timeout: 30000 });
   await win.evaluate(() => {
     const t = getActiveThread();
@@ -161,6 +163,7 @@ const os = require('os');
   const re = await rec('artifact dibuka lagi di 1440x900');
   if (emulated) await cdp.send('Emulation.clearDeviceMetricsOverride');
   await win.screenshot({ path: path.join(root, 'tests', 'artifacts', 'layout-stress-end.png') });
+  await tellOutside(app);
   await app.close();
   try { fs.rmSync(userData, { recursive: true, force: true }); } catch (_) {}
   const bad = log.filter((x) => x.issues.length);

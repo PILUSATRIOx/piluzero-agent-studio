@@ -16,9 +16,10 @@ const F = '```';
 const page = (js) => `${F}html\n<!doctype html><html><head><title>Uji</title></head><body><h1 id="t">Halo</h1><script>${js}</script></body></html>\n${F}`;
 
 (async () => {
-  let script = []; let asked = []; let streams = [];
+  let script = []; let asked = []; let streams = []; let sent = [];
   const server = http.createServer((q, r) => {
     let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => {
+      if (/^\/toko/.test(q.url)) { r.setHeader('content-type', 'text/html; charset=utf-8'); sent.push(q.url); return r.end(/nama=/.test(q.url) ? '<title>Hasil</title><h1>Hasil</h1><p>kode produk ZX9</p>' : '<title>Toko Kopi</title><h1>Toko Kopi Gayo</h1><form action="/toko/hasil"><input name="nama" placeholder="Nama kopi"><button>Cari</button></form>'); }
       if (q.method !== 'POST') { r.setHeader('content-type', 'application/json'); return r.end('{"data":[{"id":"uji"}]}'); }
       const j = JSON.parse(b); asked.push(j.messages);
       streams.push(j.stream);
@@ -62,6 +63,21 @@ const page = (js) => `${F}html\n<!doctype html><html><head><title>Uji</title></h
       check(T('kegagalan browser yang dikarang: browser benar-benar dibuka'), r.text === 'Isinya daftar model: uji.' && r.tools.some((t) => t === 'studio_action:browser_open:true'), `${r.tools.join()} · ${r.text}`);
       r = await ask(`buka ${here} di browser bawaan, cari kopi lewat formulirnya`, [`<pz_studio action="browser_open" url="${here}"/>`, '>tagger?', '<pz_studio action="browser_click" ref="1"/>', 'Formulirnya tidak ada di halaman itu.']);
       check(T('formulir tidak disentuh: diminta benar-benar mengisinya'), asked.some((m) => /bagian formulir di halaman itu belum benar-benar dikerjakan/.test(String(m[m.length - 1].content))) && !/tagger/.test(r.text), `${r.tools.join()} · ${r.text}`);
+      // Both seen with the real best-fast combo in one release run (task 4: 1 of 3).
+      const shop = `http://127.0.0.1:${server.address().port}/toko`;
+      const order = `buka ${shop} di browser bawaan, cari kopi robusta lewat formulirnya, terus kasih tau kode produknya`;
+      const acts = () => r.tools.map((t) => t.split(':').slice(1).join(':')).join(' > ');
+      sent = [];
+      r = await ask(order, [page('document.title="Portal"'), '<pz_studio action="browser_type" ref="1">robusta</pz_studio>', '<pz_studio action="browser_click" ref="2"/>', 'Kodenya ZX9.']);
+      check(T('AI membuat halaman sendiri, tidak membuka browser: aplikasi membukanya dan memberi isi aslinya'), r.text === 'Kodenya ZX9.' && /^browser_open:true > browser_type:true > browser_click:true$/.test(acts()) && /Toko Kopi Gayo/.test(JSON.stringify(asked[1])) && sent.some((u) => /nama=robusta/.test(u)), `${acts()} · ${sent.join(' ')} · ${r.text.slice(0, 200)}`);
+      r = await ask(order, [`<pz_studio action="browser_open" url="${shop}"/>`, '<pz_studio action="browser_type" ref="1">robusta</pz_studio>', 'Kolomnya sudah terisi robusta.', '<pz_studio action="browser_click" ref="2"/>', 'Kodenya ZX9.']);
+      check(T('formulir diisi tetapi tidak dikirim: ditagih sampai dikirim'), r.text === 'Kodenya ZX9.' && /browser_click:true$/.test(acts()) && asked.some((m) => /formulirnya belum dikirim/.test(String(m[m.length - 1].content))), `${acts()} · ${r.text}`);
+      r = await ask(order, [`<pz_studio action="browser_open" url="${shop}"/>`, '<pz_studio action="browser_type" ref="1" enter="true">robusta</pz_studio>', 'Kodenya ZX9.']);
+      check(T('dikirim dengan Enter juga dihitung: tanpa tagihan tambahan'), r.n === 3 && r.text === 'Kodenya ZX9.', `${r.n} permintaan · ${acts()} · ${r.text}`);
+      r = await ask(order, [`<pz_studio action="browser_open" url="${shop}"/>`, '<pz_studio action="browser_type" ref="1">robusta</pz_studio>', 'Kodenya sepertinya AB1.']);
+      check(T('tetap tidak dikirim: catatan jujur, berhenti menagih'), r.n <= 5 && /sudah diisi tetapi belum dikirim, jadi jawaban di atas bukan dari halaman hasilnya/.test(r.text), `${r.n} permintaan · ${r.text}`);
+      r = await ask(`buka ${shop}x-tidak-ada.invalid/ di browser bawaan, apa isinya?`.replace(/127\.0\.0\.1:\d+/, '127.0.0.1:9'), ['Isinya toko kopi.', 'Halamannya tidak bisa dibuka.']);
+      check(T('halaman yang tidak bisa dibuka: kegagalan asli disampaikan ke model'), /gagal dimuat/.test(JSON.stringify(asked[1] || [])) && /tidak bisa dibuka/.test(r.text) && /browser bawaan sudah dicoba tetapi gagal: Halaman .* gagal dimuat/.test(r.text), `${acts()} · ${r.text.slice(0, 200)}`);
       r = await ask('cari kopi robusta', ['Menunggu hasil pencarian dari formulir.', 'Kodenya 2DVU8F.']);
       check(T('"menunggu hasil" bukan jawaban akhir'), r.n === 2 && r.text === 'Kodenya 2DVU8F.', `${r.n} permintaan · ${r.text}`);
       if (engine === 'JavaScript') {
@@ -112,6 +128,32 @@ const page = (js) => `${F}html\n<!doctype html><html><head><title>Uji</title></h
       check(T('model tetap bandel: jawabannya diberi catatan jujur'), r.n === 2 && /tidak ada aksi papan tugas yang benar-benar dijalankan/.test(r.text), r.text);
       r = await ask('buatkan daftar tugas contoh untuk anak SD', ['1. Menyapu', 'PZ_TIDAK_DIMINTA']);
       check(T('bukan permintaan ke studio: jawaban pertama dipertahankan'), r.text === '1. Menyapu' && r.n <= 2, `${r.n} permintaan · ${r.text}`);
+      // Two things asked, none done (seen with a real model): both are asked for at once and both really happen.
+      const two = 'aktifkan pet-nya dong, pakai wujud kucing robot, terus ganti judul percakapan ini jadi Uji Pet';
+      const petNow = () => ev(() => ({ v: petState.visible, f: petState.form, t: getActiveThread().title }));
+      await ev(() => { petState.visible = false; petState.form = 'drone'; pzPet.changed(); });
+      r = await ask(two, ['Siap bro, pet kucing robot sudah aktif dan judulnya sudah kuganti.', '<pz_studio action="pet" state="on" form="robocat"/>\n<pz_studio action="chat_rename" title="Uji Pet"/>', 'Pet aktif dan judulnya Uji Pet.']);
+      let p = await petNow();
+      check(T('"pet sudah aktif" tanpa alat: pet dan judul ditagih sekaligus lalu benar-benar berubah'), p.v && p.f === 'robocat' && p.t === 'Uji Pet' && r.n === 3 && /bagian pet dan judul percakapan belum/.test(JSON.stringify(asked[1])) && !/Catatan/.test(r.text), `${r.n} permintaan · ${JSON.stringify(p)} · ${r.text}`);
+      await ev(() => { petState.visible = false; pzPet.changed(); });
+      r = await ask(two, ['Sudah semua bro.', '<pz_studio action="pet" state="on" form="robocat"/>', 'Pet sudah aktif, judul juga sudah.']);
+      p = await petNow();
+      check(T('hanya satu yang dikerjakan: catatan menyebut yang tertinggal saja'), p.v && /tidak ada aksi judul percakapan yang benar-benar dijalankan/.test(r.text) && !/aksi pet/.test(r.text), r.text);
+      await ev(() => { petState.visible = false; pzPet.changed(); applyTheme('light'); });
+      r = await ask('ganti temanya jadi gelap', ['<pz_studio action="settings"/>', 'Temanya sudah gelap.', '<pz_studio action="settings" name="theme" value="dark"/>', 'Sekarang temanya gelap.']);
+      check(T('hanya membaca daftar setelan bukan mengubah: diminta benar-benar mengubah'), (await ev(() => state.theme)) === 'dark' && /Sekarang temanya gelap/.test(r.text), `${r.n} permintaan · ${r.text}`);
+      await ev(() => applyTheme('light'));
+      r = await ask('coba lihat layarku, ada apa di situ?', ['Maaf, aku tidak bisa melihat layar.']);
+      check(T('"tidak bisa melihat layar" tanpa mencoba: ditagih, lalu diberi catatan jujur'), r.n === 2 && /bukan dari yang benar-benar dilihat/.test(r.text), r.text);
+
+      // Which sentences are a request to the studio, and which are not.
+      const said = await ev((l) => l.map((t) => pzAgentTools.followUp.missingActions(t, []).map((m) => m.what).join('+')), [
+        'aktifkan pet dong', 'matiin petnya bro', 'munculkan pet-ku', 'turn on the pet', 'rename this chat to Ideas', 'kasih judul obrolan ini Resep', 'ganti modelnya ke best-reasoning', 'switch model to best-fast',
+        'cek layar saya sekarang', 'lihat gambar C:\\foto\\plat.png, apa tulisannya?', 'sembunyikan aplikasinya', 'salin hasilnya ke clipboard', 'jadwalkan tiap jam 6 sore ganti tema jadi gelap',
+        'bikin halaman web dengan tombol ganti tema', 'cari pet shop di Takengon', 'tampilkan daftar pet shop di Medan', 'apa arti nama percakapan?', 'model apa yang kamu pakai?', 'ganti model rambutku enaknya gimana', 'layar HP-ku retak, cek layar hp di mana ya',
+        'ubah nama file laporan.txt jadi a.txt', 'tulis cerita tentang robot', 'baca C:\\data\\laporan.txt', 'gimana cara mengaktifkan pet?', 'simpan grafik ke C:\\a.png']);
+      const want = ['pet', 'pet', 'pet', 'pet', 'judul percakapan', 'judul percakapan', 'ganti model', 'ganti model', 'melihat layar', 'melihat gambar itu', 'jendela aplikasi', 'clipboard', 'jadwal', ...Array(12).fill('')];
+      check(T('kalimat yang ditagih dan yang tidak'), said.join('|') === want.join('|'), said.map((x, i) => (x === want[i] ? '' : `#${i + 1} "${x}" harusnya "${want[i]}"`)).filter(Boolean).join(' · ') || `${said.length} kalimat`);
       const errs = ctx.errors.filter((e) => !/tidakAda|constant variable|pzart:|status of 404/.test(e));
       check(T('tidak ada error di studio'), !errs.length, errs.slice(0, 3).join(' | '));
       await ctx.close();

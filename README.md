@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">PILUSZERO — Sang Penjaga Agent Studio</h1>
-<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.3.0</p>
+<p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.3.1</p>
 
 <p align="center">
   <a href="#video-kenalan-dengan-piluszero"><b>Tonton video</b></a> ·
@@ -85,7 +85,7 @@ setelah agen selesai, bukan dari klaim agen.
 | **AI terhubung ke studio** | Agen memakai fitur studio sendiri lewat satu alat (`pz_studio`, 62 aksi): menjalankan halaman di panel Artifact dan membaca error-nya, browser bawaan, **melihat** layar / browser / file gambar lewat model penglihatan, setelan aplikasi, ganti model, percakapan tersimpan, papan Tasks, jadwal Cron, sub-agen, misi, skill, memori, Knowledge Vault, dan pet. Klik web, melihat layar, dan menghapus minta izin dulu (kecuali Turbo). Mode eksekusi, izin akses, dan API key **tidak bisa** diubah AI; kolom kata sandi, OTP, dan kartu selalu ditolak. |
 | **Panel Artifact** | HTML, React (JSX/TSX), SVG, Mermaid, Markdown, dan proyek multi-file dari disk, masing-masing di kotak terisolasi sendiri. Setiap halaman buatan agen **dijalankan sungguhan**: bila error atau kosong, error aslinya dikirim balik ke model untuk diperbaiki (maksimal 2×), dan bila tetap rusak jawabannya mengatakan begitu. |
 | **80 Skill Market** | Install/uninstall SKILL.md, Auto-Context Skill (prompt → skill relevan otomatis), Hermes Auto-Learn (`/learn`). |
-| **Model AI asli** | Deteksi otomatis 9Router, Ollama dan LM Studio di komputer ini, daftar model diambil dari server yang benar-benar berjalan, model diuji dengan permintaan nyata sebelum dipakai. Tanpa simulator, tanpa model demo, tanpa jawaban template. |
+| **Model AI asli** | Deteksi otomatis 9Router, Ollama dan LM Studio di komputer ini, daftar model diambil dari server yang benar-benar berjalan, model diuji dengan permintaan nyata sebelum dipakai. Server yang lambat menjawab ditunggu dan disebut lambat, bukan "tidak berjalan". Tanpa simulator, tanpa model demo, tanpa jawaban template. |
 | **Local AI Runner** | Auto-Spec asli dari Windows (RAM, CPU, GPU + VRAM dari driver), rekomendasi tier model, WebGPU, pencarian HuggingFace, multi-provider (9Router, Ollama, LM Studio, OpenAI-compatible, Anthropic, Gemini, dll). |
 | **Local RAG Knowledge Vault** | Unggah PDF, Word, Excel, PowerPoint, MD, TXT ke IndexedDB, chunking overlap, retrieval BM25, kutipan otomatis di prompt. |
 | **Sketch-to-Code** | Whiteboard → geometri sketsa (posisi & ukuran dalam %) + gambar PNG asli ke model vision → HTML / Mermaid di panel Artifact. Model tanpa vision otomatis menerima versi teks. |
@@ -134,7 +134,7 @@ setelah agen selesai, bukan dari klaim agen.
   Python yang mungkin terpasang di komputer). Bila core tidak bisa berjalan, studio otomatis memakai mesin
   cadangan JavaScript dan memberi tahu sekali.
 - **Paritas teruji:** parser, guard, dan system prompt core identik dengan versi JavaScript pada 70.000+ kasus
-  (`tests/core-parity.js`), plus 176 unit test Python (`core/tests`).
+  (`tests/core-parity.js`), plus 187 unit test Python (`core/tests`).
 - **Bagian Rust siap pakai:** pencarian file dan isi (`pz_find`, `pz_grep`) memakai ripgrep, dan JSX/TSX di panel
   Artifact dikompilasi oxc. Keduanya ikut di installer.
 - **Percakapan dan setelan** tersimpan di `%APPDATA%\PILUZERO\studio-state.json` (ditulis atomik, dengan cadangan),
@@ -255,6 +255,7 @@ npm start                # jalankan aplikasi
 npm test                 # uji E2E Playwright terhadap tree dev (tambahkan -- --packaged untuk build)
 npm run test:core        # unit test core Python + uji paritas Python vs JavaScript
 npm run test:ui          # tes UI seperti manusia: mouse asli + piksel layar (menu model, Artifact, alat studio, pet di desktop)
+npm run check            # gerbang sebelum build: kontrak fitur, unit test, paritas, deteksi server, tata letak (tanpa model asli)
 npm run build:core       # rakit runtime Python terisolasi ke out/core-runtime (+ verifikasi)
 npm run dist             # build dist/PILUSZERO-Setup-<versi>.exe (termasuk build:core)
 ```

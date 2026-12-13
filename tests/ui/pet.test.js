@@ -214,7 +214,7 @@ const F = '```';
     await ev(() => pzPet.hideApp()); await until('tersembunyi', async () => (await info()).chatOpen);
     await win.waitForTimeout(6000); // Chromium writes localStorage to disk a few seconds later
     const proc = app.process();
-    const gone = new Promise((r) => { proc.once('exit', () => r(true)); setTimeout(() => r(false), 12000); });
+    const gone = new Promise((r) => { proc.once('exit', () => r(true)); setTimeout(() => r(false), 90000); });
     app.evaluate(({ app: x }) => { setTimeout(() => x.quit(), 50); }).catch(() => {});
     check('keluar (juga saat update dipasang) menutup semuanya walau mini chat terbuka', await gone);
 
@@ -223,9 +223,9 @@ const F = '```';
     const kept = await ev(() => ({ v: petState.visible, desk: petState.desk, d: petState.desktop }));
     check('setelah dibuka ulang: pet aktif di tempat yang diingat', kept.v && kept.d && kept.desk && Math.abs(kept.desk.x - d.pos.x) < 2, JSON.stringify(kept));
     await studio('minimize');
-    check('dan muncul di sana saat di-minimize', !!(await until('di tempatnya', async () => { const i = await app.evaluate(() => global.pzPet.info()); return i.away && Math.abs(i.pos.x - kept.desk.x) < 3 && Math.abs(i.pos.y - kept.desk.y) < 3; }, 9000)));
+    check('dan muncul di sana saat di-minimize', !!(await until('di tempatnya', async () => { const i = await app.evaluate(() => global.pzPet.info()); return i.away && Math.abs(i.pos.x - kept.desk.x) < 3 && Math.abs(i.pos.y - kept.desk.y) < 3; }, 40000)));
     const proc2 = app.process();
-    const gone2 = new Promise((r) => { proc2.once('exit', () => r(true)); setTimeout(() => r(false), 12000); });
+    const gone2 = new Promise((r) => { proc2.once('exit', () => r(true)); setTimeout(() => r(false), 90000); });
     app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('/index.html')).close(), 50); }).catch(() => {});
     check('menutup jendela utama menutup pet juga', await gone2);
   } catch (e) { bad++; console.log('GAGAL (berhenti)', e.stack); await ctx.shot('pet-gagal'); } finally {

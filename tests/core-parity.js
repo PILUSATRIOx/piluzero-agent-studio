@@ -185,6 +185,7 @@ for (let i = 0; i < 2000; i++) {
 }
 // Replies that only announce what the agent will do (intent guard): hand-written replies + a fuzz of their pieces.
 const intentHand = [
+  'Menentukan kota Takengon.', 'Menentukan kota Takengon', 'sedang mengisi formulir…', 'Memilih Takengon...', 'Membuka halaman\nlalu selesai', 'Mencari: kopi', 'Membaca file selesai. Kodenya 12.', 'Mengklik tombol 🙂', 'MEMBUKA\u00a0menu', 'Menentukan ' + 'a'.repeat(59), 'Menentukan ' + 'a'.repeat(60), 'Membukanya',
   'Saya akan memeriksa kode sumber untuk menemukan penyebabnya.', 'Baik, saya akan mulai dengan membaca test.js.',
   'Untuk menemukan penyebabnya, saya akan memeriksa src/ongkir.js terlebih dahulu.', 'Oke bro, aku cek dulu ya.', 'Saya cek file-nya dulu.',
   'Biar saya periksa.', 'Mari kita lihat struktur proyeknya.', 'Let me check the project structure first.', "I'll start by reading test.js.",
@@ -356,6 +357,7 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
     add('trimBody', [t], I.trimBody(t));
     add('computer', [t], I.COMPUTER_RE.test(I.typedText(t)));
     add('remember', [t], I.REMEMBER_RE.test(I.typedText(t)));
+    add('rememberNote', [t], I.rememberNote(t));
     add('leak', [t], I.LEAK_RE.test(t));
     add('claim', [t], I.claimsSuccess(t));
     add('writeClaim', [t], I.claimsWrite(t));
@@ -378,7 +380,8 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
   for (const kind of ['write', 'edit', 'cmd', 'read', 'todo', 'studio']) for (const p of escPaths) for (const b of escBodies) add('plainBody', [kind, p, b], I.plainBody(kind, p, b));
   for (const x of escBodies) for (const y of escBodies) add('plainBody', ['write', 'a.js', x + '\n' + y], I.plainBody('write', 'a.js', x + '\n' + y));
   for (const b of escBodies) { const t = `<pz_write path="a.js">${b}</pz_write><pz_cmd>${b}</pz_cmd><pz_edit path='b.html'>${b}</pz_edit>`; add('parseCalls', [t], T.parseCalls(t)); }
-  for (const t of rememberHand) add('remember', [t], I.REMEMBER_RE.test(I.typedText(t)));
+  for (const t of rememberHand) { add('remember', [t], I.REMEMBER_RE.test(I.typedText(t))); add('rememberNote', [t], I.rememberNote(t)); }
+  for (const t of ['ingat ' + 'a'.repeat(594), 'ingat ' + 'a'.repeat(595), 'ingat ' + '🙂'.repeat(297), 'ingat ' + '🙂'.repeat(298), 'kamu ingat namaku?', ' ingat:\u00a0 aku\n\n suka\u2028kopi ', 'ingat ya\n\n[File: a.txt]\nrahasia', null]) add('rememberNote', [t], I.rememberNote(t));
   for (const t of leakHand) add('leak', [t], I.LEAK_RE.test(t));
   for (const t of claimHand) add('claim', [t], I.claimsSuccess(t));
   for (const t of intentHand) add('intent', [t], I.announcesIntent(t));
@@ -424,14 +427,16 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
     for (let j = 0; j < n; j++) round.push([workCalls[Math.floor(rnd2() * workCalls.length)], workResults[Math.floor(rnd2() * workResults.length)]]);
     add('fileWork', [round], I.fileWork(round));
     add('writeDenied', [round], I.writeDenied(round));
+    add('memorySettled', [round], I.memorySettled(round));
     add('ranCommand', [round], I.ranCommand(round));
   }
   add('fileWork', [[]], I.fileWork([]));
   add('writeDenied', [[]], I.writeDenied([]));
+  add('memorySettled', [[]], I.memorySettled([]));
   add('ranCommand', [[]], I.ranCommand([]));
   // Guard messages sent to the model: the same text in both engines.
   const nudgeLines = ['pz_cmd node test.js -> exit 1', 'pz_edit src\diskon.js -> GAGAL: teks SEARCH tidak ditemukan'];
-  add('constants', [nudgeLines], { NUDGE_MARK: I.NUDGE_MARK, RESULT_MARK: I.RESULT_MARK, NO_TOOL: I.NO_TOOL, LEAK_NUDGE: I.LEAK_NUDGE, LEAK_SHOWN: I.LEAK_SHOWN, CLAIM_NUDGE: I.claimNudge(nudgeLines), EMPTY_NUDGE: I.EMPTY_NUDGE, REASONING_ONLY: I.REASONING_ONLY, INTENT_NUDGE: I.INTENT_NUDGE, INTENT_MAX: I.INTENT_MAX, WRITE_NUDGE: I.WRITE_NUDGE, WRITE_WARN: I.WRITE_WARN, RUN_NUDGE: I.RUN_NUDGE, AGAIN: [I.WRITE_MAX, I.WRITE_AGAIN, I.RUN_MAX, I.RUN_AGAIN], RUN_WARN: I.RUN_WARN, MEM_WARN: I.MEM_WARN });
+  add('constants', [nudgeLines], { NUDGE_MARK: I.NUDGE_MARK, RESULT_MARK: I.RESULT_MARK, NO_TOOL: I.NO_TOOL, LEAK_NUDGE: I.LEAK_NUDGE, LEAK_SHOWN: I.LEAK_SHOWN, CLAIM_NUDGE: I.claimNudge(nudgeLines), EMPTY_NUDGE: I.EMPTY_NUDGE, REASONING_ONLY: I.REASONING_ONLY, INTENT_NUDGE: I.INTENT_NUDGE, INTENT_MAX: I.INTENT_MAX, WRITE_NUDGE: I.WRITE_NUDGE, WRITE_WARN: I.WRITE_WARN, RUN_NUDGE: I.RUN_NUDGE, AGAIN: [I.WRITE_MAX, I.WRITE_AGAIN, I.RUN_MAX, I.RUN_AGAIN], RUN_WARN: I.RUN_WARN, MEM_WARN: I.MEM_WARN, MEM_SAVED: I.MEM_SAVED });
   for (const v of ['1', 'true', 'TRUE', 'ya', 'Yes', 'yes ', ' yes', 'no', '', 'yeſ', 'truе']) add('isTrue', [v], I.isTrue(v));
 
   // Context compaction on long runs.

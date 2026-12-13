@@ -8,12 +8,16 @@
 const { _electron: electron } = require('playwright-core');
 const path = require('path');
 const fs = require('fs');
+const { watchWindow, tellOutside } = require('./ui/lib');
 const os = require('os');
 
 const root = path.resolve(__dirname, '..');
 const packaged = process.argv.includes('--packaged');
 const exe = packaged ? path.join(root, 'dist', 'win-unpacked', 'PILUZERO.exe') : require('electron');
 // simulated work areas (DIP): 1366x768@125%, 1280x720@150%, 1366x768@100%, the user's laptop, real
+// Windows stops drawing a window that is covered by others, and with it every requestAnimationFrame: a person at the
+// computer made this test fail (v1.3.1, 1 of 30). The window is judged as if it were visible.
+const DRAW = ['--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'];
 const AREAS = ['1093x576', '853x448', '1366x720', '1536x816', ''];
 
 const pageCheck = () => {
@@ -62,7 +66,10 @@ const pageCheck = () => {
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'piluzero-mon-'));
     const env = { ...process.env, PILUZERO_E2E: '1' };
     if (area) env.PILUZERO_WORKAREA = area; else delete env.PILUZERO_WORKAREA;
-    const app = await electron.launch({ executablePath: exe, args: packaged ? [`--user-data-dir=${userData}`] : [root, `--user-data-dir=${userData}`], env });
+    const app = await electron.launch({ executablePath: exe, args: [...(packaged ? [] : [root]), `--user-data-dir=${userData}`, ...DRAW], env });
+    await watchWindow(app);
+    // Waits until the layout has stopped changing, instead of a fixed time that is too short on a busy computer.
+    const calm = () => win.evaluate(async () => { let was = ''; for (let i = 0, same = 0; i < 60 && same < 3; i++) { const h = document.querySelector('header'); const now = [innerWidth, innerHeight, h.className, h.scrollWidth, document.getElementById('sidebar').className, document.querySelector('#view-chat > main').getBoundingClientRect().width].join(); same = now === was ? same + 1 : 0; was = now; await new Promise((r) => setTimeout(r, 60)); } });
     const win = await app.firstWindow();
     await win.waitForFunction(() => typeof state !== 'undefined' && document.getElementById('pz-intro-overlay').classList.contains('is-hidden'), null, { timeout: 30000 });
     const label = area ? `monitor ${area}` : 'monitor ASLI';
@@ -81,11 +88,11 @@ const pageCheck = () => {
     };
     const isOpen = (id) => win.evaluate((i) => { const d = document.getElementById(i); return !!d && !d.classList.contains('hidden') && d.getBoundingClientRect().width > 0; }, id);
     const setPanel = async (id, btn, want) => { if ((await isOpen(id)) !== want) { await win.click(btn).catch(() => {}); await win.waitForTimeout(300); } };
-    await win.waitForTimeout(300);
+    await calm();
     report('dibuka', await geo(), await win.evaluate(pageCheck));
     // The old behaviour: a restored 1480x920 window — must be pulled back on screen.
     await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setBounds({ x: 40, y: 30, width: 1480, height: 920 }); w.emit('resized'); });
-    await win.waitForTimeout(500);
+    await calm();
     report('jendela lama 1480x920 di-restore', await geo(), await win.evaluate(pageCheck));
     // Artifact panel with a real artifact, expanded; then Params on top.
     await win.evaluate(() => { const t = getActiveThread(); t.messages.push({ id: 'mf1', role: 'assistant', ts: Date.now(), model: 'mock', content: '```html\n<!DOCTYPE html><html><body style="margin:0;background:#111;color:#eee;font:16px sans-serif"><h1>PILUSZERO MOTION</h1><canvas width="900" height="500"></canvas></body></html>\n```' }); renderChat(); });
@@ -98,10 +105,11 @@ const pageCheck = () => {
     await setPanel('params-drawer', '#toggle-params-btn', false);
     if (await win.evaluate(() => { const b = document.getElementById('expand-artifact-btn'); return !!b && b.getBoundingClientRect().width > 0 && document.getElementById('artifact-drawer').getBoundingClientRect().width > window.innerWidth * 0.5; })) { await win.click('#expand-artifact-btn').catch(() => {}); await win.waitForTimeout(300); }
     await setPanel('artifact-drawer', '#toggle-artifact-btn', false);
-    await win.waitForTimeout(300);
+    await calm();
     const back = await win.evaluate(pageCheck);
     report('kembali normal', await geo(), back, (await isOpen('artifact-drawer')) ? ['panel Artifact masih terbuka'] : []);
     await win.screenshot({ path: path.join(root, 'tests', 'artifacts', `monitor-${area || 'asli'}.png`) });
+    await tellOutside(app);
     await app.close().catch(() => {});
     try { fs.rmSync(userData, { recursive: true, force: true }); } catch (_) {}
   }

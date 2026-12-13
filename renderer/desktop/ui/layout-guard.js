@@ -161,17 +161,29 @@
   let raf = 0;
   function schedule() {
     if (raf) return;
-    raf = requestAnimationFrame(() => { raf = 0; try { fitDrawers(); fitHeader(); fitSidebar(); fitComposer(); fitPopovers(); } catch (_) {} });
+    raf = requestAnimationFrame(() => { raf = 0; try { fitAll(); } catch (_) {} });
+  }
+  const mo = new MutationObserver(schedule);
+  function fitAll() {
+    fitDrawers(); fitHeader(); fitSidebar(); fitComposer(); fitPopovers();
+    // Fitting takes the compact classes off, measures and puts them back: those records are its own. Left in the queue
+    // they asked for the next fit, forever (measured up to v1.3.0: about 145 fits a second in an idle window).
+    mo.takeRecords();
   }
 
   window.addEventListener('resize', schedule);
-  const mo = new MutationObserver(schedule);
   const watch = () => {
     DRAWERS.forEach((id) => { const d = document.getElementById(id); if (d) mo.observe(d, { attributes: true, attributeFilter: ['class', 'style'] }); });
     mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    // What the header and the sidebar show also changes without a click and without changing their own size: the model
+    // name after a detection, the state of the agent, the profile card. An observer runs before the next paint.
+    const content = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] };
     const sb = document.getElementById('sidebar');
-    if (sb) mo.observe(sb, { attributes: true, attributeFilter: ['class', 'style'] });
+    if (sb) mo.observe(sb, content);
     const hdr = document.querySelector('header');
+    if (hdr) mo.observe(hdr, content);
+    // Text gets its real width when its font has arrived.
+    if (document.fonts) { document.fonts.ready.then(schedule); document.fonts.addEventListener('loadingdone', schedule); }
     if (hdr && window.ResizeObserver) new ResizeObserver(schedule).observe(hdr);
     const view = document.getElementById('view-chat');
     if (view && window.ResizeObserver) new ResizeObserver(schedule).observe(view);
@@ -181,7 +193,6 @@
     schedule();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
-  // Header labels change (model name, status text, language) — refit after those too.
   document.addEventListener('click', () => setTimeout(schedule, 60), true);
-  window.pzLayoutGuard = { fit: () => { fitDrawers(); fitHeader(); fitSidebar(); fitComposer(); fitPopovers(); }, headerOverlaps: () => headerOverlaps(document.querySelector('header')).map((p) => p.map((b) => b.id || b.textContent.trim().slice(0, 16))), MIN_CHAT };
+  window.pzLayoutGuard = { fit: fitAll, headerOverlaps: () => headerOverlaps(document.querySelector('header')).map((p) => p.map((b) => b.id || b.textContent.trim().slice(0, 16))), MIN_CHAT };
 })();

@@ -134,7 +134,7 @@
     if (!window.pzAI || b.disabled) return;
     b.disabled = true;
     count.textContent = 'Mengambil daftar model...';
-    try { await window.pzAI.autoConnect({ silent: true }); } catch (_) {}
+    try { await window.pzAI.autoConnect({ silent: true, refresh: true }); } catch (_) {}
     b.disabled = false;
     if (isOpen()) draw();
   });

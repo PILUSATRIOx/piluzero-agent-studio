@@ -17,6 +17,11 @@ const AT = { x: 68, y: 58 };                 // the animal inside that window
 const CHAT = { width: 348, height: 468 };
 const GAP = 8;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(Math.max(lo, hi), v));
+/**
+ * The part of the way to go in this step. The same speed however far apart the steps are: the formula is stable for any
+ * time, so it needs no small cap (up to v1.3.0 a step counted at most 100 ms, and on a busy computer the pet crawled).
+ */
+const glide = (ease, ms) => 1 - Math.pow(1 - ease, Math.min(1000, ms) / 16.7);
 
 function createPetWindow({ origin, icon, log }) {
   let main = null;                           // the studio window
@@ -183,7 +188,7 @@ function createPetWindow({ origin, icon, log }) {
     timer = 0;
     if (!away || !alive(pet)) return;
     const now = Date.now();
-    const dt = lastTick ? Math.min(100, now - lastTick) : 16;
+    const dt = lastTick ? now - lastTick : 16;
     lastTick = now;
     const c = screen.getCursorScreenPoint();
     const old = pos;
@@ -203,7 +208,7 @@ function createPetWindow({ origin, icon, log }) {
         if (!patrol || (Math.abs(patrol.x - pos.x) < 12 && now > patrol.until)) patrol = { x: area.x + 24 + Math.random() * Math.max(40, area.width - PET - 48), until: now + 2200 + Math.random() * 2800 };
         to = inside({ x: patrol.x, y: area.y + area.height - PET }, area);
       }
-      const k = 1 - Math.pow(1 - ease, dt / 16.7);
+      const k = glide(ease, dt);
       const dx = to.x - pos.x, dy = to.y - pos.y;
       pos = Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6 ? { ...to } : { x: pos.x + dx * k, y: pos.y + dy * k };
     }
@@ -292,4 +297,4 @@ function createPetWindow({ origin, icon, log }) {
   return { attach, showApp, hideApp, info: () => ({ away, chatOpen, pos, dock, solid, tray: !!tray, focused }) };
 }
 
-module.exports = { createPetWindow, PET, AT, BOX };
+module.exports = { createPetWindow, glide, PET, AT, BOX };

@@ -667,18 +667,19 @@ function registerBridge(getWindow) {
   const aiDetect = require('./ai-detect');
   const sysSpec = require('./sys-spec');
   const e2eTargets = process.env.PILUZERO_E2E === '1' ? aiDetect.targetsFromEnv(process.env.PILUZERO_DETECT_TARGETS) : null;
+  const patience = e2eTargets ? 8000 : aiDetect.PATIENCE_MS;
   handle('ai:detect', async (opts) => {
     const keys = {};
     if (opts && opts.keys && typeof opts.keys === 'object') {
       Object.entries(opts.keys).forEach(([k, v]) => { if (typeof v === 'string' && v.length < 512) keys[k] = v; });
     }
-    if (e2eTargets) return aiDetect.detectProviders({ targets: e2eTargets, keys });
-    return aiDetect.detectProviders({ keys });
+    const only = opts && Array.isArray(opts.only) ? opts.only.map(String) : undefined;
+    return aiDetect.detectProviders({ targets: e2eTargets || undefined, keys, only, patience: opts && opts.patient ? patience : undefined });
   });
   handle('ai:keyCheck', async (base, key) => {
     const b = String(base || '').trim();
     if (!/^https?:\/\//i.test(b)) throw new Error('URL endpoint tidak valid.');
-    return aiDetect.keyCheck(b.replace(/\/chat\/completions\/?$/i, '').replace(/\/+$/, ''), typeof key === 'string' ? key.slice(0, 512) : '');
+    return aiDetect.keyCheck(b.replace(/\/chat\/completions\/?$/i, '').replace(/\/+$/, ''), typeof key === 'string' ? key.slice(0, 512) : '', e2eTargets ? patience : undefined);
   });
   handle('sys:spec', async (opts) => sysSpec.getSystemSpec(app, { refresh: !!(opts && opts.refresh) }));
 

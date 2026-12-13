@@ -3,7 +3,7 @@ import time
 import unittest
 
 import _util  # noqa: F401  (import path)
-from piluzero_core.agent import (EMPTY_NUDGE, MEM_WARN, NO_TOOL, NUDGE_MARK, RESULT_MARK, RUN_AGAIN, RUN_MAX, RUN_NUDGE, RUN_WARN, WRITE_AGAIN, WRITE_MAX, WRITE_NUDGE, WRITE_WARN, Agent,
+from piluzero_core.agent import (EMPTY_NUDGE, MEM_SAVED, MEM_WARN, NO_TOOL, NUDGE_MARK, RESULT_MARK, RUN_AGAIN, RUN_MAX, RUN_NUDGE, RUN_WARN, WRITE_AGAIN, WRITE_MAX, WRITE_NUDGE, WRITE_WARN, Agent,
                                  run_parallel)
 from piluzero_core.llm import LLMError
 from piluzero_core.net import Cancelled, CancelToken
@@ -311,6 +311,19 @@ class AgentTest(unittest.TestCase):
         self.assertIn('Menyimpan ke memori jangka panjang…', ev['delta'])
         self.assertIn('[Jawaban sebelum memori disimpan] Siap, bro.', out['reasoning'])
 
+    def test_the_caption_of_a_step_is_not_an_answer(self):
+        # Seen in the v1.3.1 release run (best-fast): one column of a form was filled in, and that was the whole answer.
+        m = FakeModel('<pz_studio action="browser_type" ref="1">kopi</pz_studio>', 'Menentukan kota Takengon.',
+                      '<pz_studio action="browser_click" ref="3"/>', 'Kodenya AYQFVK.')
+        a, _ = make(m)
+        out = a.run(ask('cari kopi robusta lewat formulirnya'))
+        self.assertEqual(out['content'], 'Kodenya AYQFVK.')
+        self.assertEqual(len(m.calls), 4)
+        # A short answer to a question stays after one question back.
+        m = FakeModel('Membuka menu utama.', NO_TOOL)
+        a, _ = make(m)
+        self.assertEqual(a.run(ask('apa guna tombol garis tiga?'))['content'], 'Membuka menu utama.')
+
     def test_memory_guard_quiet_when_already_saved(self):
         m = FakeModel('<pz_remember>suka kopi</pz_remember>', 'Siap, sudah kuingat.')
         a, _ = make(m)
@@ -325,13 +338,36 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(out['content'], 'Baik, aku jawab dalam bahasa Inggris.')
         self.assertEqual(len(m.calls), 2)
 
-    def test_memory_guard_asks_only_once(self):
-        # Asked once; still nothing saved: the answer says so honestly (v1.1.4), never a second push.
+    def test_memory_is_saved_even_when_the_model_never_does_it(self):
+        # Asked once, never a second push; then PILUSZERO saves the user's own sentence (v1.3.1; before, the answer
+        # only said that nothing was saved: 1 of 6 in the release run with best-reasoning).
         m = FakeModel('Siap.', 'Oke.')
-        a, _ = make(m)
-        out = a.run(ask('ingat: aku vegetarian'))
-        self.assertEqual(out['content'], 'Oke.\n\n' + MEM_WARN)
+        notes = []
+
+        def host(calls, parallel):
+            notes.extend(c['body'] for c in calls)
+            return [{'card': {'tool': 'agent_memory', 'input': {}, 'output': {'ok': True}}, 'model': 'pz_remember -> tersimpan'} for _ in calls]
+        a, ev = make(m, host)
+        out = a.run(ask('ingat:  aku\nvegetarian\n\n[File: menu.txt]\nrahasia'))
+        self.assertEqual(out['content'], 'Oke.\n\n' + MEM_SAVED)
+        self.assertEqual(notes, ['ingat: aku vegetarian'])
         self.assertEqual(len(m.calls), 2)
+        self.assertTrue(any(c.get('tool') == 'agent_memory' for cards in ev['cards'] for c in cards))
+
+    def test_memory_that_cannot_be_saved_is_said(self):
+        for text, host in (('ingat: aku vegetarian', ScriptHost([(False, 'pz_remember -> ERROR: disk penuh')])), ('mulai sekarang pakai bahasa formal', Host())):
+            m = FakeModel('Siap.', 'Oke.')
+            a, _ = make(m, host)
+            self.assertEqual(a.run(ask(text))['content'], 'Oke.\n\n' + MEM_WARN)
+
+    def test_a_failed_save_is_not_a_save(self):
+        # The model ran pz_remember, it failed, and the model said "done" all the same.
+        host = ScriptHost([(False, 'pz_remember -> ERROR: file terkunci'), (True, 'pz_remember -> tersimpan')])
+        m = FakeModel('<pz_remember>suka kopi</pz_remember>', 'Sudah kuingat.', '<pz_remember>suka kopi</pz_remember>', 'Tersimpan.')
+        a, _ = make(m, host)
+        out = a.run(ask('tolong ingat ya, aku suka kopi'))
+        self.assertEqual(out['content'], 'Tersimpan.')
+        self.assertEqual(len(m.calls), 4)
 
     def test_tag_only_reply_after_the_memory_check_is_asked_again(self):
         # Seen in the v1.1.4 release run (best-reasoning): the memory check was answered with "</final>" alone,
@@ -346,12 +382,12 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(m.calls[2]['msgs'][-1]['content'], NUDGE_MARK + EMPTY_NUDGE)
         self.assertEqual(host.batches, [([('remember', {})], False)])
         self.assertEqual(out['content'], 'Tersimpan, bro.')
-        # Tags only again: no raw "</final>" for the user, only the honest note.
+        # Tags only again: no raw "</final>" for the user, and the sentence is saved all the same.
         m = FakeModel('Siap bro.', '</final>', '<final></final>')
         a, _ = make(m)
         out = a.run(ask('Tolong ingat untuk seterusnya: panggil aku "bro".'))
         self.assertEqual(len(m.calls), 3)
-        self.assertEqual(out['content'], MEM_WARN)
+        self.assertEqual(out['content'], MEM_SAVED)
 
     def test_tag_only_replies_detected(self):
         from piluzero_core.agent import tag_only

@@ -381,11 +381,34 @@ def cmd_run(args, cfg) -> int:
     return 0
 
 
+# What detect.py reports, in the language of the screen. The row already says "not running": only the reason is kept.
+_DETECT_TEXT = [
+    (r'tidak berjalan \(koneksi ditolak\)', 'koneksi ditolak', 'connection refused'),
+    (r'tidak berjalan \(port tidak menjawab\)', 'port tidak menjawab', 'the port does not answer'),
+    (r'belum menjawab dalam (\d+) detik', r'port terbuka, belum menjawab dalam \1 detik', r'port open, no answer within \1 s'),
+    (r'belum selesai menjawab dalam (\d+) detik', r'port terbuka, belum selesai menjawab dalam \1 detik', r'port open, its answer was not complete within \1 s'),
+    (r'memutus koneksi tanpa menjawab', 'memutus koneksi tanpa menjawab', 'closed the connection without an answer'),
+    (r'menjawab HTTP (\d+), bukan daftar model', r'menjawab HTTP \1, bukan daftar model', r'answered HTTP \1 instead of a model list'),
+    (r'portnya dipakai program lain \(jawabannya bukan daftar model\)', 'portnya dipakai program lain (jawabannya bukan daftar model)',
+     'the port is used by another program (its answer is not a model list)'),
+    (r'meminta API key untuk daftar modelnya', 'meminta API key untuk daftar modelnya', 'asks for an API key for its model list'),
+    (r'menolak API key yang tersimpan', 'menolak API key yang tersimpan', 'rejected the stored API key'),
+]
+
+
 def _detect_error(text: str) -> str:
-    # The row already says the server is not running; keep only the reason.
-    if text == 'tidak berjalan (koneksi ditolak)':
-        return L('koneksi ditolak', 'connection refused')
+    for pattern, indo, english in _DETECT_TEXT:
+        m = re.fullmatch(pattern, text)
+        if m:
+            return m.expand(L(indo, english))
     return text
+
+
+def _detect_wait(names, seconds):
+    # On stderr: `piluzero doctor > laporan.txt` keeps a clean report.
+    who = ', '.join(names)
+    err(co('  ! ' + L(f'{who} lambat menjawab (portnya terbuka), masih ditunggu paling lama {seconds} detik...',
+                      f'{who} is slow to answer (its port is open), still waiting, up to {seconds} s...'), GOLD))
 
 
 def cmd_doctor(args, cfg) -> int:
@@ -395,7 +418,7 @@ def cmd_doctor(args, cfg) -> int:
     except OSError:
         key = ''
     keys = {'9router': key, 'lmstudio': key} if key else {}
-    results = detect(keys)
+    results = detect(keys, on_wait=_detect_wait)
     if args.json:
         out(json.dumps(results, ensure_ascii=False, indent=2))
         return 0
@@ -412,6 +435,8 @@ def cmd_doctor(args, cfg) -> int:
                 auth = L('tanpa key', 'no key needed')
             elif r['keyAccepted']:
                 auth = L('key diterima', 'key accepted')
+            elif r['needsKey'] and r['keyAccepted'] is None:
+                auth = L('key belum diperiksa (server lambat menjawab)', 'key not checked (the server is slow)')
             elif r['needsKey']:
                 auth = L('BUTUH KEY (piluzero config key)', 'NEEDS A KEY (piluzero config key)')
             else:
@@ -432,8 +457,9 @@ def cmd_doctor(args, cfg) -> int:
                 if shown:
                     out(co(' ' * pad + ', '.join(shown) + more, MUTED))
         else:
-            out('  ' + co('○', LINE) + ' ' + co(f"{r['name']:<10}", BOLD) + ' ' + co(off_word.ljust(col), MUTED)
-                + f" {r['baseUrl']} · " + co(_detect_error(str(r['error'])), MUTED))
+            word, colour = {'busy': (L('lambat', 'slow'), GOLD), 'http': (L('bermasalah', 'problem'), GOLD)}.get(r.get('state'), (off_word, MUTED))
+            out('  ' + (co('○', LINE) if word == off_word else co('●', GOLD)) + ' ' + co(f"{r['name']:<10}", BOLD) + ' ' + co(word.ljust(col), colour)
+                + f" {r['baseUrl']} · " + co(_detect_error(str(r['error'])), colour))
     out('')
     if os.environ.get('PILUZERO_API_KEY'):
         src = 'PILUZERO_API_KEY (env)'

@@ -40,6 +40,11 @@ REMEMBER_RE = re.compile(
     '|\\bmulai' + S + '+(sekarang|hari' + S + '+ini|saat' + S + '+ini)\\b|\\b(please|pls|always)' + S + '+remember\\b'
     '|\\bremember' + S + '+(that|this)\\b|^' + S + '*remember\\b|\\bkeep' + S + '+in' + S + '+mind\\b|\\bfrom' + S + '+now' + S + '+on\\b'
     '|\\b(save|store|add)\\b[^\\n.]{0,40}\\bmemory\\b', _A)
+# The clearest of those requests: when the model does not save it even after being asked, PILUSZERO saves the user's own
+# sentence (v1.3.1). "Mulai sekarang ..." alone is not enough, it may be about this task only.
+KEEP_RE = re.compile(
+    '\\b(di)?ingat(lah|kan)?\\b|\\b(memori|memory|ingatan)\\b|\\bjangan' + S + '+(sampai' + S + '+)?lupa(kan)?\\b|\\buntuk' + S + '+seterusnya\\b'
+    '|\\bremember\\b|\\bkeep' + S + '+in' + S + '+mind\\b', _A)
 # Some providers leak the model's own tool-call format instead of PILUSZERO's tags (template tokens next to a pz_
 # tool name, "to=pz_x", a JSON function call, an XML call such as <invoke name="pz_x"> / <function=pz_x> /
 # <tool_call>pz_x, DeepSeek's <｜…｜> tokens): nothing runs, so the model is asked once to rewrite it as a tag.
@@ -140,6 +145,8 @@ RUN_NUDGE = (' Pengguna meminta perintah, skrip, atau tes dijalankan (mis. `node
              'meminta perintah dijalankan (mis. hanya menceritakan perintah yang sudah ia jalankan sendiri), balas persis: ' + NO_TOOL)
 MEM_WARN = ('_Catatan PILUSZERO: permintaanmu untuk diingat BELUM tersimpan ke memori jangka panjang (tidak ada pz_remember '
             'yang dijalankan), jadi tidak akan terbawa ke percakapan berikutnya. Kirim ulang permintaanmu untuk menyimpannya._')
+MEM_SAVED = ('_Catatan PILUSZERO: modelnya tidak menyimpan permintaanmu, jadi PILUSZERO sendiri yang menyimpan kalimatmu apa adanya ke '
+             'memori jangka panjang._')
 RUN_WARN = ('_Catatan PILUSZERO: kamu meminta perintah dijalankan, tetapi dalam tugas ini tidak ada perintah yang benar-benar '
             'dijalankan (tidak ada pz_cmd), jadi hasil perintah atau tes yang disebut di atas bukan hasil nyata. Kirim ulang '
             'permintaanmu bila perintah itu memang perlu dijalankan._')
@@ -229,9 +236,20 @@ def asked_to_remember(text: str) -> bool:
     return REMEMBER_RE.search(typed_text(text)) is not None
 
 
+def remember_note(text: str) -> str:
+    """The user's own sentence, ready to be saved, when it clearly asks to be remembered; '' when that is not certain."""
+    note = re.sub(S + '+', ' ', js_trim(typed_text(text)))
+    return note if js_len(note) <= 600 and not note.endswith('?') and KEEP_RE.search(note) else ''
+
+
+# The whole answer is the caption of a step ("Menentukan kota Takengon."), seen with best-fast after one column of a form.
+CAPTION_RE = re.compile('^(sedang' + S + '+)?(menentukan|memilih|mengisi|mengisikan|mengetik|mengetikkan|mengklik|menekan|membuka|memeriksa|mengecek|mencari|membaca|menjalankan|menganalisis|memuat|mengirim|mengirimkan|melanjutkan|mengambil|mengumpulkan|memproses)'
+                        '\\b[^\\n.!?:' + _NO_ASTRAL + ']{0,60}[.…]{0,3}\\Z', _A)
+
+
 def announces_intent(text, nothing_run=False) -> bool:
     t = js_trim(str(text or ''))
-    return bool(t) and not t.endswith('?') and (INTENT_ANY_RE if nothing_run else INTENT_RE).search(t) is not None
+    return bool(t) and not t.endswith('?') and ((INTENT_ANY_RE if nothing_run else INTENT_RE).search(t) is not None or CAPTION_RE.search(t) is not None)
 
 
 def tag_only(text) -> bool:
@@ -286,6 +304,11 @@ def file_work(rnd) -> bool:
     that did not fail."""
     return any((c['kind'] in ('cmd', 'proc') and not _denied(r)) or (c['kind'] in ('write', 'edit') and not failed_line(r))
                or _studio_did(c, r, 'changed') or _studio_did(c, r, 'commands') for c, r in rnd)
+
+
+def memory_settled(rnd) -> bool:
+    """Whether a pz_remember really saved something (or the user said no): a call that failed saved nothing."""
+    return any(c['kind'] == 'remember' and (_denied(r) or not failed_line(r)) for c, r in rnd)
 
 
 def write_denied(rnd) -> bool:
@@ -456,7 +479,8 @@ class Agent:
         narration = []
         can_use_tools = self.perms['fileSystem'] or self.perms['deviceControl']
         asked = can_use_tools and asked_about_computer(last_user_text(msgs))
-        remember_asked = asked_to_remember(last_user_text(msgs))
+        request = last_user_text(msgs)  # the questions of the guards below are user messages too
+        remember_asked = asked_to_remember(request)
         write_asked = can_use_tools and asks_write(last_user_text(msgs))
         wrote_files = False
         user_denied = False
@@ -647,14 +671,19 @@ class Agent:
                         shown = join_text(shown, RUN_WARN)
                         noted = True
                 # Still nothing saved after the memory check, and the model did not answer that nothing was to be saved
-                # (PZ_NO_TOOL): say so, instead of letting the user believe it will be remembered.
-                if remember_asked and mem_nudged and not remembered and not no_tool and not noted:
-                    shown = join_text(shown, MEM_WARN)
+                # (PZ_NO_TOOL): the user's own sentence is saved; when that is not possible the answer says so.
+                if remember_asked and mem_nudged and not remembered and not no_tool:
+                    note = remember_note(request)
+                    if note and not self._cancelled():
+                        call = {'kind': 'remember', 'attrs': {}, 'body': note}
+                        r = self._run_batch([call], False)[0]
+                        self.on_cards([r['card']])
+                        remembered = memory_settled([(call, r)]) and not _denied(r)
+                    if not noted:
+                        shown = join_text(shown, MEM_SAVED if remembered else MEM_WARN)
                 break
             if self._cancelled():
                 break
-            if any(c['kind'] == 'remember' for c in calls):
-                remembered = True
             # Text next to a tool call is narration ("let me check..."), not the answer.
             if text:
                 narration.append(text)
@@ -697,6 +726,8 @@ class Agent:
             cmd_fails, other_fails = track_failures(cmd_fails, rnd)
             if file_work(rnd):
                 wrote_files = True
+            if memory_settled(rnd):
+                remembered = True
             if write_denied(rnd):
                 user_denied = True
             # Guard: the same tool calls again and again means the model is stuck.

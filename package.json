@@ -1,7 +1,7 @@
 {
   "name": "piluzero-agent-studio",
   "productName": "PILUZERO",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "PILUSZERO — Sang Penjaga Agent Studio (Powered by Pilusatrio)",
   "main": "main.js",
   "author": "Pilusatrio",
@@ -22,6 +22,7 @@
     "release": "npm run prepare:assets && npm run build:core && node node_modules/electron-builder/cli.js --win --x64 --publish always",
     "test": "node tests/run-e2e.js",
     "test:ui": "node tests/ui/all.js",
+    "check": "node tests/check.js",
     "build:core": "node scripts/build-core.js",
     "test:core": "node tests/python.js -m unittest discover -s core/tests && node tests/core-parity.js"
   },

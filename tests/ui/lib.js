@@ -42,6 +42,7 @@ async function launch(opts) {
     shell.showItemInFolder = (p) => { global.__pzOpened.push('folder ' + p); };
   });
   await win.evaluate(installPageHelpers);
+  await watchWindow(app);
   // Which engine answers is measured, never assumed: without this a core that does not start leaves the test on the
   // JavaScript engine and still prints "Python".
   if (!other && env.PILUZERO_CORE !== 'off') {
@@ -68,10 +69,28 @@ async function launch(opts) {
     opened: () => app.evaluate(() => global.__pzOpened.splice(0)),
     reach: (sel) => win.evaluate((s) => window.__pzReach(s), sel),
     async close(keep) {
+      await tellOutside(app);
       await app.close().catch(() => {});
       if (!keep) fs.rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
     }
   };
+}
+
+// A test window is an ordinary window on somebody's screen. Every time it is minimized, hidden or restored without the app
+// or the test having asked for it, it was done from outside; a failure after that says nothing about the app.
+async function watchWindow(app) {
+  await app.evaluate(({ BrowserWindow, powerMonitor }) => {
+    global.__pzOutside = [];
+    const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('/index.html'));
+    if (!w) return;
+    let asked = 0;
+    for (const m of ['minimize', 'hide', 'close', 'destroy', 'setBounds', 'restore', 'show', 'maximize', 'unmaximize', 'focus']) { const f = w[m].bind(w); w[m] = (...a) => { asked = Date.now(); return f(...a); }; }
+    for (const e of ['minimize', 'hide', 'restore']) w.on(e, () => { if (Date.now() - asked > 1500) global.__pzOutside.push(`${e} ${new Date().toLocaleTimeString('id-ID')} (masukan terakhir ${powerMonitor.getSystemIdleTime()} dtk sebelumnya)`); });
+  });
+}
+async function tellOutside(app) {
+  const outside = await app.evaluate(() => global.__pzOutside || []).catch(() => []);
+  if (outside.length) console.log(`TERGANGGU dari luar: jendela tes di-${outside.join(', ')}`);
 }
 
 // Runs inside the page.
@@ -143,4 +162,4 @@ async function connectRealRouter(ctx, key, model) {
   }, [key, model]);
 }
 
-module.exports = { launch, connectRealRouter, ROOT, OUT, PACKAGED };
+module.exports = { launch, watchWindow, tellOutside, connectRealRouter, ROOT, OUT, PACKAGED };
