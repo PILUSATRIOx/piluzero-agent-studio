@@ -824,6 +824,24 @@ class AgentTest(unittest.TestCase):
             self.assertEqual(out['content'], 'Ringkasan telah dibuat di ringkasan.txt.')
             self.assertNotIn('Memeriksa file yang diminta…', ev['delta'])
 
+    def test_files_written_by_sub_agents_count(self):
+        # Seen with the first sub-agents that had tools: three files were written and the answer still got the note
+        # "tidak ada file yang benar-benar ditulis".
+        class Sub:
+            def __init__(self, **out):
+                self.out = out
+
+            def __call__(self, calls, parallel):
+                return [{'card': {'tool': 'studio_action', 'input': {}, 'output': dict(self.out, ok=True)}, 'model': 'pz_studio delegate -> selesai'} for _ in calls]
+
+        for out in ({'changed': 3}, {'changed': 0, 'commands': 1}):
+            m = FakeModel('<pz_studio action="delegate">tulis ringkasan.txt</pz_studio>', 'ringkasan.txt sudah ditulis sub-agen.')
+            a, _ = make(m, Sub(**out))
+            self.assertEqual(a.run(ask(self.WRITE_TASK))['content'], 'ringkasan.txt sudah ditulis sub-agen.')
+        m = FakeModel('<pz_studio action="delegate">tulis ringkasan.txt</pz_studio>', *['ringkasan.txt sudah dibuat.'] * (WRITE_MAX + 1))
+        a, _ = make(m, Sub(changed=0))
+        self.assertTrue(a.run(ask(self.WRITE_TASK))['content'].endswith(WRITE_WARN))
+
     def test_no_write_check_without_a_file_request(self):
         for task, answer in (('isi folder a apa saja?', 'Folder a berisi laporan.txt yang dibuat kemarin.'),
                              ('apa isi file a.txt?', 'File a.txt berisi catatan yang disimpan minggu lalu.')):

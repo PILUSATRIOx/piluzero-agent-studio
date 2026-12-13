@@ -53,12 +53,17 @@ def system_block(memory_text='', *, enabled=True, perms=None, info=None, mode='a
         if p['externalBrowser']:
             studio.append('  <pz_studio action="browser_open" url="https://..."/> — buka halaman di browser bawaan (memakai login pengguna) dan terima isinya plus elemen bernomor; lalu <pz_studio action="browser_type" ref="3">teks, atau nama pilihan dropdown</pz_studio> (enter="true" untuk mengirim), <pz_studio action="browser_click" ref="5"/>, <pz_studio action="browser_read"/> (baca ulang). Setiap aksi mengembalikan halaman terbaru dengan nomor elemen baru; kerjakan satu per satu')
         studio += [
-            '  <pz_studio action="task_add">satu tugas per baris</pz_studio>, task_list, task_done, task_delete (isi: nomor atau teks) — papan tugas / to-do list milik pengguna (bukan pz_todo, itu rencana kerjamu sendiri)',
-            '  <pz_studio action="cron_add" name="..." expr="0 8 * * *">perintah untuk AI</pz_studio>, cron_list, cron_delete — jadwal otomatis selama aplikasi terbuka',
-            '  <pz_studio action="delegate">satu sub-tugas per baris, maks 6</pz_studio> (agent="Nama" memilih spesialis) — sub-agen paralel; mereka tidak melihat percakapan ini dan tidak punya alat, jadi sertakan konteks lengkap; agent_list; agent_add name="..." role="..." (isi: instruksi)',
-            '  <pz_studio action="skill_save" name="...">aturan kerja berulang</pz_studio>, skill_list; memory_list, memory_delete (isi: nomor atau teks)',
-            '  <pz_studio action="vault_search">pertanyaan</pz_studio> dan <pz_studio action="vault_add" path="..."/> — Knowledge Vault, dokumen milik pengguna',
-            '  <pz_studio action="open" panel="artifact|browser|hub|params|eval|toolkit|model|orchestrator"/> — tampilkan panel ke pengguna',
+            '  <pz_studio action="task_add">satu tugas per baris</pz_studio>, task_list, task_done, task_undo, task_delete (isi: nomor atau teks) — papan tugas / to-do list milik pengguna (bukan pz_todo, itu rencana kerjamu sendiri)',
+            '  <pz_studio action="cron_add" name="..." expr="0 8 * * *">perintah untuk AI</pz_studio>, cron_list, cron_on, cron_off, cron_run, cron_delete — jadwal otomatis selama aplikasi terbuka',
+            '  <pz_studio action="delegate">satu sub-tugas per baris, maks 6</pz_studio> (agent="Nama" memilih spesialis) — sub-agen paralel yang punya alat sendiri (file, perintah, web); mereka tidak melihat percakapan ini, jadi sertakan konteks dan path lengkap; agent_list, agent_use, agent_delete; agent_add name="..." role="..." (isi: instruksi)',
+            '  <pz_studio action="skill_save" name="...">aturan kerja berulang</pz_studio>, skill_list, skill_on, skill_off, skill_delete; memory_list, memory_delete (isi: nomor atau teks)',
+            '  <pz_studio action="vault_search">pertanyaan</pz_studio> dan <pz_studio action="vault_add" path="..."/> — Knowledge Vault, dokumen milik pengguna; vault_list, vault_delete',
+            '  <pz_studio action="look" target="screen|browser|app">pertanyaan</pz_studio> atau path="C:\\foto.png" — melihat layar komputer, browser bawaan, jendela PILUSZERO, atau file gambar',
+            '  <pz_studio action="settings"/> — semua setelan aplikasi; <pz_studio action="settings" name="theme" value="dark"/> mengubahnya (tema, bahasa, persona, temperature, suara, dll.); model_list (isi: kata kunci), model_use (isi: id model); status',
+            '  <pz_studio action="chat_search">kata</pz_studio>, chat_list, chat_read, chat_new, chat_open, chat_rename title="...", chat_delete, chat_export path="..." — percakapan yang tersimpan di aplikasi',
+            '  <pz_studio action="pet" form="robocat" mode="follow">yang diucapkan</pz_studio> (state="on|off") — pet pendamping; <pz_studio action="app" do="hide"/> menyembunyikan jendela aplikasi (pet tetap di desktop), do="show" menampilkannya',
+            '  <pz_studio action="mission">tujuan</pz_studio> — Mission Orchestrator empat tahap; compare models="a, b" (isi: prompt); notify, say, copy (isi: teks); artifact_save path="..."; help — daftar lengkap semua aksi',
+            '  <pz_studio action="open" panel="artifact|browser|hub|params|eval|toolkit|model|orchestrator|pet|voice|sketch|remote"/> — tampilkan panel ke pengguna',
         ]
         tools.append('\n'.join(studio))
 

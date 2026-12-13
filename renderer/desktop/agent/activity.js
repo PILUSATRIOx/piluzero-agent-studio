@@ -116,7 +116,7 @@
     const plan = plans.length ? plans[plans.length - 1].output : null;
     // Files the agent wrote / edited / deleted, plus new files its commands created: all are in the checkpoint.
     const changed = tools.filter((t) => ['pc_write_file', 'pc_edit_file', 'pc_trash'].includes(t.tool) && t.output && t.output.ok).length +
-      tools.reduce((n, t) => n + (t.tool === 'pc_run_command' && t.output && Array.isArray(t.output.newFiles) ? t.output.newFiles.length : 0), 0);
+      tools.reduce((n, t) => n + (t.tool === 'pc_run_command' && t.output && Array.isArray(t.output.newFiles) ? t.output.newFiles.length : 0) + ((t.output && t.output.changed) || 0), 0);
     const dur = m.pzDurationMs ? ` · ${Math.max(1, Math.round(m.pzDurationMs / 1000))} dtk` : '';
     const key = 'tl:' + m.id;
     const open = isOpen(key, live || (agentTools.length > 0 && agentTools.length <= 3));

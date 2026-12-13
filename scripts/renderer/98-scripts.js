@@ -16,13 +16,14 @@ patchEdge('desktop scripts before </body>', '</body>',
   <script src="desktop/agent/approval.js"></script>
   <script src="desktop/agent/activity.js"></script>
   <script src="desktop/ai/connection.js"></script>
-  <script src="desktop/ai/orchestrator.js"></script>
   <script src="desktop/ai/delegate.js"></script>
+  <script src="desktop/ai/orchestrator.js"></script>
   <script src="desktop/ai/cron.js"></script>
   <script src="desktop/ai/sketch.js"></script>
   <script src="desktop/ai/learn.js"></script>
   <script src="desktop/ai/memory.js"></script>
   <script src="desktop/ai/studio.js"></script>
+  <script src="desktop/ai/studio-app.js"></script>
   <script src="desktop/remote/remote-lan.js"></script>
   <script src="desktop/chat/voice.js"></script>
   <script src="assets/vendor/marked.umd.js"></script>
@@ -33,5 +34,6 @@ patchEdge('desktop scripts before </body>', '</body>',
   <script src="desktop/ui/layout-guard.js"></script>
   <script src="desktop/agent/core-client.js"></script>
   <script src="desktop/agent/follow-up.js"></script>
+  <script src="desktop/pet/studio.js"></script>
 </body>`, 'last');
 };

@@ -67,14 +67,16 @@
   }
 
   function ensureDock() {
-    if (dock && document.body.contains(dock)) return dock;
+    if (!dock) { dock = document.createElement('div'); dock.id = 'pz-approval-dock'; dock.setAttribute('aria-live', 'assertive'); }
     const input = document.getElementById('prompt-input');
     const composer = input && input.closest('.archival-card-ink');
-    dock = document.createElement('div');
-    dock.id = 'pz-approval-dock';
-    dock.setAttribute('aria-live', 'assertive');
-    if (composer && composer.parentNode) composer.parentNode.insertBefore(dock, composer);
-    else { dock.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);width:min(720px,92vw);z-index:95'; document.body.appendChild(dock); }
+    if (composer && composer.offsetParent) {
+      if (dock.nextElementSibling !== composer) { dock.style.cssText = ''; composer.parentNode.insertBefore(dock, composer); }
+    } else if (dock.parentNode !== document.body) {
+      // Another view is open: a cron job or a mission asks all the same, and nobody would see a card in the chat.
+      dock.style.cssText = 'position:fixed;left:50%;bottom:8px;transform:translateX(-50%);width:min(720px,92vw);z-index:95';
+      document.body.appendChild(dock);
+    }
     return dock;
   }
 
@@ -180,7 +182,7 @@
       const what = req.command || req.path || req.target || req.detail || '';
       const body = `${meta.label}: ${String(what).slice(0, 120)}\nAgen berhenti sampai Anda memilih Izinkan atau Tolak.`;
       const note = new Notification('PILUSZERO — menunggu persetujuan', { body, silent: false, requireInteraction: true });
-      note.onclick = () => { try { window.focus(); const b = dock && dock.querySelector('[data-pz-decide="allow"]'); if (b) b.focus(); } catch (_) {} };
+      note.onclick = () => { try { window.pzPet.showApp(); const b = dock && dock.querySelector('[data-pz-decide="allow"]'); if (b) b.focus(); } catch (_) {} };
       window.pzLastApprovalNotification = { title: 'PILUSZERO — menunggu persetujuan', body };
     } catch (_) {}
   }
@@ -191,7 +193,11 @@
     notifyPending(req);
   }
 
-  const start = () => { injectStyle(); ensureDock(); D.approvals.onRequest(onRequest); };
+  const start = () => {
+    injectStyle(); ensureDock(); D.approvals.onRequest(onRequest);
+    const view = window.switchView;
+    window.switchView = function (...a) { const r = view.apply(this, a); if (current) ensureDock(); return r; };
+  };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   // Actions of the studio itself (pz_studio): the same card, decided here. "Selalu" holds until the mode changes.
   const trusted = new Map();
@@ -200,5 +206,13 @@
     if (trusted.get(req.title) === req.mode) return Promise.resolve(true);
     return new Promise((resolve) => onRequest({ id: 'studio-' + (++localSeq), ...req, resolve }));
   }
-  window.pzApproval = { ask, pending: () => (current ? 1 : 0) + queue.length, decide };
+  /** The card on top, for the pet on the desktop (desktop/pet/studio.js): what it shows here is what it shows there. */
+  function view() {
+    if (!current) return null;
+    const meta = KIND[current.kind] || KIND.other;
+    return { id: String(current.id), label: meta.label, allow: meta.allow, always: 'Selalu (sesi ini)', danger: !!meta.danger, more: queue.length, html: bodyHtml(current) };
+  }
+  /** A decision made there counts only for the card it was made on. */
+  function decideFor(id, decision) { if (current && String(current.id) === String(id) && ['allow', 'deny', 'always'].includes(decision)) decide(decision); }
+  window.pzApproval = { ask, pending: () => (current ? 1 : 0) + queue.length, decide, view, decideFor };
 })();

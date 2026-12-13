@@ -413,10 +413,11 @@ const add = (fn, args, value) => { cases.push({ fn, args }); expect.push(value);
   }
   // File work behind the write-claim guard: a command that ran, a write / edit that worked; and writes / commands the user denied.
   const workCalls = failCalls.concat([{ kind: 'write', attrs: { path: 'a.txt' }, body: 'x' }, { kind: 'proc', attrs: {}, body: '' }, { kind: 'launch', attrs: { target: 'a.txt' }, body: '' },
-    { kind: 'trash', attrs: { path: 'a.txt' }, body: '' }, { kind: 'ls', attrs: { path: '.' }, body: '' }]);
+    { kind: 'trash', attrs: { path: 'a.txt' }, body: '' }, { kind: 'ls', attrs: { path: '.' }, body: '' }, { kind: 'studio', attrs: { action: 'delegate' }, body: 'x' }, { kind: 'studio', attrs: { action: 'mission' }, body: 'x' }]);
   const workResults = failResults.concat([{ card: { tool: 'pc_write_file', output: { ok: true, bytes: 3 } }, model: 'pz_write a.txt -> OK, 3 byte ditulis' },
     { card: { output: { ok: false, denied: 1 } }, model: 'x' }, { card: { output: { ok: false, denied: 'true' } }, model: 'x' }, { card: { output: { ok: true, denied: true } }, model: 'x' },
-    { card: { output: [1] }, model: 'x' }, { card: 'x', model: 'x' }, { card: { output: { ok: false, denied: true } }, model: '' }]);
+    { card: { output: [1] }, model: 'x' }, { card: 'x', model: 'x' }, { card: { output: { ok: false, denied: true } }, model: '' },
+    ...[{ changed: 2 }, { changed: 0, commands: 1 }, { changed: 0, commands: 0 }, { changed: true }, { changed: '3' }, { commands: -1 }, { changed: null, commands: 2.5 }].map((o) => ({ card: { tool: 'studio_action', output: { ok: true, ...o } }, model: 'pz_studio delegate -> ok' }))]);
   for (let q = 0; q < 1500; q++) {
     const n = 1 + Math.floor(rnd2() * 4);
     const round = [];

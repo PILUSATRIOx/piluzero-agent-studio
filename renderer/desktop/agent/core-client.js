@@ -172,6 +172,7 @@
       return jsCall(payload, asstMsg, onDelta, opts);
     }
     const conn = connection();
+    if (o.model) conn.model = o.model;
     const info = await within(T.ready, 1500, null);
     let memoryText = '';
     try { memoryText = ((await within(D.memRead(), 1500, null)) || {}).text || ''; } catch (_) {}
@@ -183,7 +184,7 @@
     try { runId = o.run || (D.agentBegin ? await D.agentBegin() : null); } catch (_) {} // o.run: see agent/follow-up.js
     if (asstMsg) { asstMsg.pzRun = runId; asstMsg.pzStarted = startedAt; }
     if (!o.background) window.pzAgentMinTokens = T.AGENT_MIN_TOKENS;
-    const ctx = { plan: null, instructions: new Set(), background: !!o.background };
+    const ctx = { plan: null, instructions: new Set(), background: !!o.background, sub: !!o.sub };
     const ctrl = new AbortController();
     if (o.signal) o.signal.addEventListener('abort', () => ctrl.abort(), { once: true }); else streamAbortController = ctrl;
     const poll = o.signal ? 0 : setInterval(() => { if (userStopped() && !ctrl.signal.aborted) ctrl.abort(); }, 150);

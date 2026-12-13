@@ -209,6 +209,10 @@ module.exports = ({ patch, patchBetween, edit }) => {
   // ---- the model knows which connection it runs on
   patch('system prompt: the connection', "      const langMap = {\n        id: 'Bahasa Indonesia',", "      if (window.pzAI) sys += window.pzAI.connectionNote();\n      const langMap = {\n        id: 'Bahasa Indonesia',");
 
+  patch('/delegate: the files of sub-agents can be undone', "        pendingAction: consumeQueuedPendingAction(),\n", "        pendingAction: consumeQueuedPendingAction(),\n        pzRun: (toolResults.find((t) => t.output && t.output.run) || { output: {} }).output.run,\n");
+
+  patch('Tasks: an empty field is explained', "        const inp = document.getElementById('task-new-input');\n        if (!inp.value.trim()) return;\n", "        const inp = document.getElementById('task-new-input');\n        if (!inp.value.trim()) { inp.focus(); showToast('Tulis dulu tugasnya', 'error'); return; }\n");
+
   // ---- Mission Orchestrator
   patch('Orchestrator: no invented speed', "telemetry: { ttftMs: 120, tokens: estimateTokens(orchState.finalWalkthrough), tps: 85 } });", 'telemetry: null });');
   patch('Orchestrator: Stop ends the running request', "addEventListener('click', () => { orchState.cancelled = true; });", "addEventListener('click', () => { orchState.cancelled = true; if (window.pzAI.stopMission) window.pzAI.stopMission(); });");

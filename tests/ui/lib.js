@@ -23,7 +23,7 @@ async function launch(opts) {
   const exe = other || (PACKAGED ? path.join(ROOT, 'dist', 'win-unpacked', 'PILUZERO.exe') : require('electron'));
   const flags = [`--user-data-dir=${userData}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
     '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'];
-  const env = { ...process.env, PILUZERO_E2E: '1', ...(o.env || {}) };
+  const env = { ...process.env, PILUZERO_E2E: '1', PILUZERO_WORKSPACE: path.join(userData, 'PILUZERO Workspace'), ...(o.env || {}) };
   delete env.NINEROUTER_KEY; // the app gets the key the way a user enters it, never through its environment
   const app = await electron.launch({ executablePath: exe, args: built ? flags : [ROOT, ...flags], env });
   const win = await app.firstWindow();

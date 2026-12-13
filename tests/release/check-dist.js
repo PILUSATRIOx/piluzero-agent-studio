@@ -41,6 +41,11 @@ const names = Object.keys(built);
 add(`core di paket identik dengan out/core-runtime (${Object.keys(packed).length} file)`,
   names.length > 0 && names.length === Object.keys(packed).length && names.every((k) => packed[k] === built[k]));
 
+// The core says its own version (CLI, doctor): forgotten once for v1.3.0.
+const py = path.join(root, 'dist', 'win-unpacked', 'resources', 'core', 'python.exe');
+const said = require('child_process').spawnSync(py, ['-B', '-X', 'utf8', '-c', 'import piluzero_core; print(piluzero_core.__version__)'], { encoding: 'utf8' }).stdout || '';
+add(`versi core = package.json (${said.trim() || 'tidak terbaca'})`, said.trim() === v);
+
 // The ready-made Rust parts: ripgrep (file search) and oxc (JSX / TSX in the Artifact panel). A .node file only loads
 // from outside the archive.
 const res = path.join(root, 'dist', 'win-unpacked', 'resources');

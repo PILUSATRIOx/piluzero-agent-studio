@@ -74,10 +74,12 @@
       th.updatedAt = Date.now();
       c.lastRun = started.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + (how === 'jadwal' ? ' (otomatis)' : '');
       c.lastError = '';
-      try { const n = new Notification('PILUSZERO — cron "' + c.name + '" selesai', { body: content.replace(/\s+/g, ' ').slice(0, 140) }); n.onclick = () => { try { window.focus(); state.activeThreadId = th.id; switchView('chat'); renderChat(); renderSidebarThreads(); } catch (_) {} }; } catch (_) {}
+      if (window.pzPet) window.pzPet.say('Jadwal "' + c.name + '" selesai.');
+      try { const n = new Notification('PILUSZERO — cron "' + c.name + '" selesai', { body: content.replace(/\s+/g, ' ').slice(0, 140) }); n.onclick = () => { try { window.pzPet.showApp(); state.activeThreadId = th.id; switchView('chat'); renderChat(); renderSidebarThreads(); } catch (_) {} }; } catch (_) {}
     } catch (e) {
       c.lastRun = started.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' (gagal)';
       c.lastError = e.message || String(e);
+      if (window.pzPet) window.pzPet.say('Jadwal "' + c.name + '" gagal: ' + c.lastError);
       try { new Notification('PILUSZERO — cron "' + c.name + '" gagal', { body: c.lastError.slice(0, 160) }); } catch (_) {}
     } finally {
       running.delete(c.id);

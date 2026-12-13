@@ -8,6 +8,7 @@
  *   delegate       parallel sub-agents
  *   open           show a panel to the user
  *
+ * The program itself (settings, conversations, looking at the screen, the pet, …) is in ai/studio-app.js.
  * Every action returns { card, model } like the other tools; a problem is thrown and reaches the model as an error text.
  */
 (function () {
@@ -104,22 +105,26 @@
 
   const ACTIONS = {
     // ---- Artifact panel
-    async artifact(a, body) {
+    async artifact(a, body, _action, ctx) {
       const P = window.pzArtifacts;
+      const aside = !!(ctx && (ctx.sub || ctx.background)); // beside the chat (sub-agent, mission, cron job): tested out of sight, the panel and the view stay as the user left them
+      let own = null;
       const path = a.path || (/^[a-z]:[\\/]\S|^\\\\/i.test(body) ? body : '');
-      if (path) { perm('fileSystem', 'Akses File & Folder'); await P.openFile(path); } else if (body) {
+      if (path) { perm('fileSystem', 'Akses File & Folder'); if (!aside) await P.openFile(path); } else if (body) {
         const g = window.pzArtifactParse.guess;
         const lang = a.lang || g('', '', body) || (/^\s*</.test(body) ? 'html' : /^jsx$/.test(g('js', '', body)) ? 'tsx' : 'html');
-        if (!(await P.fromReply(/```/.test(body) ? body : '````' + lang + '\n' + body + '\n````', a.title || ''))) throw new Error('Tidak ada kode html/svg/mermaid/jsx/tsx/markdown yang bisa dijalankan di dalam tag.');
+        const text = /```/.test(body) ? body : '````' + lang + '\n' + body + '\n````';
+        if (aside) own = window.pzArtifactParse.artifactsFrom(text, a.title || '').pop();
+        if (aside ? !own : !(await P.fromReply(text, a.title || ''))) throw new Error('Tidak ada kode html/svg/mermaid/jsx/tsx/markdown yang bisa dijalankan di dalam tag.');
       }
-      else if (!state.artifacts.length) throw new Error('Belum ada artifact. Sebutkan path="…" atau tulis kodenya di dalam tag.');
+      else if (aside || !state.artifacts.length) throw new Error('Belum ada artifact. Sebutkan path="…" atau tulis kodenya di dalam tag.');
       else P.show();
-      const s = await P.settled();
+      const s = !aside ? await P.settled() : path ? await P.probeFile(path) : { ...(await P.probe(own)), title: own.title, lang: own.lang };
       const saw = { shown: 'TAMPIL', blank: 'KOSONG (halaman berjalan tetapi tidak menampilkan apa pun)', stuck: 'TIDAK MENJAWAB (mungkin loop tanpa henti)', failed: 'GAGAL DIKOMPILASI' }[s.phase] || s.phase;
       const bad = s.errors.length > 0 || s.phase !== 'shown';
       return {
         card: { input: { action: 'artifact', path: path || undefined }, output: { ok: !bad, artifact: s.title, hasil: saw, error: bad ? (s.errors[0] || saw) : undefined, errors: s.errors.slice(0, 5), console: s.console.slice(-10) } },
-        model: `artifact "${s.title}" (${s.lang}) dijalankan di panel Artifact: ${saw}, ${s.errors.length} error${s.errors.length ? '\n[error]\n' + s.errors.slice(0, 8).join('\n').slice(0, 5000) : ''}${s.console.length ? '\n[konsol]\n' + s.console.slice(-20).join('\n').slice(0, 4000) : ''}${bad ? '\nPerbaiki penyebabnya lalu jalankan lagi.' : s.visible ? '\n[teks yang terlihat]\n' + s.visible : ''}`
+        model: `artifact "${s.title}" (${s.lang}) dijalankan ${aside ? 'di luar layar' : 'di panel Artifact'}: ${saw}, ${s.errors.length} error${s.errors.length ? '\n[error]\n' + s.errors.slice(0, 8).join('\n').slice(0, 5000) : ''}${s.console.length ? '\n[konsol]\n' + s.console.slice(-20).join('\n').slice(0, 4000) : ''}${bad ? '\nPerbaiki penyebabnya lalu jalankan lagi.' : s.visible ? '\n[teks yang terlihat]\n' + s.visible : ''}`
       };
     },
 
@@ -243,11 +248,11 @@
       const team = String(a.agent || '').split(/[,;|]/).map((n) => n.trim()).filter(Boolean).map((n) => {
         try { return pick(state.agents, n, (g) => g.name, 'agen'); } catch (_) { return { name: n.slice(0, 48), role: n.slice(0, 120), instructions: 'Kerjakan sub-tugas ini sesuai peranmu.' }; }
       });
-      const r = await A.delegate(tasks, { agents: team });
+      const r = await A.delegate(tasks, { agents: team, run: 'parent' });
       if (r.error) throw new Error(r.error);
       return {
-        card: { input: { action: 'delegate', tugas: tasks }, output: { ok: r.workers.some((w) => w.status === 'COMPLETED'), ms: r.ms, agen: r.workers.map((w) => `${w.subagent} · ${w.model} · ${w.status}`) } },
-        model: r.workers.map((w, i) => `[${i + 1}] ${w.subagent} (${w.model}) ${w.status}\nTugas: ${w.task}\n${(w.result || w.error || '').slice(0, 9000)}`).join('\n\n')
+        card: { input: { action: 'delegate', tugas: tasks }, output: { ok: r.workers.some((w) => w.status === 'COMPLETED'), ms: r.ms, changed: r.changed, commands: r.commands, agen: r.workers.map((w) => `${w.subagent} · ${w.model} · ${w.status} · ${w.tools.length} alat`), alat: r.workers.some((w) => w.tools.length) ? r.workers.flatMap((w, i) => w.tools.map((t) => `[${i + 1}] ${t}`)).slice(0, 60) : undefined } },
+        model: r.workers.map((w, i) => `[${i + 1}] ${w.subagent} (${w.model}) ${w.status}\nTugas: ${w.task}\nAlat yang dijalankan: ${w.tools.length ? w.tools.slice(0, 20).join(' | ').slice(0, 1500) : 'tidak ada'}\n${(w.result || w.error || '').slice(0, 9000)}`).join('\n\n')
       };
     },
 
@@ -286,8 +291,9 @@
     // ---- show something
     open(a, body) {
       const what = String(a.panel || body || '').toLowerCase().trim();
-      if (PANELS[what]) { switchView('chat'); if (what === 'browser') pzEnsureBrowserLoaded(); openRightDrawer(PANELS[what], true); } else if (VIEWS[what]) switchView(VIEWS[what]);
-      else throw new Error(`Panel "${what}" tidak dikenal. Pilihan: ${[...Object.keys(PANELS), ...Object.keys(VIEWS)].join(', ')}.`);
+      const extra = { pet: () => { const b = document.getElementById('pet-panel'); if (b.classList.contains('hidden')) document.getElementById('toggle-pet-panel-btn').click(); }, voice: () => openVoiceStudioModal(), sketch: () => document.getElementById('open-sketch-btn').click(), projects: () => document.getElementById('open-projects-modal-btn').click(), remote: () => { switchView('model'); switchModelSubtab('remote'); }, localai: () => { switchView('model'); switchModelSubtab('localai'); }, telemetry: () => { switchView('model'); switchModelSubtab('telemetry'); }, skills: () => { switchView('toolkit'); switchToolkitTab('catalog'); } };
+      if (Object.hasOwn(extra, what)) extra[what](); else if (PANELS[what]) { switchView('chat'); if (what === 'browser') pzEnsureBrowserLoaded(); openRightDrawer(PANELS[what], true); } else if (VIEWS[what]) switchView(VIEWS[what]);
+      else throw new Error(`Panel "${what}" tidak dikenal. Pilihan: ${[...Object.keys(PANELS), ...Object.keys(VIEWS), ...Object.keys(extra)].join(', ')}.`);
       return ok({ action: 'open', panel: what }, { panel: what }, `panel ${what} ditampilkan ke pengguna`);
     }
   };
@@ -296,7 +302,9 @@
   const ALIAS = { browser_fill: 'browser_type', browser_select: 'browser_type', browser_input: 'browser_type', browser_navigate: 'browser_open', browser_goto: 'browser_open', browser_snapshot: 'browser_read', browser_press: 'browser_click',
     task_complete: 'task_done', task_remove: 'task_delete', cron_create: 'cron_add', cron_remove: 'cron_delete', memory_remove: 'memory_delete', skill_create: 'skill_save', skill_add: 'skill_save', artifact_open: 'artifact', artifact_show: 'artifact' };
 
-  async function run(c) {
+  // A sub-agent works at the same time as others: what there is only one of belongs to the main agent.
+  const MAIN_ONLY = /^(browser_|delegate$|mission$|app$|open$|chat_(new|open|delete)|settings$|model_use$|agent_use$|compare$|eval_run$)/;
+  async function run(c, ctx) {
     const a = { ...(c.attrs || {}) };
     // Models sometimes write type="artifact" or panel-less forms: any attribute that names an action will do.
     const known = (v) => { const s = String(v || '').toLowerCase().trim().replace(/[-. ]/g, '_'); return Object.hasOwn(ALIAS, s) ? ALIAS[s] : s; };
@@ -306,11 +314,19 @@
     const fn = Object.hasOwn(ACTIONS, action) ? ACTIONS[action] : null;
     if (!fn) throw new Error(`${action ? `Aksi "${action}" tidak dikenal` : 'Atribut action belum diisi, contoh: <pz_studio action="task_list"/>'}. Pilihan: ${Object.keys(ACTIONS).join(', ')}.`);
     let r;
-    try { r = await fn(a, body); } catch (e) {
+    try {
+      if (ctx && ctx.sub && MAIN_ONLY.test(action)) throw new Error(`Sub-agen tidak memakai "${action}": itu bagian agen utama. Pakai alat lain, atau tulis di jawabanmu apa yang perlu dilakukan.`);
+      r = await fn(a, body, action, ctx);
+    } catch (e) {
       const msg = String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
       r = { card: { input: { action, target: a.path || a.url || a.name || a.ref || body.slice(0, 120) }, output: { ok: false, denied: e && e.denied ? true : undefined, error: msg } }, model: e && e.denied ? 'DITOLAK pengguna' : `ERROR: ${msg}` };
     }
     return { card: { tool: 'studio_action', ...r.card }, model: `pz_studio ${action} -> ${r.model}` };
   }
-  window.pzStudio = { run, actions: Object.keys(ACTIONS) };
+  window.pzStudio = {
+    run,
+    get actions() { return Object.keys(ACTIONS); },
+    add(more, names) { Object.assign(ACTIONS, more); Object.assign(ALIAS, names || {}); },
+    kit: { pick, lines, allow, perm, ok, refreshHub, uid, sleep, webview }
+  };
 })();

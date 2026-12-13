@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:" />
+  <title>PILUSZERO Pet</title>
+  <link rel="stylesheet" href="assets/fonts.css" />
+  <link rel="stylesheet" href="desktop/pet/pet.css" />
+</head>
+<body>
+  <!-- The animal itself: a transparent window (src/pet-window.js) -->
+  <main id="stage" hidden>
+    <div id="bubble" role="status"></div>
+    <div id="actor" role="button" aria-label="Pet PILUSZERO">
+      <canvas id="canvas" width="192" height="192"></canvas>
+      <span id="dot" hidden></span>
+    </div>
+  </main>
+
+  <!-- Its mini chat: a window of its own next to it -->
+  <main id="chat" hidden>
+    <header>
+      <div class="who"><b id="title"></b><span id="model"></span></div>
+      <button id="open-app" class="primary"></button>
+      <button id="close" aria-label="Tutup"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </header>
+    <div id="status" hidden><i></i><span></span></div>
+    <div id="messages" tabindex="0"></div>
+    <section id="ask" hidden aria-live="assertive"></section>
+    <form id="form">
+      <textarea id="input" rows="1" autocomplete="off"></textarea>
+      <button id="send" class="primary" type="submit"></button>
+      <button id="stop" type="button" hidden></button>
+    </form>
+    <footer>
+      <button data-mode="patrol">Patrol</button><button data-mode="follow"></button><button data-mode="dock">Dock</button>
+      <span></span>
+      <button data-act="elus"></button><button data-act="off"></button>
+    </footer>
+  </main>
+  <script src="desktop/pet/art.js"></script>
+  <script src="desktop/pet/window.js"></script>
+</body>
+</html>

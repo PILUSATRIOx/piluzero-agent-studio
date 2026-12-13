@@ -631,7 +631,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     assert(r.length === 5, 'expressions found: ' + r.join(','));
     return r.join(' · ');
   });
-  await check('02 Companion Pet: 12 wujud, default OFF, aktifkan + Hide Web + Mini Chat', async () => {
+  await check('02 Companion Pet: 12 wujud, default OFF, aktifkan + Sembunyikan App (pet di desktop) + Mini Chat', async () => {
     const r0 = await ev(() => ({ forms: document.querySelectorAll('[data-pet-form]').length, visible: petState.visible }));
     assert(r0.forms === 12, 'pet forms ' + r0.forms);
     assert(r0.visible === false, 'pet should be OFF by default');
@@ -651,17 +651,20 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
       await win.mouse.move(box.x - 180, box.y - 120, { steps: 8 });
       await win.mouse.up();
     }
+    const windows = () => app.evaluate(({ BrowserWindow }) => Object.fromEntries(BrowserWindow.getAllWindows().map((w) => [w.webContents.getURL().split('/').pop(), w.isVisible()])));
     await win.evaluate(() => setWebHiddenMode(true));
-    await win.waitForTimeout(300);
-    const r2 = await ev(() => ({ hidden: petState.webHidden, body: document.body.className }));
-    await shot('02-pet-hide-web');
+    let seen = {};
+    for (let i = 0; i < 50 && !(seen['pet.html'] && seen['pet.html#chat']); i++) { await win.waitForTimeout(150); seen = await windows(); }
+    const r2 = { hidden: seen['index.html'] === false && seen['pet.html'] && seen['pet.html#chat'] };
     await win.evaluate(() => setWebHiddenMode(false));
+    for (let i = 0; i < 30 && !((await windows())['index.html'] && !(await ev(() => petState.away))); i++) await win.waitForTimeout(150);
+    await ev(() => { petState.desktop = false; pzPet.changed(); }); // below: the pet inside the window, also when another program is in front
     await win.evaluate(() => openPetMiniChat(true));
     await win.waitForTimeout(250);
     const mini = await ev(() => !document.getElementById('pet-mini-chat').classList.contains('hidden'));
-    assert(r2.hidden && mini, 'hide web / mini chat failed');
+    assert(r2.hidden && mini, 'sembunyikan app / mini chat: ' + JSON.stringify({ seen, mini }));
     await ev(() => { const c = document.getElementById('pet-minichat-close-btn'); if (c) c.click(); });
-    return `${r0.forms} wujud · aktif=${r1.form} · drag · Hide Web · Mini Chat`;
+    return `${r0.forms} wujud · aktif=${r1.form} · drag · jendela tersembunyi, pet tetap di desktop · Mini Chat`;
   });
   await check('02 Mini Chat tersinkron ke sesi utama', async () => {
     await ev(() => openPetMiniChat(true));
@@ -671,7 +674,7 @@ const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
     await win.waitForFunction((n) => getActiveThread().messages.length >= n + 2 && !isStreaming, before, { timeout: 30000 });
     const r = await ev(() => { const m = getActiveThread().messages; return { n: m.length, user: m[m.length - 2].content, reply: (m[m.length - 1].content || '').slice(0, 60) }; });
     assert(r.user.includes('Mini Chat pet'), 'message not in main thread');
-    await ev(() => { const c = document.getElementById('pet-minichat-close-btn'); if (c) c.click(); setWebHiddenMode(false); });
+    await ev(() => { const c = document.getElementById('pet-minichat-close-btn'); if (c) c.click(); });
     return `thread utama ${before} -> ${r.n} pesan`;
   });
 

@@ -30,6 +30,8 @@
     // The page was opened and its form described, and then the model gave up (">tagger?", "belum dikembalikan oleh browser").
     { what: 'formulir di halaman itu', need: /^browser_(type|click)$/, how: '<pz_studio action="browser_read"/> untuk melihat nomor elemennya, lalu browser_type dan browser_click',
       re: /(?=[\s\S]*(?:https?:\/\/|\bbrowser\b|\bhalaman\b|\bsitus\b|\bwebsite\b))(?=[\s\S]*\b(?:isi|isikan|lewat|pakai|lengkapi|fill|using)\b[^\n.!?]{0,40}\b(?:formulir(?:nya)?|form(?:nya)?)\b)/i },
+    { what: 'setelan aplikasi', need: /^(settings|model_use|pet|app)$/, how: '<pz_studio action="settings"/> untuk melihat nama setelannya, lalu <pz_studio action="settings" name="..." value="..."/>',
+      re: /^(?![\s\S]*\b(web|website|situs|halaman|html|css|game|kode|code|file|landing|komponen|component|slide|dokumen|presentasi|windows)\b)[\s\S]*\b(ganti|gantikan|gantiin|ubah|ubahin|aktifkan|aktifin|nyalakan|nyalain|matikan|matiin|nonaktifkan|set|change|switch|turn (?:on|off))\b[^\n.!?]{0,30}\b(tema|theme|mode\s+(?:gelap|terang|fokus)|dark\s+mode|light\s+mode|temperature|persona|efek\s+suara|bahasa\s+(?:aplikasi|ui|tampilan))\b/i },
     { what: 'Knowledge Vault', need: /^vault_/, how: '<pz_studio action="vault_add" path="..."/> atau <pz_studio action="vault_search">pertanyaan</pz_studio>',
       re: /\b(masukkan|masukin|tambah|tambahkan|simpan|cari|carikan|indeks|add|search)\b[^\n.!?]{0,60}?\bvault\b/i }
   ];

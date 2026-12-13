@@ -61,6 +61,24 @@ contextBridge.exposeInMainWorld('piluzeroDesktop', {
     inline: (art) => ipcRenderer.invoke('artifact:inline', art)
   },
 
+  // The companion pet on the desktop while this window is minimized, hidden or behind another program (src/pet-window.js)
+  pet: {
+    view: (v) => ipcRenderer.send('pet:view', v),
+    fx: (fx) => ipcRenderer.send('pet:fx', fx),
+    hideApp: () => ipcRenderer.send('pet:app', 'hide'),
+    showApp: () => ipcRenderer.send('pet:app', 'show'),
+    openChat: () => ipcRenderer.send('pet:app', 'chat'),
+    onEvent: (cb) => {
+      if (typeof cb !== 'function') return;
+      ipcRenderer.removeAllListeners('pet:event');
+      ipcRenderer.on('pet:event', (_e, msg) => { try { cb(msg); } catch (err) { console.error(err); } });
+    }
+  },
+
+  // What the agent may look at: the screen, this window or the built-in browser, as a picture; and the clipboard (write only)
+  capture: (what, id) => ipcRenderer.invoke('os:capture', what, id || 0),
+  copyText: (text) => ipcRenderer.invoke('os:copyText', text),
+
   // Agent runs: file checkpoints + undo
   agentBegin: () => ipcRenderer.invoke('agent:begin'),
   agentEnd: (id) => ipcRenderer.invoke('agent:end', id),

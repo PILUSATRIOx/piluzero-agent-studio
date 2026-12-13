@@ -1,5 +1,5 @@
 /**
- * Every UI test that needs no real model, one after another (about 10 minutes).   node tests/ui/all.js [--packaged]
+ * Every UI test that needs no real model, one after another (about 15 minutes).   node tests/ui/all.js [--packaged]
  */
 'use strict';
 const { spawnSync } = require('child_process');
@@ -8,7 +8,7 @@ const path = require('path');
 const root = path.resolve(__dirname, '..', '..');
 const pass = process.argv.slice(2).filter((a) => a.startsWith('--'));
 const tests = ['tests/ui/undef-check.js', 'tests/search.test.js', 'tests/state-store.test.js', 'tests/artifact-parse.test.js', 'tests/web-search.test.js',
-  'tests/ui/model-menu.test.js', 'tests/ui/artifact.test.js', 'tests/ui/commands.test.js', 'tests/ui/voice.test.js', 'tests/ui/studio.test.js', 'tests/ui/follow-up.test.js', 'tests/ui/click-all.test.js', 'tests/ui/audit.js'];
+  'tests/ui/model-menu.test.js', 'tests/ui/artifact.test.js', 'tests/ui/commands.test.js', 'tests/ui/voice.test.js', 'tests/ui/studio.test.js', 'tests/ui/studio-app.test.js', 'tests/ui/pet.test.js', 'tests/ui/follow-up.test.js', 'tests/ui/click-all.test.js', 'tests/ui/audit.js'];
 const logs = path.join(root, 'tests', 'artifacts', 'ui', 'logs');
 fs.mkdirSync(logs, { recursive: true });
 let bad = 0;

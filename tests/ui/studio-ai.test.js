@@ -117,6 +117,48 @@ const check = (name, ok, extra) => { if (!ok) bad++; console.log(`${ok ? 'OK   '
       const o = await ev(() => ({ view: state.activeView, txt: JSON.stringify(orchState.phases || orchState.steps || []).slice(0, 200), walk: String(orchState.finalWalkthrough || '') }));
       check('11 misi Orchestrator selesai dan halamannya diuji sungguhan', /dijalankan sungguhan|saat dijalankan/.test(o.walk + (await ev(() => document.body.innerText))) && o.view === 'orchestrator', JSON.stringify({ view: o.view, walk: o.walk.slice(-400) }));
       await ctx.shot('ai-misi');
+    }],
+    12: ['setelan', async () => {
+      await ev(() => { if (state.theme === 'dark') applyTheme('light'); state.config.temperature = 0.7; });
+      const m = await ask('bro ganti tema aplikasinya jadi gelap, terus temperature-nya jadi 0.4');
+      const s = await ev(() => ({ t: state.theme, on: document.documentElement.classList.contains('dark-theme'), temp: state.config.temperature }));
+      check('12 AI mengubah setelan aplikasi', s.t === 'dark' && s.on && s.temp === 0.4, `${m.s} · ${m.use} · ${JSON.stringify(s)}`);
+      await ev(() => { applyTheme('light'); state.config.temperature = 0.7; });
+    }],
+    13: ['melihat gambar', async () => {
+      const c = code();
+      const png = await ctx.app.evaluate(async ({ BrowserWindow }, text) => { const w = new BrowserWindow({ show: false, width: 700, height: 300, webPreferences: { offscreen: true } }); await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(`<body style="background:#fff;font:bold 46px Arial;padding:40px">PLAT NOMOR<br>${text}</body>`)); await new Promise((r) => setTimeout(r, 700)); const im = await w.webContents.capturePage(); w.destroy(); return im.toPNG().toString('base64'); }, c);
+      fs.writeFileSync(path.join(dir, 'plat.png'), Buffer.from(png, 'base64'));
+      const m = await ask(`lihat gambar ${path.join(dir, 'plat.png')} , apa tulisan di bawah kata PLAT NOMOR?`);
+      check('13 AI melihat file gambar', m.text.includes(c), `${m.s} · ${m.use} · ${c} · ${m.text.slice(0, 160)}`);
+    }],
+    14: ['sub-agen dengan alat', async () => {
+      const codes = ['utara', 'timur', 'barat'].map((n) => { const c = code(); fs.mkdirSync(path.join(dir, n), { recursive: true }); fs.writeFileSync(path.join(dir, n, 'laporan.txt'), `Laporan gudang ${n}\nKode stok: ${c}\n`); return c; });
+      const m = await ask(`bagi ke 3 sub-agen: masing-masing baca laporan.txt di ${path.join(dir, 'utara')}, ${path.join(dir, 'timur')}, dan ${path.join(dir, 'barat')}, lalu buatkan tabel gudang dan kode stoknya`, 600000);
+      const d = await ev(() => { const t = (getActiveThread().messages.slice(-1)[0].tools || []).find((x) => x.input && x.input.action === 'delegate' && x.output && x.output.ok); return t ? t.output.alat || [] : null; });
+      check('14 sub-agen membaca file sungguhan dengan alatnya sendiri', !!d && d.length >= 3 && codes.every((c) => m.text.includes(c)), `${m.s} · ${m.use} · alat sub-agen: ${JSON.stringify(d)} · ${m.text.slice(0, 200)}`);
+    }],
+    15: ['dari pet, aplikasi tersembunyi', async () => {
+      const f = path.join(dir, 'catatan-pet.txt'); const c = code();
+      await ev(() => { document.getElementById('new-chat-btn').click(); pzPet.hideApp(); });
+      let mini = null;
+      for (let i = 0; i < 60 && !mini; i++) { mini = ctx.app.windows().find((w) => w.url().endsWith('/pet.html#chat')) || null; await win.waitForTimeout(150); }
+      await mini.waitForTimeout(900);
+      const t0 = Date.now();
+      await mini.click('#input'); await mini.keyboard.insertText(`tulis file ${f} yang isinya tepat: ${c}`); await mini.keyboard.press('Enter');
+      await win.waitForFunction(() => getActiveThread().messages.length >= 2 && !isStreaming, null, { timeout: 300000, polling: 400 });
+      await mini.waitForTimeout(600);
+      const seen = await mini.evaluate(() => document.getElementById('messages').innerText);
+      const hidden = await ctx.app.evaluate(({ BrowserWindow }) => !BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/index.html')).isVisible());
+      check('15 dari mini chat pet, aplikasi tersembunyi: AI menulis file sungguhan', hidden && fs.existsSync(f) && fs.readFileSync(f, 'utf8').trim() === c && /Sang Penjaga/i.test(seen), `${((Date.now() - t0) / 1000).toFixed(1)} dtk · ${seen.slice(-220)}`);
+      await ev(() => pzPet.showApp()); await win.waitForTimeout(500);
+    }],
+    16: ['pet dan percakapan', async () => {
+      await ev(() => { petState.visible = false; pzPet.changed(); });
+      const m = await ask('aktifkan pet-nya dong, pakai wujud kucing robot, terus ganti judul percakapan ini jadi Uji Pet');
+      const s = await ev(() => ({ v: petState.visible, f: petState.form, t: getActiveThread().title }));
+      check('16 AI mengatur pet dan judul percakapan', s.v && s.f === 'robocat' && /uji pet/i.test(s.t), `${m.s} · ${m.use} · ${JSON.stringify(s)}`);
+      await ev(() => { petState.visible = false; pzPet.changed(); });
     }]
   };
   try {

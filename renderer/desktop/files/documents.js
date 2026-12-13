@@ -99,6 +99,9 @@
   }
   const ofFile = async (file) => textOf(file.name, new Uint8Array(await file.arrayBuffer()));
   /** A file on this computer: documents are converted, everything else is the plain text reader. */
-  const readPath = async (p) => (isDocument(p) ? textOf(String(p).split(/[\\/]/).pop(), await D.readBytes(p)) : D.readFile(p));
+  const readPath = async (p) => {
+    if (/\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i.test(p)) throw new Error('Ini file gambar, bukan teks. Lihat isinya dengan <pz_studio action="look" path="' + p + '">pertanyaan</pz_studio>.');
+    return isDocument(p) ? textOf(String(p).split(/[\\/]/).pop(), await D.readBytes(p)) : D.readFile(p);
+  };
   window.pzDocs = { isDocument, textOf, ofFile, readPath };
 })();

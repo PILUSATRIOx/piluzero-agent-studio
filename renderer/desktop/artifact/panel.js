@@ -353,17 +353,18 @@
     return status();
   }
 
-  /** Runs a page out of sight and returns { phase, errors }: a real check of code that is not shown yet. */
+  /** Runs a page (code, or the file art.path with its css / js) out of sight: { phase, errors, console, visible }. For code that is not shown yet, and for agents beside the chat: there is only one panel. */
   async function probe(art) {
-    const id = 'probe_' + Date.now();
-    const r = await D.artifacts.publish({ id, lang: art.lang, code: art.code, title: art.title, files: art.files || [] }, {}).catch((e) => ({ error: plain(e) }));
-    if (r.error) return { phase: 'failed', errors: [r.error] };
+    const id = 'probe_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    const r = await D.artifacts.publish({ id, lang: art.lang, code: art.code, title: art.title, files: art.files || [], name: art.name || '', path: art.path || '' }, {}).catch((e) => ({ error: plain(e) }));
+    if (r.error) return { phase: 'failed', errors: [r.error], console: [], visible: '' };
     const f = document.createElement('iframe');
-    const found = { phase: 'loading', errors: [] };
+    const found = { phase: 'loading', errors: [], console: [], visible: '' };
     const on = (e) => {
       if (e.source !== f.contentWindow || !e.data || e.data.pz !== 'artifact') return;
       if (e.data.type === 'error') found.errors.push(e.data.message + (e.data.where ? ' (' + e.data.where.split('\n')[0] + ')' : ''));
-      else if (e.data.type === 'shown' || e.data.type === 'blank') found.phase = e.data.type;
+      else if (e.data.type === 'console' || e.data.type === 'console-error') found.console.push(e.data.message);
+      else if (e.data.type === 'shown') { found.phase = 'shown'; found.visible = e.data.text || ''; } else if (e.data.type === 'blank' && found.phase !== 'shown') found.phase = 'blank';
     };
     window.addEventListener('message', on);
     f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-pointer-lock');
@@ -378,8 +379,15 @@
     f.remove();
     window.removeEventListener('message', on);
     D.artifacts.forget(id).catch(() => {});
-    return { phase: found.phase === 'loading' ? 'stuck' : found.phase, errors: found.errors };
+    return { ...found, phase: found.phase === 'loading' ? 'stuck' : found.phase };
+  }
+  async function probeFile(p) {
+    const lang = langOfPath(p);
+    if (!lang) throw new Error(`Panel Artifact tidak bisa menampilkan ${fileName(p)} (hanya html, svg, mmd, jsx, tsx, md).`);
+    const art = { lang, code: await D.readFile(p), path: p, name: fileName(p) };
+    art.title = P.titleOf(art);
+    return { ...(await probe(art)), title: art.title, lang };
   }
 
-  window.pzArtifacts = { probe, pendingPage, render, show, openFile, noteFile, fromReply, fromBlock, askFix, bind, status, settled, add: (a) => add(a), setTab: (t) => { tab = t; render(); }, closed: () => { if (frame || phase !== 'idle') unload(); } };
+  window.pzArtifacts = { probe, probeFile, pendingPage, render, show, openFile, noteFile, fromReply, fromBlock, askFix, bind, status, settled, add: (a) => add(a), setTab: (t) => { tab = t; render(); }, closed: () => { if (frame || phase !== 'idle') unload(); } };
 })();

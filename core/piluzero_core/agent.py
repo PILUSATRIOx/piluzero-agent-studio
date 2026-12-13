@@ -261,9 +261,18 @@ def asks_run(text: str) -> bool:
     return any(NOT_ASK_RE.search(t[:m.start()]) is None and NOT_RUN_RE.search(t[:m.start()]) is None for m in ASK_RUN_RE.finditer(t))
 
 
+def _studio_did(c, r, key) -> bool:
+    """Sub-agents, a mission or an export (pz_studio) say in their card how many files they changed / commands they ran:
+    without this the main agent, which wrote nothing itself, got the note that no file was written."""
+    card = r.get('card') if isinstance(r, dict) else None
+    out = card.get('output') if isinstance(card, dict) else None
+    n = out.get(key) if isinstance(out, dict) else None
+    return c['kind'] == 'studio' and isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0
+
+
 def ran_command(rnd) -> bool:
     """Whether a tool round ran a command (pz_cmd, also one that failed; not one the user denied)."""
-    return any(c['kind'] == 'cmd' and not _denied(r) for c, r in rnd)
+    return any((c['kind'] == 'cmd' and not _denied(r)) or _studio_did(c, r, 'commands') for c, r in rnd)
 
 
 def _denied(r) -> bool:
@@ -275,7 +284,8 @@ def _denied(r) -> bool:
 def file_work(rnd) -> bool:
     """Whether a tool round may have written files: a command that ran (it may write files), or a pz_write / pz_edit
     that did not fail."""
-    return any((c['kind'] in ('cmd', 'proc') and not _denied(r)) or (c['kind'] in ('write', 'edit') and not failed_line(r)) for c, r in rnd)
+    return any((c['kind'] in ('cmd', 'proc') and not _denied(r)) or (c['kind'] in ('write', 'edit') and not failed_line(r))
+               or _studio_did(c, r, 'changed') or _studio_did(c, r, 'commands') for c, r in rnd)
 
 
 def write_denied(rnd) -> bool:

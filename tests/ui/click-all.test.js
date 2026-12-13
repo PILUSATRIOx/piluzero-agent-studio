@@ -46,8 +46,7 @@ const C = 'button, a[href], select, [role=button], [role=option], summary, input
       ['tools-popover', 'slash-popover', 'exec-mode-menu', 'pet-panel', 'pet-mini-chat'].forEach((id) => { const e = document.getElementById(id); if (e) e.classList.add('hidden'); });
       ['cmd-palette-modal', 'voice-studio-modal', 'sketch-modal', 'projects-modal'].forEach((id) => { const e = document.getElementById(id); if (e) { e.classList.add('hidden'); e.classList.remove('flex'); } });
       const um = document.getElementById('pz-update-modal'); if (um) um.remove();
-      if (document.body.classList.contains('web-hidden-mode') && typeof setWebHiddenMode === 'function') setWebHiddenMode(false);
-      document.body.classList.remove('web-hidden-mode');
+      if (petState.away || petState.webHidden) pzPet.showApp(); // "Sembunyikan App" was clicked
       if (document.body.classList.contains('sidebar-collapsed')) document.getElementById('open-sidebar-btn') && document.body.classList.remove('sidebar-collapsed');
       if (state.focusMode && typeof toggleFocusMode === 'function') toggleFocusMode();
       if (typeof finishPzIntro === 'function') finishPzIntro();

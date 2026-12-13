@@ -5,7 +5,7 @@
  * syncs from Params -> "Izin Akses Komputer" (fileSystem / externalBrowser / deviceControl)
  * and the Tanya / Auto / Turbo execution mode. The renderer cannot bypass it.
  */
-const { app, ipcMain, shell, dialog, safeStorage } = require('electron');
+const { app, ipcMain, shell, dialog, safeStorage, clipboard, desktopCapturer, screen, webContents } = require('electron');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
@@ -24,26 +24,33 @@ const COMMAND_TIMEOUT_MS = 120000;
 // ---------------------------------------------------------------- checkpoints (undo agent file changes)
 function checkpointRoot() { return path.join(app.getPath('userData'), 'checkpoints'); }
 let activeRun = null; // { id, dir, entries: [{ path, existed, backup, trashed }], seen: Set }
-async function saveManifest(run) {
-  await fsp.mkdir(run.dir, { recursive: true });
-  await fsp.writeFile(path.join(run.dir, 'manifest.json'), JSON.stringify({ id: run.id, started: run.started, entries: run.entries, undone: false }, null, 1), 'utf8');
+// One write after the other, each with everything known by then: sub-agents change files at the same time, and an older
+// list that is written last would make undo forget a file.
+function saveManifest(run) {
+  run.saving = (run.saving || Promise.resolve()).catch(() => {}).then(async () => {
+    await fsp.mkdir(run.dir, { recursive: true });
+    await fsp.writeFile(path.join(run.dir, 'manifest.json'), JSON.stringify({ id: run.id, started: run.started, entries: run.entries, undone: false }, null, 1), 'utf8');
+  });
+  return run.saving;
 }
 // Called right before the agent changes a path: keeps the original once per run.
 async function checkpointPath(target, kind) {
-  if (!activeRun || activeRun.seen.has(target)) return;
-  activeRun.seen.add(target);
-  await fsp.mkdir(activeRun.dir, { recursive: true });
+  const run = activeRun;
+  if (!run || run.seen.has(target)) return;
+  run.seen.add(target);
+  const nr = run.nr = (run.nr || 0) + 1; // taken at once: sub-agents write at the same time
+  await fsp.mkdir(run.dir, { recursive: true });
   const existed = fs.existsSync(target);
   const entry = { path: target, existed, backup: null, trashed: kind === 'trash' };
   if (existed && kind !== 'trash') {
     const st = await fsp.stat(target);
     if (st.isFile() && st.size <= 50 * 1024 * 1024) {
-      entry.backup = path.join(activeRun.dir, activeRun.entries.length + '.bak');
+      entry.backup = path.join(run.dir, nr + '.bak');
       await fsp.copyFile(target, entry.backup);
     }
   }
-  activeRun.entries.push(entry);
-  await saveManifest(activeRun);
+  run.entries.push(entry);
+  await saveManifest(run);
 }
 // Files an agent command creates can be undone too (seen in the v1.1.4 release run: the model computed and wrote
 // ringkasan.txt in one PowerShell command, so undo had nothing to restore). The command's work folder is listed
@@ -141,7 +148,8 @@ const policy = {
 };
 
 function workspaceDir() {
-  const dir = path.join(app.getPath('documents'), 'PILUZERO Workspace');
+  const test = process.env.PILUZERO_E2E === '1' && process.env.PILUZERO_WORKSPACE; // a test that asks for a file must not fill the user's own folder
+  const dir = test || path.join(app.getPath('documents'), 'PILUZERO Workspace');
   try { fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
   return dir;
 }
@@ -601,6 +609,30 @@ function registerBridge(getWindow) {
     return { ok: true, ...procInfo(rec, 12000) };
   });
   app.on('before-quit', () => { for (const rec of procs.values()) if (rec.exitCode === null) killTree(rec.child.pid); });
+
+  // Pictures for a vision model (pz_studio action="look"). The question to the user in Tanya / Auto is asked by the studio.
+  handle('os:capture', async (what, id) => {
+    const win = getWindow();
+    if (what === 'screen') {
+      requirePermission('deviceControl', 'Operasi & Kontrol Device');
+      const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const size = { width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor) };
+      const list = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size });
+      const src = list.find((s) => s.display_id === String(d.id)) || list[0];
+      if (!src || src.thumbnail.isEmpty()) throw new Error('Windows tidak memberi gambar layar (layar terkunci?).');
+      return src.thumbnail.toDataURL();
+    }
+    let wc = win.webContents;
+    if (what === 'browser') {
+      requirePermission('externalBrowser', 'Browser & Internet');
+      wc = webContents.fromId(Number(id));
+      if (!wc || wc.getType() !== 'webview' || wc.hostWebContents !== win.webContents) throw new Error('Browser bawaan belum terbuka.');
+    }
+    const pic = await Promise.race([wc.capturePage(undefined, { stayHidden: true }), new Promise((r) => setTimeout(() => r(null), 8000))]);
+    if (!pic || pic.isEmpty()) throw new Error('Halaman tidak bisa digambar selama jendelanya tersembunyi. Tampilkan aplikasi dulu dengan action="app" do="show".');
+    return pic.toDataURL();
+  });
+  handle('os:copyText', (text) => { clipboard.writeText(String(text == null ? '' : text).slice(0, 2000000)); return true; });
 
   handle('os:launchApp', async (target) => {
     requirePermission('deviceControl', 'Operasi & Kontrol Device');

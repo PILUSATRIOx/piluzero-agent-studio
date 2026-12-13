@@ -89,12 +89,17 @@
     if (p.fileSystem) studio.push('  <pz_studio action="artifact" path="C:\\proyek\\index.html"/> — jalankan file html/svg/mmd/jsx/tsx/md di panel Artifact, lalu laporkan: tampil, kosong, atau error beserta isi konsol. Tanpa path: periksa artifact yang sedang tampil');
     if (p.externalBrowser) studio.push('  <pz_studio action="browser_open" url="https://..."/> — buka halaman di browser bawaan (memakai login pengguna) dan terima isinya plus elemen bernomor; lalu <pz_studio action="browser_type" ref="3">teks, atau nama pilihan dropdown</pz_studio> (enter="true" untuk mengirim), <pz_studio action="browser_click" ref="5"/>, <pz_studio action="browser_read"/> (baca ulang). Setiap aksi mengembalikan halaman terbaru dengan nomor elemen baru; kerjakan satu per satu');
     studio.push(
-      '  <pz_studio action="task_add">satu tugas per baris</pz_studio>, task_list, task_done, task_delete (isi: nomor atau teks) — papan tugas / to-do list milik pengguna (bukan pz_todo, itu rencana kerjamu sendiri)',
-      '  <pz_studio action="cron_add" name="..." expr="0 8 * * *">perintah untuk AI</pz_studio>, cron_list, cron_delete — jadwal otomatis selama aplikasi terbuka',
-      '  <pz_studio action="delegate">satu sub-tugas per baris, maks 6</pz_studio> (agent="Nama" memilih spesialis) — sub-agen paralel; mereka tidak melihat percakapan ini dan tidak punya alat, jadi sertakan konteks lengkap; agent_list; agent_add name="..." role="..." (isi: instruksi)',
-      '  <pz_studio action="skill_save" name="...">aturan kerja berulang</pz_studio>, skill_list; memory_list, memory_delete (isi: nomor atau teks)',
-      '  <pz_studio action="vault_search">pertanyaan</pz_studio> dan <pz_studio action="vault_add" path="..."/> — Knowledge Vault, dokumen milik pengguna',
-      '  <pz_studio action="open" panel="artifact|browser|hub|params|eval|toolkit|model|orchestrator"/> — tampilkan panel ke pengguna'
+      '  <pz_studio action="task_add">satu tugas per baris</pz_studio>, task_list, task_done, task_undo, task_delete (isi: nomor atau teks) — papan tugas / to-do list milik pengguna (bukan pz_todo, itu rencana kerjamu sendiri)',
+      '  <pz_studio action="cron_add" name="..." expr="0 8 * * *">perintah untuk AI</pz_studio>, cron_list, cron_on, cron_off, cron_run, cron_delete — jadwal otomatis selama aplikasi terbuka',
+      '  <pz_studio action="delegate">satu sub-tugas per baris, maks 6</pz_studio> (agent="Nama" memilih spesialis) — sub-agen paralel yang punya alat sendiri (file, perintah, web); mereka tidak melihat percakapan ini, jadi sertakan konteks dan path lengkap; agent_list, agent_use, agent_delete; agent_add name="..." role="..." (isi: instruksi)',
+      '  <pz_studio action="skill_save" name="...">aturan kerja berulang</pz_studio>, skill_list, skill_on, skill_off, skill_delete; memory_list, memory_delete (isi: nomor atau teks)',
+      '  <pz_studio action="vault_search">pertanyaan</pz_studio> dan <pz_studio action="vault_add" path="..."/> — Knowledge Vault, dokumen milik pengguna; vault_list, vault_delete',
+      '  <pz_studio action="look" target="screen|browser|app">pertanyaan</pz_studio> atau path="C:\\foto.png" — melihat layar komputer, browser bawaan, jendela PILUSZERO, atau file gambar',
+      '  <pz_studio action="settings"/> — semua setelan aplikasi; <pz_studio action="settings" name="theme" value="dark"/> mengubahnya (tema, bahasa, persona, temperature, suara, dll.); model_list (isi: kata kunci), model_use (isi: id model); status',
+      '  <pz_studio action="chat_search">kata</pz_studio>, chat_list, chat_read, chat_new, chat_open, chat_rename title="...", chat_delete, chat_export path="..." — percakapan yang tersimpan di aplikasi',
+      '  <pz_studio action="pet" form="robocat" mode="follow">yang diucapkan</pz_studio> (state="on|off") — pet pendamping; <pz_studio action="app" do="hide"/> menyembunyikan jendela aplikasi (pet tetap di desktop), do="show" menampilkannya',
+      '  <pz_studio action="mission">tujuan</pz_studio> — Mission Orchestrator empat tahap; compare models="a, b" (isi: prompt); notify, say, copy (isi: teks); artifact_save path="..."; help — daftar lengkap semua aksi',
+      '  <pz_studio action="open" panel="artifact|browser|hub|params|eval|toolkit|model|orchestrator|pet|voice|sketch|remote"/> — tampilkan panel ke pengguna'
     );
     tools.push(studio.join('\n'));
 
@@ -633,10 +638,17 @@
     const out = r && r.card && r.card.output;
     return !!out && typeof out === 'object' && out.denied === true;
   }
+  // Sub-agents, a mission or an export (pz_studio) say in their card how many files they changed / commands they ran:
+  // without this the main agent, which wrote nothing itself, got the note that no file was written.
+  function studioDid(c, r, key) {
+    const out = r && r.card && r.card.output;
+    const n = out && typeof out === 'object' && !Array.isArray(out) ? out[key] : undefined;
+    return c.kind === 'studio' && typeof n === 'number' && n > 0;
+  }
   // Whether a tool round may have written files: a command that ran (it may write files), or a pz_write / pz_edit
   // that did not fail.
   function fileWork(round) {
-    return round.some(([c, r]) => ((c.kind === 'cmd' || c.kind === 'proc') && !deniedResult(r)) || ((c.kind === 'write' || c.kind === 'edit') && !failedLine(r)));
+    return round.some(([c, r]) => ((c.kind === 'cmd' || c.kind === 'proc') && !deniedResult(r)) || ((c.kind === 'write' || c.kind === 'edit') && !failedLine(r)) || studioDid(c, r, 'changed') || studioDid(c, r, 'commands'));
   }
   // Whether the user denied a pz_write / pz_edit / pz_cmd in a tool round: the agent must not be pushed to do it again.
   function writeDenied(round) {
@@ -644,7 +656,7 @@
   }
   // Whether a tool round ran a command (pz_cmd, also one that failed; not one the user denied).
   function ranCommand(round) {
-    return round.some(([c, r]) => c.kind === 'cmd' && !deniedResult(r));
+    return round.some(([c, r]) => (c.kind === 'cmd' && !deniedResult(r)) || studioDid(c, r, 'commands'));
   }
   // A user message may carry images (OpenAI multimodal array); only its text parts count here.
   const textOf = (c) => (Array.isArray(c) ? c.map((p) => (p && p.type === 'text' ? p.text : '')).join('\n') : String(c || ''));
@@ -682,11 +694,11 @@
   const RETRY_WAIT = [2000, 5000, 10000];
   const TRANSIENT_RE = /\b(429|500|502|503|504|520|522|524|529)\b|rate.?limit|overload|timeout|timed out|network|failed to fetch|fetch failed|ECONN|socket|stream error|temporar|unavailable|kosong|empty/i;
   window.pzAgentRetryWait = null; // tests may shorten the backoff
-  async function callModelWithRetry(msgs, onPartial, onRetry, midTask, signal) {
+  async function callModelWithRetry(msgs, onPartial, onRetry, midTask, signal, model) {
     const stopped = () => (signal ? signal.aborted : cancelled());
     for (let attempt = 0; ; attempt++) {
       try {
-        return await callLiveHttpsModel(msgs, onPartial, undefined, { signal });
+        return await callLiveHttpsModel(msgs, onPartial, model, { signal });
       } catch (e) {
         const msg = errText(e);
         const status = Number(e && e.status) || 0;
@@ -708,12 +720,13 @@
       const n = (asstMsg && asstMsg.tools ? asstMsg.tools.filter((t) => t.tool !== 'auto_context_skill').length : rounds);
       const body = `${n} alat dijalankan dalam ${Math.max(1, Math.round(ms / 1000))} detik. Klik untuk melihat hasilnya.`;
       const note = new Notification('PILUSZERO — tugas agen selesai', { body, silent: false });
-      note.onclick = () => { try { window.focus(); } catch (_) {} };
+      note.onclick = () => { try { window.pzPet.showApp(); } catch (_) {} };
       window.pzLastNotification = { title: 'PILUSZERO — tugas agen selesai', body };
     } catch (_) {}
   }
 
-  /** opts: { signal, background } - a background run (cron) is stopped by its own signal and stays out of the chat. */
+  let running = 0;
+  /** opts: { signal, background, model, sub } - a background run (cron, sub-agents) is stopped by its own signal and stays out of the chat. */
   async function call(payload, asstMsg, onDelta, opts) {
     const signal = (opts && opts.signal) || undefined;
     const cancelled = () => (signal ? signal.aborted : userStopped());
@@ -727,7 +740,7 @@
       if (msgs[0] && msgs[0].role === 'system') msgs[0] = { role: 'system', content: msgs[0].content + block };
       else msgs.unshift({ role: 'system', content: block.trim() });
     }
-    const ctx = { plan: null, instructions: new Set(), background: !!(opts && opts.background) };
+    const ctx = { plan: null, instructions: new Set(), background: !!(opts && opts.background), sub: !!(opts && opts.sub) };
     let shown = '';
     let reasoning = '';
     let last = null;
@@ -772,6 +785,7 @@
     if (asstMsg) { asstMsg.pzRun = runId; asstMsg.pzStarted = startedAt; }
     let toolRounds = 0;
     // Agents write whole files inside one reply: make sure the output budget is not the 2048 default.
+    running++; // several runs at once (sub-agents): the budget stays until the last one ends
     window.pzAgentMinTokens = AGENT_MIN_TOKENS;
     try {
       for (let step = 0; step < MAX_STEPS; step++) {
@@ -781,7 +795,7 @@
           onDelta({ content: stripTags(partial.content, true), reasoning: joinText(rPrefix, partial.reasoning || '') });
         }, (attempt, waitMs, err) => {
           onDelta({ content: `Provider gagal sementara (${String(err).slice(0, 80)}) — mencoba lagi ${attempt}/${RETRIES} dalam ${Math.round(waitMs / 1000)} dtk…`, reasoning });
-        }, step > 0, signal);
+        }, step > 0, signal, opts && opts.model);
         if (last.reasoning) reasoning = joinText(rPrefix, last.reasoning);
         const calls = parseCalls(last.content);
         const truncated = findTruncated(last.content);
@@ -986,7 +1000,7 @@
         if (step === MAX_STEPS - 1) shown = joinText(narration.join('\n\n'), `_Batas ${MAX_STEPS} langkah alat tercapai. Kirim "lanjutkan" untuk meneruskan._`);
       }
     } finally {
-      window.pzAgentMinTokens = 0;
+      if (--running === 0) window.pzAgentMinTokens = 0;
       if (runId && !shared) { try { await D.agentEnd(runId); } catch (_) {} }
       if (asstMsg) asstMsg.pzDurationMs = Date.now() - startedAt;
     }

@@ -14,6 +14,7 @@ const { registerBridge } = require('./src/bridge');
 const { registerCore } = require('./src/core-host');
 const { SCHEME: ARTIFACT_SCHEME, registerArtifactProtocol, guardArtifactFrames } = require('./src/artifacts/host');
 const { initUpdater, scheduleStartupCheck } = require('./src/updater');
+const { createPetWindow } = require('./src/pet-window');
 
 log.initialize();
 log.transports.file.level = 'info';
@@ -40,6 +41,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 let mainWindow = null;
+let pet = null; // the companion pet on the desktop (src/pet-window.js)
 
 function registerAppProtocol() {
   protocol.handle('app', async (request) => {
@@ -232,6 +234,7 @@ function createWindow() {
   mainWindow.on('closed', () => { screen.removeListener('display-metrics-changed', onDisplays); screen.removeListener('display-removed', onDisplays); screen.removeListener('display-added', onDisplays); });
 
   guardArtifactFrames(mainWindow);
+  pet.attach(mainWindow);
   // Links opened by the studio (window.open / target=_blank) go to the OS browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url);
@@ -262,9 +265,7 @@ function createWindow() {
 }
 
 app.on('second-instance', () => {
-  if (!mainWindow) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.focus();
+  if (mainWindow) pet.showApp(); // also when the window is hidden and only the pet is on the screen
 });
 
 app.whenReady().then(() => {
@@ -276,6 +277,8 @@ app.whenReady().then(() => {
   registerBridge(() => mainWindow);
   registerCore({ getWindow: () => mainWindow, log }); // the agent's brain: Python core, headless
   initUpdater(() => mainWindow, log);
+  pet = createPetWindow({ origin: APP_ORIGIN, icon: ICON_PATH, log });
+  if (process.env.PILUZERO_E2E === '1') global.pzPet = pet; // the tests ask where the pet is
   createWindow();
   scheduleStartupCheck();
 
