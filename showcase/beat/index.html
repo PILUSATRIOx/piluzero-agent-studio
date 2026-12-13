@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Pulse / 16</title>
+  <link rel="stylesheet" href="gaya.css" />
+</head>
+<body>
+  <canvas id="visualizer" aria-hidden="true"></canvas>
+
+  <main class="app">
+    <header class="topbar">
+      <div class="brand" aria-label="Pulse sixteen">PULSE<span>/16</span></div>
+      <div class="status"><i></i><span id="tempoReadout">112</span></div>
+    </header>
+
+    <section class="machine" aria-label="Mesin beat">
+      <div class="transport">
+        <button id="playButton" class="round-control" aria-label="Putar beat" aria-pressed="false">
+          <span class="play-icon"></span>
+        </button>
+        <div class="tempo-control">
+          <input id="tempo" type="range" min="76" max="160" value="112" aria-label="Tempo" />
+          <span>TEMPO</span>
+        </div>
+        <button id="randomButton" class="random-control" aria-label="Acak pola">ACAK</button>
+      </div>
+
+      <div id="sequencer" class="sequencer" aria-label="Sequencer enam suara dan enam belas langkah"></div>
+    </section>
+
+    <footer>
+      <span>16 STEPS</span>
+      <span>TOUCH + PLAY</span>
+    </footer>
+  </main>
+
+  <script src="beat.js"></script>
+</body>
+</html>

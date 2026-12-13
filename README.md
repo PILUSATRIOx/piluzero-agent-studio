@@ -6,6 +6,7 @@
 <p align="center"><b>POWERED BY PILUSATRIO</b><br/>Software desktop Windows · Archival Cotton Press Edition · v1.3.1</p>
 
 <p align="center">
+  <a href="https://piluzero-a0ce4.web.app"><b>Situs resmi</b></a> ·
   <a href="#video-kenalan-dengan-piluszero"><b>Tonton video</b></a> ·
   <a href="#pasang-cepat"><b>Pasang cepat</b></a> ·
   <a href="https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/latest"><b>Unduh installer terbaru</b></a> ·
@@ -26,17 +27,31 @@ untuk file/perintah/aplikasi yang tunduk pada izin pengguna, browser bawaan berb
 ## Video: kenalan dengan PILUSZERO
 
 <p align="center">
-  <a href="https://github.com/PILUSATRIOx/piluzero-agent-studio/releases/download/v1.1.4/PILUSZERO-explainer.mp4">
-    <img src="docs/video/preview.webp" width="760" alt="Cuplikan video penjelasan PILUSZERO: Sang Penjaga mengajar, agen membangun game Dial Defender, kotak alat, mode eksekusi" />
+  <a href="https://piluzero-a0ce4.web.app/#film">
+    <img src="docs/video/showreel.webp" width="760" alt="Cuplikan film PILUSZERO: kota malam, kembang api, galaksi, ubur-ubur, dan mesin beat yang dibuat agen, dipandu Sang Penjaga" />
   </a>
 </p>
 
-Sang Penjaga jadi guru dan menjelaskan semua fitur dan 14 alat agen (bahasa Inggris, 3:40). Klik gambar untuk
-menonton (MP4, 72,3 MB). Semua rekaman di dalamnya asli dari aplikasi PILUSZERO v1.1.4 (build rilisnya, file yang sama dengan installer)
-dengan model sungguhan lewat 9Router:
-agen PILUSZERO membangun game [Dial Defender](showcase/dial-defender/) dari folder kosong, dan kodenya tidak
-disentuh manusia (prompt, setiap panggilan alat, dan hash file ada di
-[`BUILD-LOG.md`](showcase/dial-defender/BUILD-LOG.md)).
+Film 56 detik yang dipandu maskot **Sang Penjaga**. Klik gambar untuk menonton di situs, atau buka berkasnya:
+[bahasa Indonesia](docs/video/showreel-id.mp4) · [English](docs/video/showreel-en.mp4). Semua proyek di dalamnya dibuat
+agen PILUSZERO v1.3.1 dengan model sungguhan dan direkam apa adanya. Penjelasan lengkap 3:40 (bahasa Inggris, direkam di
+v1.1.4) tetap ada: [putar di situs](https://piluzero-a0ce4.web.app/aset/film/penjelasan-lengkap.mp4).
+
+## Dibuat oleh agennya
+
+Lima proyek, 2.927 baris kode, tidak satu pun diketik manusia. Semuanya **bisa dimainkan langsung** di
+[situs](https://piluzero-a0ce4.web.app/#karya). Kode, setiap permintaan, dan hash berkasnya ada di folder `showcase/`.
+
+| | |
+|---|---|
+| <img src="docs/screenshots/karya-kota.webp" alt="Kota malam 3D dengan bulan besar" /> | <img src="docs/screenshots/karya-kembang.webp" alt="Kembang api di atas kota tepi laut dengan pantulan di air" /> |
+| **[Kota malam](showcase/kota/)** · WebGL2 · 469 baris | **[Kembang api](showcase/kembang/)** · Canvas · 859 baris |
+| <img src="docs/screenshots/karya-galaksi.webp" alt="Galaksi spiral ungu dengan inti keemasan" /> | <img src="docs/screenshots/karya-ubur.webp" alt="Ubur-ubur bercahaya di laut dalam" /> |
+| **[Galaksi](showcase/galaksi/)** · WebGL2 · 586 baris | **[Ubur-ubur](showcase/ubur/)** · Canvas · 735 baris |
+| <img src="docs/screenshots/karya-beat.webp" alt="Mesin beat 16 langkah dengan visual yang mengikuti irama" /> | <img src="docs/screenshots/app-artifact-beat.webp" alt="Mesin beat berjalan di panel Artifact PILUSZERO, di samping laporan verifikasi agen" /> |
+| **[Mesin beat](showcase/beat/)** · Web Audio · 278 baris | **Di dalam aplikasi** · agen menjalankan hasilnya di panel Artifact dan memeriksanya sebelum melapor |
+
+Ada juga game [Dial Defender](showcase/dial-defender/), dibuat agen v1.1.4 dari satu permintaan.
 
 ## Pasang cepat
 
