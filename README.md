@@ -44,11 +44,11 @@ Lima proyek, 2.927 baris kode, tidak satu pun diketik manusia. Semuanya **bisa d
 
 | | |
 |---|---|
-| <img src="docs/screenshots/karya-kota.webp" alt="Kota malam 3D dengan bulan besar" /> | <img src="docs/screenshots/karya-kembang.webp" alt="Kembang api di atas kota tepi laut dengan pantulan di air" /> |
+| <img src="docs/screenshots/karya-kota.webp" width="400" alt="Kota malam 3D dengan bulan besar" /> | <img src="docs/screenshots/karya-kembang.webp" width="400" alt="Kembang api di atas kota tepi laut dengan pantulan di air" /> |
 | **[Kota malam](showcase/kota/)** · WebGL2 · 469 baris | **[Kembang api](showcase/kembang/)** · Canvas · 859 baris |
-| <img src="docs/screenshots/karya-galaksi.webp" alt="Galaksi spiral ungu dengan inti keemasan" /> | <img src="docs/screenshots/karya-ubur.webp" alt="Ubur-ubur bercahaya di laut dalam" /> |
+| <img src="docs/screenshots/karya-galaksi.webp" width="400" alt="Galaksi spiral ungu dengan inti keemasan" /> | <img src="docs/screenshots/karya-ubur.webp" width="400" alt="Ubur-ubur bercahaya di laut dalam" /> |
 | **[Galaksi](showcase/galaksi/)** · WebGL2 · 586 baris | **[Ubur-ubur](showcase/ubur/)** · Canvas · 735 baris |
-| <img src="docs/screenshots/karya-beat.webp" alt="Mesin beat 16 langkah dengan visual yang mengikuti irama" /> | <img src="docs/screenshots/app-artifact-beat.webp" alt="Mesin beat berjalan di panel Artifact PILUSZERO, di samping laporan verifikasi agen" /> |
+| <img src="docs/screenshots/karya-beat.webp" width="400" alt="Mesin beat 16 langkah dengan visual yang mengikuti irama" /> | <img src="docs/screenshots/app-artifact-beat.webp" width="400" alt="Mesin beat berjalan di panel Artifact PILUSZERO, di samping laporan verifikasi agen" /> |
 | **[Mesin beat](showcase/beat/)** · Web Audio · 278 baris | **Di dalam aplikasi** · agen menjalankan hasilnya di panel Artifact dan memeriksanya sebelum melapor |
 
 Ada juga game [Dial Defender](showcase/dial-defender/), dibuat agen v1.1.4 dari satu permintaan.
